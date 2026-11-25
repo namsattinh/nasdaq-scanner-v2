@@ -44,7 +44,7 @@ To re-run it or continue after a stop, run `bash ~/nasdaq-scanner-v2/deploy/oci/
 
 ## 3. Admin (Cloud Shell, admin key stored in `~/.nasdaq-scanner-v2`)
 ```bash
-source ~/.nasdaq-scanner-v2/state.env; ssh -i ~/.nasdaq-scanner-v2/admin_ed25519 -o UserKnownHostsFile=~/.nasdaq-scanner-v2/known_hosts ubuntu@$VM_IP
+source ~/.nasdaq-scanner-v2/state.env; ssh -i ~/.nasdaq-scanner-v2/admin_rsa -o UserKnownHostsFile=~/.nasdaq-scanner-v2/known_hosts ubuntu@$VM_IP
 sudo nsv2-admin status          # or: selftest | health-check | deactivate | activate | universe --force
 journalctl -u nsv2-api -u 'nsv2-worker@*' --since today
 ```

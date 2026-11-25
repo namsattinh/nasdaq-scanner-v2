@@ -85,7 +85,7 @@ def test_private_keys_never_printed():
     src = SCRIPT.read_text()
     for line in src.splitlines():
         code = line.split("#", 1)[0]
-        if re.search(r"\b(cat|echo|printf)\b[^|<]*(\$OLD\b|\$ADMIN_KEY\"|_ed25519\"(?!\.pub))", code):
+        if re.search(r"\b(cat|echo|printf)\b[^|<]*(\$OLD\b|\$ADMIN_KEY\"|_rsa\"(?!\.pub))", code):
             raise AssertionError(f"private key may be printed: {line}")
     assert "set -x" not in src
 
@@ -124,3 +124,10 @@ def test_v2_api_port_avoids_old_project_ports():
     unit = (root / "deploy" / "systemd" / "nsv2-api.service").read_text()
     assert "--port 8731" in unit and "8000" not in unit
     assert "127.0.0.1:8731" in (root / "deploy" / "vm" / "Caddyfile").read_text()
+
+
+def test_fips_compatible_keys_only():
+    """OCI Cloud Shell runs in FIPS mode where ed25519 is rejected ("ED25519 keys are not allowed in FIPS mode")."""
+    src = SCRIPT.read_text()
+    assert "-t ed25519" not in src
+    assert src.count("ssh-keygen -q -t rsa -b 4096") == 3

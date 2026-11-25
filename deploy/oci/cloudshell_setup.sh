@@ -37,7 +37,8 @@ info() { printf '   %s\n' "$*"; }
 stop() { printf '\n\033[1;31mSTOP: %s\033[0m\n' "$*"; exit 3; }
 save() { sed -i "/^$1=/d" "$ST"; printf '%s=%q\n' "$1" "$2" >> "$ST"; eval "$1=\$2"; }
 ask()  { local a; read -r -p "   $1 [type '$2' to continue]: " a; [[ "$a" == "$2" ]] || stop "not approved"; }
-ADMIN_KEY="$ST_DIR/admin_ed25519"
+# OCI Cloud Shell runs in FIPS mode: ed25519 keys are refused there, so every key this script creates is RSA-4096.
+ADMIN_KEY="$ST_DIR/admin_rsa"
 SSHO=(-o IdentitiesOnly=yes -o UserKnownHostsFile="$ST_DIR/known_hosts" -o ConnectTimeout=15 -o BatchMode=yes)
 vm()   { ssh -i "$ADMIN_KEY" "${SSHO[@]}" -o StrictHostKeyChecking=yes "$SSH_USER@$VM_IP" "$@"; }
 
@@ -74,7 +75,7 @@ save VM_ID "$VM_ID"; save VM_IP "$VM_IP"
 
 # ---------------------------------------------------------------- 2. access (old key used ONCE)
 say "2/8 Secure access from Cloud Shell"
-[[ -f "$ADMIN_KEY" ]] || ssh-keygen -q -t ed25519 -N '' -C "nsv2-cloudshell-admin" -f "$ADMIN_KEY"
+[[ -f "$ADMIN_KEY" ]] || ssh-keygen -q -t rsa -b 4096 -N '' -C "nsv2-cloudshell-admin" -f "$ADMIN_KEY"
 if ! vm true 2>/dev/null; then
   OLD="${OLD_KEY:-}"
   if [[ -z "$OLD" ]]; then
@@ -185,11 +186,11 @@ if [[ "$DOMAIN_CHANGED" == yes && "${HOST_SETUP_DONE:-}" == yes ]]; then
   info "domain switched to $DOMAIN"
 fi
 if [[ "${GH_DONE:-}" != yes ]]; then
-  for k in deploy verify; do [[ -f "$ST_DIR/${k}_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -C "nsv2-$k" -f "$ST_DIR/${k}_ed25519"; done
+  for k in deploy verify; do [[ -f "$ST_DIR/${k}_rsa" ]] || ssh-keygen -q -t rsa -b 4096 -N '' -C "nsv2-$k" -f "$ST_DIR/${k}_rsa"; done
 fi
 if [[ "${HOST_SETUP_DONE:-}" != yes ]]; then
   tar -C "$ROOT" -czf - deploy .env.example | vm "rm -rf /tmp/scanner-setup && mkdir -p /tmp/scanner-setup && tar -xzf - -C /tmp/scanner-setup"
-  vm "sudo bash /tmp/scanner-setup/deploy/vm/setup_host.sh '$DOMAIN' '$(cat "$ST_DIR/deploy_ed25519.pub")' '$(cat "$ST_DIR/verify_ed25519.pub")'"
+  vm "sudo bash /tmp/scanner-setup/deploy/vm/setup_host.sh '$DOMAIN' '$(cat "$ST_DIR/deploy_rsa.pub")' '$(cat "$ST_DIR/verify_rsa.pub")'"
   save HOST_SETUP_DONE yes
 fi
 
@@ -216,20 +217,20 @@ say "6/8 GitHub Actions connectivity, release and deploy"
 if [[ "${GH_DONE:-}" != yes ]]; then
   # Resume-safe: (re)create the CI keys if missing and ALWAYS sync their public halves to the VM's
   # forced-command accounts before uploading the private halves to GitHub, so they can never diverge.
-  for k in deploy verify; do [[ -f "$ST_DIR/${k}_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -C "nsv2-$k" -f "$ST_DIR/${k}_ed25519"; done
+  for k in deploy verify; do [[ -f "$ST_DIR/${k}_rsa" ]] || ssh-keygen -q -t rsa -b 4096 -N '' -C "nsv2-$k" -f "$ST_DIR/${k}_rsa"; done
   for k in deploy verify; do
-    printf 'command="/usr/local/sbin/nsv2-%s",restrict %s\n' "$k" "$(cat "$ST_DIR/${k}_ed25519.pub")" \
+    printf 'command="/usr/local/sbin/nsv2-%s",restrict %s\n' "$k" "$(cat "$ST_DIR/${k}_rsa.pub")" \
       | vm "sudo tee /home/nsv2${k}/.ssh/authorized_keys >/dev/null"
   done
-  KNOWN="$(vm "cat /etc/ssh/ssh_host_ed25519_key.pub" | awk -v h="$VM_IP" '{print h" "$1" "$2}')"
+  KNOWN="$(vm "cat /etc/ssh/ssh_host_*_key.pub" | awk -v h="$VM_IP" '{print h" "$1" "$2}')"   # pin all VM host keys
   gh secret set DEPLOY_HOST --repo "$REPO" --body "$VM_IP"
   gh secret set DEPLOY_KNOWN_HOSTS --repo "$REPO" --body "$KNOWN"
-  gh secret set DEPLOY_SSH_KEY --repo "$REPO" < "$ST_DIR/deploy_ed25519"
-  gh secret set VERIFY_SSH_KEY --repo "$REPO" < "$ST_DIR/verify_ed25519"
+  gh secret set DEPLOY_SSH_KEY --repo "$REPO" < "$ST_DIR/deploy_rsa"
+  gh secret set VERIFY_SSH_KEY --repo "$REPO" < "$ST_DIR/verify_rsa"
   gh variable set PUBLIC_URL --repo "$REPO" --body "https://$DOMAIN"
   gh variable set DEPLOY_ENABLED --repo "$REPO" --body "true"
   save GH_DONE yes   # recorded BEFORE the local copies are removed (an interruption can't desync keys)
-  shred -u "$ST_DIR/deploy_ed25519" "$ST_DIR/verify_ed25519" 2>/dev/null || true   # private CI keys now only in GitHub
+  shred -u "$ST_DIR/deploy_rsa" "$ST_DIR/verify_rsa" 2>/dev/null || true   # private CI keys now only in GitHub
 fi
 VERSION="v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/scanner/__init__.py")"
 if ! gh release view "$VERSION" --repo "$REPO" >/dev/null 2>&1; then
