@@ -43,6 +43,7 @@ def _client(settings):
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="scanner")
+    p.add_argument("--db", help="override SCANNER_DB_PATH (e.g. scratch rehearsal copy)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("migrate")
     sub.add_parser("status")
@@ -65,6 +66,9 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     s = get_settings()
+    if args.db:
+        import dataclasses
+        s = dataclasses.replace(s, db_path=args.db)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     for h in logging.getLogger().handlers:
         h.addFilter(RedactFilter([s.alpaca_key_id, s.alpaca_secret_key]))

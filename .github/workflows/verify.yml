@@ -1,0 +1,30 @@
+name: Verify production (read-only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production-readonly
+    steps:
+      - name: Read-only checks via verifier identity
+        env:
+          KEY: ${{ secrets.VERIFY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          URL: ${{ vars.PUBLIC_URL }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/verify && chmod 600 ~/.ssh/verify
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          SSH="ssh -i ~/.ssh/verify -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes verifier@${HOST}"
+          $SSH health
+          $SSH release
+          $SSH status
+          if $SSH "cat /etc/passwd" 2>/dev/null; then echo "verifier not restricted"; exit 1; fi
+          [ -z "$URL" ] || curl -fsS --max-time 10 "$URL/healthz"
+          [ -z "$URL" ] || { code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/status"); test "$code" = 401; }
+          rm -f ~/.ssh/verify

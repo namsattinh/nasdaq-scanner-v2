@@ -1,0 +1,11 @@
+[Unit]
+Description=NASDAQ Scanner V2 universe schedule
+
+[Timer]
+OnCalendar=Mon..Fri 07:05 America/New_York
+Unit=scanner-worker@universe.service
+Persistent=false
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

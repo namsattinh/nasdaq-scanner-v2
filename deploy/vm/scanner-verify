@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# SSH forced command for the read-only 'verifier' identity. No writes, no shell.
+#   health | status | release
+set -euo pipefail
+read -r -a argv <<< "${SSH_ORIGINAL_COMMAND:-}"
+case "${argv[0]:-}:${#argv[@]}" in
+  health:1)  curl -fsS --max-time 5 http://127.0.0.1:8000/healthz; echo ;;
+  release:1) readlink /opt/nasdaq-scanner/current | xargs -r basename ;;
+  status:1)  exec sudo -n /usr/local/sbin/scanner-install status ;;
+  *) logger -t scanner-verify "denied"; echo "denied" >&2; exit 64 ;;
+esac
