@@ -22,7 +22,9 @@ echo "offline install OK ($("$PY" --version))"
 export SCANNER_DB_PATH=/tmp/s.db SCANNER_LOCK_DIR=/tmp/locks SCANNER_BACKUP_DIR=/tmp/bk
 .venv/bin/python -m scanner.cli seed-synthetic >/dev/null
 .venv/bin/python -m scanner.cli backup --force >/dev/null
-MEMBENCH_ROOT="/app/$NAME" .venv/bin/python /src/scripts/membench.py --workdir /tmp/mb --symbols 3500 > /tmp/mb.json
+MB_RC=0
+MEMBENCH_ROOT="/app/$NAME" .venv/bin/python /src/scripts/membench.py --workdir /tmp/mb --symbols 3500 > /tmp/mb.json || MB_RC=$?
+echo "membench exit code: $MB_RC"; cat /tmp/mb.json
 PEAK=$(( $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0) / 1048576 ))
 OOM=$(awk '/^oom_kill /{print $2}' /sys/fs/cgroup/memory.events 2>/dev/null || echo 0)
 "$PY" - "$PEAK" "$OOM" <<'PY'
