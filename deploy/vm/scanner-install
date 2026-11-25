@@ -74,6 +74,12 @@ deploy() {
   local new="$REL/$ver" py="$REL/$ver/.venv/bin/python"
   (cd "$new" && market_guard "$py")
   local prev; prev="$(readlink -f "$APP/current" 2>/dev/null || true)"
+  # Guard: deploying code older than the DB schema is only allowed if newer migrations are additive.
+  if [[ -n "$prev" && -f "$DATA/scanner.db" ]]; then
+    local tv; tv="$(cd "$new" && "$py" -m scanner.cli schema-version)"
+    (cd "$prev" && as_scanner "$prev/.venv/bin/python" -m scanner.cli rollback-check "$tv") \
+      || die "DB schema newer than $ver supports; refusing (no data changed)"
+  fi
   # 1) backup current DB (consistent API) before any change
   if [[ -f "$DATA/scanner.db" ]]; then
     (cd "$new" && as_scanner "$py" -m scanner.cli backup --force) || die "pre-deploy backup failed"
@@ -117,5 +123,6 @@ case "${1:-}" in
   deploy)   [[ $# -eq 4 ]] || die "usage"; deploy "$2" "$3" "$4" ;;
   rollback) [[ $# -eq 2 ]] || die "usage"; code_rollback "$2"; status ;;
   status)   status ;;
-  *) die "usage: deploy|rollback|status" ;;
+  check)    cur="$(readlink -f "$APP/current")"; cd "$cur" && as_scanner "$cur/.venv/bin/python" -m scanner.cli health-check ;;
+  *) die "usage: deploy|rollback|status|check" ;;
 esac

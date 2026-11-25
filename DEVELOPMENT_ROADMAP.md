@@ -5,7 +5,8 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 ## M0 Audit
 - [x] All 7 blueprint files present and read; no old repository used
 - [x] Design has no local/Windows dependency
-- [ ] (A) Verify OCI/Alpaca/GitHub quotas + Alpaca data licence in consoles → update `docs/FREE_TIER_LIMITS.md`
+- [x] Zero-cost research done (`docs/FREE_TIER_LIMITS.md`); official pages blocked in sandbox
+- [ ] (A) Owner console checks: OCI Free Tier + A1 availability, GitHub $0 spending, Alpaca Basic, Alpaca licence
 
 ## M1 Scanner MVP
 - [x] Schema v1, migrations, WAL, idempotent upserts
@@ -14,19 +15,22 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [x] Daily scan, eligibility, intraday top-10 metrics, alerts (dedupe, suppress, quality)
 - [x] API (auth, minimal health, WS 30 s), dashboard, watchlist
 - [x] Backup / restore-to-scratch, synthetic seeder
-- [ ] Live smoke test against Alpaca with real keys (A): `calendar-check`, one-symbol daily collect, confirm SIP entitlement and no 403
+- [x] `selftest` command (Alpaca SIP daily+5Min, Nasdaq directory, calendar) — runs automatically in setup
+- [ ] Live validation results recorded here after first run
 
 ## M2 CI / release
 - [x] Workflows written; pinned actions and hash-pinned deps; gitleaks
 - [x] First CI run green on GitHub (run 45552214998)
-- [ ] (A) Merge branch into `master` so Release/Deploy workflows become dispatchable
+- [x] Final validation: 105 tests, ShellCheck, pip-audit, gitleaks, browser e2e
+- [x] (A) Merge into `master` (approved 2026-11-25)
 - [ ] (A) First release `v0.1.0`
 
 ## M3 Cloud (W2–W5)
-- [ ] (A) W2 provision Always Free VM + bucket + dyn-group policy + budget alert; host setup
-- [ ] W3 read-only verify workflow green; prove arbitrary commands denied
-- [ ] (A) W4 backup + restore drill in scratch; bucket lifecycle (bounded retention)
-- [ ] (A) W5 deploy + rollback proved from browser
+- [x] Single resumable Cloud Shell script (`deploy/oci/cloudshell_setup.sh`)
+- [ ] (A) Owner runs it: VM + HTTPS + secrets + GitHub secrets + release + deploy + selftest + activation
+- [ ] W3 Verify workflow green on schedule; arbitrary commands denied
+- [ ] W4 local backup + restore-check drill on VM; off-VM bucket only after licence/limits verified
+- [ ] W5 prove rollback from browser (deploy v0.1.1 then roll back to v0.1.0)
 
 ## M4 Production activation (each step separately approved)
 - [ ] universe → validate counts → daily (backfill 365 d) → intraday → backup

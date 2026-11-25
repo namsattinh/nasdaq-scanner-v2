@@ -38,7 +38,8 @@ def _client(settings):
     if not settings.alpaca_key_id or not settings.alpaca_secret_key:
         raise SystemExit("Alpaca credentials not configured in environment")
     return AlpacaClient(settings.alpaca_key_id, settings.alpaca_secret_key, settings.alpaca_data_url,
-                        settings.alpaca_trading_url, feed=settings.feed)
+                        settings.alpaca_trading_url, feed=settings.feed,
+                        min_interval_s=settings.alpaca_min_interval_s)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -63,6 +64,8 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("calendar-check")
     sp.add_argument("--days", type=int, default=400)
     sub.add_parser("schema-version")
+    sub.add_parser("selftest", help="live checks: Alpaca SIP entitlement, Nasdaq directory, calendar (read-only)")
+    sub.add_parser("health-check", help="freshness/worker/backup checks; exit 1 if unhealthy")
     sub.add_parser("seed-synthetic", help="demo/scratch only: deterministic synthetic data (feed=synthetic)")
     args = p.parse_args(argv)
 
@@ -107,6 +110,16 @@ def main(argv: list[str] | None = None) -> int:
             ok, why = rollback_compatible(schema_version(conn), args.target_schema_version)
             print(json.dumps({"compatible": ok, "reason": why}))
             return 0 if ok else 3
+        if args.cmd == "selftest":
+            from .health import selftest
+            out = selftest(conn, _client(s), s)
+            print(json.dumps(out, indent=2, default=str))
+            return 0 if out["ok"] else 1
+        if args.cmd == "health-check":
+            from .health import health_check
+            out = health_check(conn, s)
+            print(json.dumps(out, indent=2, default=str))
+            return 0 if out["ok"] else 1
         if args.cmd == "seed-synthetic":
             from .synthetic import seed
             print(json.dumps(seed(conn, s), default=str))

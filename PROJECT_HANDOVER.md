@@ -1,33 +1,32 @@
 # Project handover — NASDAQ Scanner V2
 
-_Last updated: 2026-11-25 ~18:30 NZDT (Pacific/Auckland) · branch `claude/adoring-planck-jfr8de`_
+_Last updated: 2026-11-25 ~19:30 NZDT (Pacific/Auckland)_
 
-## Status summary
-- **Milestone 1 (Scanner MVP code): done in development.** It has a collector, DB and migrations, scanner, API, dashboard, alerts, watchlist, monitoring status, and backup/restore. 79 deterministic tests pass on synthetic data (Python 3.12). A local browser smoke test passed: login, candidates, intraday, symbol chart, alerts, WebSocket, with no console errors.
-- **Milestone 2 (CI/release): code written.** CI, gitleaks (passed locally, no leaks), a reproducible release build (verified locally), and an immutable Release workflow. CI has passed on GitHub: run 45552214998 had 79 tests, gitleaks, and a reproducible sha256 matching on two builds. The Release, Deploy and Verify workflows are `workflow_dispatch` only, so they show up in the Actions UI only after this branch is merged into the default branch `master`. That merge needs owner approval.
-- **Milestone 3 (cloud): scripts written, nothing provisioned.** The OCI dry-run provisioning script, host setup, forced-command deploy and verify identities, and systemd units with timers (installed **disabled**) exist but have never been run against a VM.
-- **Milestones 4–5:** not started. Production is **disabled**: `DEPLOY_ENABLED` is unset, and every worker defaults to disabled.
+## Status
+- **M1 Scanner MVP: complete in development.** There are 105 automated tests: unit, hand-computed formula values, calendar edge cases, crash recovery, idempotency, a data-safety static scan, and a CLI end-to-end pipeline. Browser e2e also passed: auth rejection, candidates, watchlist add, alert suppress/unsuppress, mobile layout, WebSocket.
+- **M2 CI/release: green on GitHub.** That covers pytest, ShellCheck, the reproducible build and gitleaks. pip-audit found no known vulnerabilities. The Release, Deploy and Verify workflows run from `master`; the owner approved the merge on 2026-11-25.
+- **M3 cloud: ready, not yet executed.** One resumable Cloud Shell script, `deploy/oci/cloudshell_setup.sh`, does the whole job: zero-cost gate, VM, HTTPS, secrets, GitHub secrets, release, deploy, selftest, activation and verification. **No OCI resources exist yet.** Claude cannot reach OCI or Alpaca from its sandbox, so the owner runs the one-paste block in `docs/RUNBOOK.md` §1.
+- **M4 production:** happens inside the same script, after the "DEPLOY" and "ENABLE" approvals.
 
-## Decisions taken (conservative defaults, changeable)
-- SQLite single file on the VM, plus Caddy (auto-HTTPS on `<ip>.sslip.io` unless the owner has a domain).
-- Rule-based exchange calendar, with Alpaca calendar overrides available.
-- ADRs are excluded from "common stock" by default (`INCLUDE_ADR=false`).
-- A daily RVOL baseline needs all 20 prior sessions; otherwise it is unavailable.
-- 5-minute bars cover the regular session only.
-- No Alpaca streaming: the dashboard WebSocket pushes a DB snapshot every 30 s, because Basic realtime is IEX-only and SIP is required.
-- The API uses one bearer token, and only its SHA256 is stored on the server. API docs are disabled.
-- Backups go to a private OCI bucket using instance principal. Upload is off until licence review and approval.
+## Owner-approved decisions (2026-11-25)
+- ADRs are excluded.
+- RVOL needs 20 complete sessions.
+- Intraday uses regular-session 5-minute bars only.
+- Data is delayed SIP (cut-off now − 20 min), labelled `realtime=false`.
+- Rules stay env-configurable (`SCAN_*`, `ELIG_*`).
 
-## Blockers / needs owner
-1. Verify the free quotas and Alpaca data licence in the consoles (`docs/FREE_TIER_LIMITS.md` is UNVERIFIED because this session's network blocked the docs sites).
-2. Approve OCI provisioning (Always Free only) and run the steps in `docs/RUNBOOK.md` §1–3 in Cloud Shell. This needs owner authentication and secret entry.
-3. Approve the first release, deploy, and worker activation (separately).
+## Key facts and decisions since the first session
+- sslip.io is **not** on the Public Suffix List, so the domain default is now a free DuckDNS subdomain.
+- Oracle A1 Always Free may now be 2 OCPU / 12 GB. This comes from community reports, not official docs. The VM is 1 OCPU / 6 GB, and the script checks live availability.
+- GitHub Free private repos have no environments or required reviewers, so the workflows use repo secrets, a typed approval phrase, master-only deploys and the release SHA256.
+- Off-VM backup upload is disabled and no bucket is created until the Alpaca data licence and Object Storage free limits are verified.
+- An existing (old) VM is never modified by the script. If it blocks Always Free capacity, the script stops and lists it for an owner decision.
+
+## Blockers / owner actions
+1. Do the browser checks in `docs/FREE_TIER_LIMITS.md` "Owner checks".
+2. Run the one-paste block in OCI Cloud Shell (`docs/RUNBOOK.md` §1).
+3. Later: decide on the Alpaca licence and off-VM backup.
 
 ## Evidence
-- GitHub Actions CI run 45552214998 (commit 73bf818) passed every job.
-- `python -m pytest` → 79 passed (2026-11-25).
-- gitleaks v8.30.1 full-history scan → no leaks.
-- `build_release.sh` produced identical SHA256 hashes on two builds.
-
-## Not done yet
-See `DEVELOPMENT_ROADMAP.md`.
+- Local: `python -m pytest` → 105 passed. ShellCheck 0.11.0 (warning level) clean. pip-audit clean. gitleaks v8.30.1 clean.
+- GitHub Actions CI run 45552214998 was green (first push). Later runs: see the Actions tab.

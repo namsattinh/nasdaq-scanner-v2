@@ -22,8 +22,6 @@ ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 ReadWritePaths=/var/lib/nasdaq-scanner /run/nasdaq-scanner
-RuntimeDirectory=nasdaq-scanner
-RuntimeDirectoryPreserve=yes
 
 [Install]
 WantedBy=multi-user.target

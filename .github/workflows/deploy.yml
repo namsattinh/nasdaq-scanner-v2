@@ -1,7 +1,7 @@
 name: Deploy
 # Manual, owner-approved production deploy/rollback. Disabled until repo variable DEPLOY_ENABLED == 'true'.
-# Residual risk (GitHub Free): no independent required reviewer; approval = owner typing the confirmation
-# and the immutable release SHA256. The VM enforces verb whitelist, archive checks and market-hours guard.
+# GitHub Free private repos: no environments/required reviewers -> repository secrets + typed approval phrase
+# + immutable release SHA256 + master-only. The VM enforces verb whitelist, archive checks, market-hours guard.
 on:
   workflow_dispatch:
     inputs:
@@ -26,10 +26,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: vars.DEPLOY_ENABLED == 'true'
+    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    environment: production
     steps:
       - name: Validate inputs and approval phrase
         env:

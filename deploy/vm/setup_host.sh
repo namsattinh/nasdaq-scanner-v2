@@ -32,11 +32,14 @@ fi
 install -m 0755 "$here/scanner-deploy"  /usr/local/sbin/scanner-deploy
 install -m 0755 "$here/scanner-verify"  /usr/local/sbin/scanner-verify
 install -m 0750 "$here/scanner-install" /usr/local/sbin/scanner-install
+install -m 0750 "$here/scanner-admin"   /usr/local/sbin/scanner-admin
+echo 'd /run/nasdaq-scanner 0750 scanner scanner -' > /etc/tmpfiles.d/nasdaq-scanner.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/nasdaq-scanner.conf
 install -m 0644 "$here/../release/verify_archive.py" /opt/nasdaq-scanner/tools/verify_archive.py
 
 cat > /etc/sudoers.d/nasdaq-scanner <<'SUD'
 deployer ALL=(root) NOPASSWD: /usr/local/sbin/scanner-install deploy *, /usr/local/sbin/scanner-install rollback *, /usr/local/sbin/scanner-install status
-verifier ALL=(root) NOPASSWD: /usr/local/sbin/scanner-install status
+verifier ALL=(root) NOPASSWD: /usr/local/sbin/scanner-install status, /usr/local/sbin/scanner-install check
 Defaults:deployer !requiretty
 Defaults:verifier !requiretty
 SUD
@@ -67,7 +70,7 @@ systemctl restart caddy
 if command -v iptables >/dev/null; then
   for p in 80 443; do
     iptables -C INPUT -p tcp --dport $p -m state --state NEW -j ACCEPT 2>/dev/null \
-      || iptables -I INPUT 6 -p tcp --dport $p -m state --state NEW -j ACCEPT
+      || iptables -I INPUT 1 -p tcp --dport $p -m state --state NEW -j ACCEPT
   done
   command -v netfilter-persistent >/dev/null && netfilter-persistent save || true
 fi

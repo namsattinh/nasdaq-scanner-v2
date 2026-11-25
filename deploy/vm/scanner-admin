@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Root-only admin helper (used from Cloud Shell over the admin SSH key):
+#   sudo scanner-admin <scanner.cli args...>   e.g. status | selftest | health-check | universe --force
+#   sudo scanner-admin activate                 enable workers + timers, start first daily backfill now
+#   sudo scanner-admin deactivate               disable timers + workers (data kept)
+# Runs the CLI as the 'scanner' user with the root-only env file loaded by systemd (secrets never in argv).
+set -euo pipefail
+[[ $EUID -eq 0 ]] || { echo "run with sudo" >&2; exit 1; }
+cur="$(readlink -f /opt/nasdaq-scanner/current)" || { echo "no release deployed" >&2; exit 1; }
+run() {
+  systemd-run --quiet --wait --pipe --collect --uid=scanner --gid=scanner \
+    -p EnvironmentFile=/etc/nasdaq-scanner/scanner.env -p WorkingDirectory="$cur" \
+    "$cur/.venv/bin/python" -m scanner.cli "$@"
+}
+WORKERS=(universe daily intraday backup)
+case "${1:-}" in
+  activate)
+    for w in "${WORKERS[@]}"; do run worker-enable "$w"; systemctl enable --now "scanner-$w.timer"; done
+    systemctl start --no-block scanner-worker@daily.service
+    echo "activated; daily backfill started (journalctl -u scanner-worker@daily -f)"
+    ;;
+  deactivate)
+    for w in "${WORKERS[@]}"; do systemctl disable --now "scanner-$w.timer" || true; run worker-disable "$w"; done
+    ;;
+  "") echo "usage: scanner-admin activate|deactivate|<scanner.cli args>" >&2; exit 64 ;;
+  *) run "$@" ;;
+esac

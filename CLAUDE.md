@@ -24,9 +24,12 @@ To change dependencies: edit `requirements*.in`, then `uv pip compile -p 3.12 --
 
 ## Code map
 `scanner/config.py` (env settings) · `db.py` (SQLite, migrations, upserts) · `migrations/NNNN_*.sql` (first line `-- additive: true|false`) · `market_calendar.py` · `indicators.py` · `universe.py` · `alpaca.py` (SIP only) · `collector.py` · `scan.py` (daily/intraday/alerts) · `workers.py` (locks, enable flags) · `backup.py` · `api.py` + `static/` · `cli.py` · `synthetic.py`.
-Deploy: `deploy/vm/*` (forced commands, installer, Caddy), `deploy/systemd/*`, `deploy/oci/*`, `deploy/release/*`. Workflows: `.github/workflows/{ci,release,deploy,verify}.yml`.
+Ops: `health.py` (selftest, health-check). Deploy: `deploy/oci/cloudshell_setup.sh` (single resumable setup), `deploy/vm/*` (forced commands, installer, `scanner-admin`, Caddy), `deploy/systemd/*`, `deploy/oci/*`, `deploy/release/*`. Workflows: `.github/workflows/{ci,release,deploy,verify}.yml`.
 
 ## Conventions
 - New schema change = new migration file. Keep it additive where possible and mark non-additive ones `-- additive: false` (this blocks code-only rollback).
 - Insufficient data returns `None`, never 0. Document every formula default in `docs/FORMULAS.md` and test it.
+- Scanner rules are env-configurable (`SCAN_*`, `ELIG_*` in `scanner/config.py`); approved MVP defaults: ADR excluded, RVOL needs 20 complete sessions, regular-session 5-min bars, delayed SIP.
+- GitHub Free private repo: use repository secrets (no environments). Deploy only from `master`.
+- Every `rm` in `deploy/` must be on the allowlist in `tests/test_validation.py`.
 - Update `PROJECT_HANDOVER.md` and `DEVELOPMENT_ROADMAP.md` at the end of every session.

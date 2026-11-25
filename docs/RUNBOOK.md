@@ -1,66 +1,55 @@
 # Runbook — browser-only operations
 
-Times: owner = Pacific/Auckland, market = America/New_York, technical = UTC. Nothing here needs Windows, local files or Remote Control.
+Times: owner = Pacific/Auckland, market = America/New_York, technical = UTC. No Windows, local files, local SSH keys or Remote Control.
 
-## 0. Prerequisites (owner, one-time, browser)
-1. Check `docs/FREE_TIER_LIMITS.md` against the OCI, Alpaca and GitHub consoles.
-2. Alpaca: create **Basic** API keys (paper account is fine for data). Never paste them into chat or GitHub.
-3. OCI Console → Identity → create compartment `nasdaq-scanner-v2`.
+## 1. First-time setup: ONE paste in OCI Cloud Shell
+Before you start, do the checks in `docs/FREE_TIER_LIMITS.md` §"Owner checks" (about 5 minutes in the browser).
 
-## 1. Provision (W2) — needs owner approval
-OCI Console → Cloud Shell:
+Open the OCI Console (home region) and click the Cloud Shell icon. Paste this whole block:
 ```bash
-git clone https://github.com/<owner>/nasdaq-scanner-v2.git   # private: use a short-lived fine-grained read-only PAT when prompted
-cd nasdaq-scanner-v2
-ssh-keygen -t ed25519 -f ~/.ssh/scanner_admin -N ''            # admin key lives only in Cloud Shell
-export COMPARTMENT_OCID=ocid1.compartment... SSH_ADMIN_PUBKEY_FILE=~/.ssh/scanner_admin.pub BUDGET_EMAIL=<you>
-bash deploy/oci/provision_always_free.sh          # dry run
-bash deploy/oci/provision_always_free.sh --apply  # only after approval
+set -e; mkdir -p ~/bin; cd ~
+if ! command -v gh >/dev/null; then
+  V=2.103.3; A=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+  case $A in amd64) S=4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d;; arm64) S=ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63;; esac
+  curl -fsSLo gh.tgz "https://github.com/cli/cli/releases/download/v$V/gh_${V}_linux_$A.tar.gz"
+  echo "$S  gh.tgz" | sha256sum -c - && tar -xzf gh.tgz && cp "gh_${V}_linux_$A/bin/gh" ~/bin/ && rm -rf gh.tgz "gh_${V}_linux_$A"
+  export PATH=~/bin:$PATH; grep -q 'HOME/bin' ~/.bashrc || echo 'export PATH=$HOME/bin:$PATH' >> ~/.bashrc
+fi
+gh auth status >/dev/null 2>&1 || gh auth login --web --git-protocol https --scopes repo,workflow
+[ -d nasdaq-scanner-v2 ] && git -C nasdaq-scanner-v2 pull -q || gh repo clone namsattinh/nasdaq-scanner-v2
+bash nasdaq-scanner-v2/deploy/oci/cloudshell_setup.sh
 ```
+The script (`deploy/oci/cloudshell_setup.sh`) is resumable. It only stops to ask you for:
+- **GitHub browser login**: a device code you enter at github.com.
+- **"FREE TIER"**: you confirm the account is not Pay As You Go.
+- **"CREATE"**: you approve the Always Free VM after it has checked capacity and storage.
+- **Domain**: create a free DuckDNS subdomain in your browser and point it at the IP shown. Leave it empty to use sslip.io, which is less reliable.
+- **Alpaca keys**: typed with hidden input and written directly to the VM.
+- **Dashboard token**: shown once; save it in your password manager.
+- **"DEPLOY"**: runs outside US market hours.
+- **"ENABLE"**: turns on the workers and starts the backfill.
 
-## 2. Host setup
-In Cloud Shell: create the two CI identities (private halves go only into GitHub secrets):
+To re-run it or continue after a stop, run `bash ~/nasdaq-scanner-v2/deploy/oci/cloudshell_setup.sh`.
+
+## 2. Day-to-day (browser only)
+- Dashboard: `https://<your-domain>` with the token.
+- New release: Actions → **Release** → `vX.Y.Z`, which must match `scanner/__init__.py`. Then Actions → **Deploy** → `deploy`, the version, the SHA256 from the release, and confirm `I APPROVE deploy vX.Y.Z`. Run it outside market hours.
+- Rollback: Actions → Deploy → `rollback`, the previous version, and confirm `I APPROVE rollback vX.Y.Z`. This is code only and is refused if the schema is incompatible.
+- Monitoring: Actions → **Verify production** runs twice per trading day. If a run fails, GitHub e-mails you.
+
+## 3. Admin (Cloud Shell, admin key stored in `~/.nasdaq-scanner-v2`)
 ```bash
-ssh-keygen -t ed25519 -f deploy_key -N '' -C scanner-deployer
-ssh-keygen -t ed25519 -f verify_key -N '' -C scanner-verifier
-scp -i ~/.ssh/scanner_admin -r deploy .env.example ubuntu@<IP>:/tmp/scanner-setup/
-ssh -i ~/.ssh/scanner_admin ubuntu@<IP> "sudo bash /tmp/scanner-setup/deploy/vm/setup_host.sh <IP-with-dashes>.sslip.io '$(cat deploy_key.pub)' '$(cat verify_key.pub)'"
-ssh-keyscan -t ed25519 <IP>      # pinned host key -> GitHub secret DEPLOY_KNOWN_HOSTS (compare to console fingerprint)
+source ~/.nasdaq-scanner-v2/state.env; ssh -i ~/.nasdaq-scanner-v2/admin_ed25519 -o UserKnownHostsFile=~/.nasdaq-scanner-v2/known_hosts ubuntu@$VM_IP
+sudo scanner-admin status          # or: selftest | health-check | deactivate | activate | universe --force
+journalctl -u scanner-api -u 'scanner-worker@*' --since today
 ```
-Secrets on the VM (typed directly into the editor, never chat):
-```bash
-ssh -i ~/.ssh/scanner_admin ubuntu@<IP> sudo nano /etc/nasdaq-scanner/scanner.env
-```
-Fill in `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY`, and `SCANNER_API_TOKEN_SHA256`. Get the hash from `python3 -m scanner.cli token-new`, run in Cloud Shell, and keep the token in your password manager.
-Then delete `deploy_key` and `verify_key` from Cloud Shell once they are stored in GitHub.
+Change a secret with `sudo nano /etc/nasdaq-scanner/scanner.env`, then `sudo systemctl restart scanner-api`.
+Scanner rules can be changed with the `SCAN_*` / `ELIG_*` variables in the same file (see `docs/FORMULAS.md`).
 
-## 3. GitHub configuration (browser)
-- Settings → Environments: `production` (secrets `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS`), `production-readonly` (`VERIFY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS`).
-- Variables: `DEPLOY_ENABLED=true` (only after approval), `PUBLIC_URL=https://<IP-with-dashes>.sslip.io`.
+## 4. Backup and restore
+- A local daily backup runs at 19:20 ET to `/var/lib/nasdaq-scanner/backups`. It is a consistent snapshot with an integrity check and SHA256, and the last 7 are kept.
+- Off-VM upload to Object Storage is **off** until you check the Alpaca licence and approve (`BACKUP_UPLOAD_ENABLED`, `BACKUP_BUCKET`).
+- Restore drill (scratch copy, never over the live DB): `sudo scanner-admin restore-check <file.db.gz> <sha256> /var/lib/nasdaq-scanner/restore-test.db`.
 
-## 4. Release and deploy (W5)
-1. Actions → **Release** → version `vX.Y.Z` (must equal `scanner/__init__.py`). Note the SHA256 from the run summary.
-2. Actions → **Deploy** → action `deploy`, version, sha256, confirm `I APPROVE deploy vX.Y.Z`. Run outside US market hours (server refuses within ±30 min of the session).
-3. Actions → **Verify production** (read-only): health, release, status, denial of arbitrary commands, 401 on `/api/status`.
-
-## 5. Rollback
-Actions → Deploy → `rollback`, previous version, confirm `I APPROVE rollback vX.Y.Z`. Code-only. Refused if newer non-additive migrations exist. Never restore an older DB over newer data without an explicit owner decision.
-
-## 6. Activation (milestone 4, separate approvals)
-On the VM (Cloud Shell SSH as admin):
-```bash
-cd /opt/nasdaq-scanner/current
-sudo systemd-run --pipe --wait -p EnvironmentFile=/etc/nasdaq-scanner/scanner.env --uid=scanner -p WorkingDirectory=$PWD .venv/bin/python -m scanner.cli universe --force
-# validate counts in status, then per worker, each after approval:
-sudo systemd-run --pipe --wait -p EnvironmentFile=/etc/nasdaq-scanner/scanner.env --uid=scanner -p WorkingDirectory=$PWD .venv/bin/python -m scanner.cli worker-enable universe
-sudo systemctl enable --now scanner-universe.timer
-```
-Repeat for `daily`, then `intraday`, then `backup`. The daily worker stays disabled until you approve it after validation. Check `calendar-check` once keys work.
-
-## 7. Backup and restore drill (W4)
-- Backup: `scanner.cli backup --force` → `backups/scanner-<UTC>.db.gz` + `.sha256`, recorded in the `backups` table. Upload only if `BACKUP_UPLOAD_ENABLED=true`, after the licence check and approval.
-- Restore drill (scratch, never over live): `scanner.cli restore-check <file.db.gz> <sha256> /var/lib/nasdaq-scanner/restore-test/r.db`, then delete the scratch copy.
-- Recovery from a lost VM: provision a new VM (§1–2), deploy the same release, download the latest backup from the bucket in Cloud Shell, run restore-check, then move the file into place with the API stopped (owner decision).
-
-## 8. Monitoring
-Dashboard Status tab and the `/api/status` endpoint show worker last run and failures, feed delay and intraday lag, latest bars, DB size and free disk, and the last backup. Logs: `journalctl -u scanner-api -u 'scanner-worker@*'`. Secrets are redacted.
+## 5. Recovery
+If the VM is lost, run the Cloud Shell script again (it creates a new VM), deploy the same release, and restore from a backup. Restoring an older DB over newer data needs an explicit owner decision.

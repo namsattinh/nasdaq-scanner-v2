@@ -20,5 +20,3 @@ PrivateTmp=yes
 PrivateDevices=yes
 RestrictSUIDSGID=yes
 ReadWritePaths=/var/lib/nasdaq-scanner /run/nasdaq-scanner
-RuntimeDirectory=nasdaq-scanner
-RuntimeDirectoryPreserve=yes

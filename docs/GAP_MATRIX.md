@@ -19,7 +19,8 @@ Status: ✅ done & tested · 🟡 implemented, needs live/cloud verification · 
 | Releases | immutable, reproducible, SHA256 | `release.yml`, `build_release.sh` | ✅ |
 | Deploy | manual, forced commands, pinned host key, market-hours guard, backup+rehearsal, auto code rollback | `deploy.yml`, `deploy/vm/*` | 🟡 ⏳ needs VM |
 | Read-only verify | separate identity | `verify.yml`, `scanner-verify` | 🟡 ⏳ |
-| OCI bootstrap | Always Free only, dry-run default, stop on limits | `deploy/oci/provision_always_free.sh` | ⏳ owner approval |
-| Quotas/licence | verify official quotas & data licence | `docs/FREE_TIER_LIMITS.md` | ⏳ unverified (network blocked here) |
+| OCI bootstrap | Always Free only, live limit check, stop on limits, approvals | `deploy/oci/cloudshell_setup.sh` | ⏳ owner runs |
+| Quotas/licence | verify official quotas & data licence | `docs/FREE_TIER_LIMITS.md` | 🟡 researched; ⏳ owner console checks |
+| Monitoring | freshness, worker failures, backup age | `health.py`, scheduled `verify.yml` | ✅ code / ⏳ live |
 | Restore drill | scratch environment | `scanner.cli restore-check` | ✅ local / ⏳ cloud |
 | Roadmap 5 | dedupe/quality, backtesting, evaluation, monitoring | partial (dedupe/quality labels) | ❌ see DEVELOPMENT_ROADMAP.md |

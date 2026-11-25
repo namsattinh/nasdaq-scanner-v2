@@ -47,7 +47,8 @@ class AlpacaClient:
     def __init__(self, key_id: str, secret: str, data_url: str = "https://data.alpaca.markets",
                  trading_url: str = "https://paper-api.alpaca.markets", feed: str = "sip",
                  http: httpx.Client | None = None, retry: RetryPolicy | None = None,
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep, min_interval_s: float = 0.0,
+                 clock: Callable[[], float] = time.monotonic):
         if feed != "sip":
             raise ValueError("only the SIP feed is permitted (no silent IEX fallback)")
         self.feed = feed
@@ -59,10 +60,22 @@ class AlpacaClient:
         self.retry = retry or RetryPolicy()
         self.sleep = sleep
         self.requests_made = 0
+        # Client-side throttle keeps us well under Alpaca's per-minute limit (verify current limit).
+        self.min_interval_s = min_interval_s
+        self.clock = clock
+        self._last = None
+
+    def _throttle(self) -> None:
+        if self.min_interval_s and self._last is not None:
+            wait = self.min_interval_s - (self.clock() - self._last)
+            if wait > 0:
+                self.sleep(wait)
+        self._last = self.clock()
 
     def _get(self, url: str, params: dict) -> dict:
         delay = self.retry.base_delay
         for attempt in range(1, self.retry.attempts + 1):
+            self._throttle()
             self.requests_made += 1
             try:
                 r = self.http.get(url, params=params, headers=self._headers)

@@ -28,21 +28,22 @@ def _int(name: str, default: int) -> int:
 
 @dataclass(frozen=True)
 class ScannerThresholds:
-    """Daily candidate filters (SCANNER_SPEC). Distinct from global eligibility."""
-    price_min: float = 1.0
-    price_max: float = 100.0
-    volume_min: int = 500_000
-    rvol_min: float = 1.5
-    abs_move_min: float = 0.03
-    avg20_volume_min: int = 100_000
-    baseline_sessions: int = 20
+    """Daily candidate filters (SCANNER_SPEC). Distinct from global eligibility.
+    Every value is overridable via env (SCAN_*), defaults are the approved MVP rules."""
+    price_min: float = field(default_factory=lambda: _float("SCAN_PRICE_MIN", 1.0))
+    price_max: float = field(default_factory=lambda: _float("SCAN_PRICE_MAX", 100.0))
+    volume_min: int = field(default_factory=lambda: _int("SCAN_VOLUME_MIN", 500_000))
+    rvol_min: float = field(default_factory=lambda: _float("SCAN_RVOL_MIN", 1.5))
+    abs_move_min: float = field(default_factory=lambda: _float("SCAN_ABS_MOVE_MIN", 0.03))
+    avg20_volume_min: int = field(default_factory=lambda: _int("SCAN_AVG20_VOLUME_MIN", 100_000))
+    baseline_sessions: int = field(default_factory=lambda: _int("SCAN_BASELINE_SESSIONS", 20))
 
 
 @dataclass(frozen=True)
 class Eligibility:
-    """Shared global eligibility for ranking/scanner/websocket/alerts."""
-    price_min: float = 1.0
-    avg20_volume_min: int = 100_000
+    """Shared global eligibility for ranking/scanner/websocket/alerts (env ELIG_*)."""
+    price_min: float = field(default_factory=lambda: _float("ELIG_PRICE_MIN", 1.0))
+    avg20_volume_min: int = field(default_factory=lambda: _int("ELIG_AVG20_VOLUME_MIN", 100_000))
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,7 @@ class Settings:
     intraday_initial_days: int = 45
     overlap_days: int = 3
     mixed_batch_days: int = 35
+    alpaca_min_interval_s: float = field(default_factory=lambda: _float("ALPACA_MIN_INTERVAL_S", 0.35))
     batch_size: int = field(default_factory=lambda: _int("ALPACA_BATCH_SYMBOLS", 100))
     backup_dir: str = field(default_factory=lambda: os.environ.get("SCANNER_BACKUP_DIR", "backups"))
     backup_keep_local: int = field(default_factory=lambda: _int("BACKUP_KEEP_LOCAL", 7))
