@@ -33,7 +33,7 @@ done
 log "packages (minimal)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q --no-install-recommends curl ca-certificates
+apt-get install -y -q --no-install-recommends curl ca-certificates openssl
 
 log "swap"
 swap_mb=$(awk '/SwapTotal/ {print int($2/1024)}' /proc/meminfo)
@@ -95,6 +95,31 @@ fi
 echo "SCANNER_DOMAIN=$domain" > /etc/default/nsv2-caddy
 install -d -m 0755 /etc/nsv2-caddy
 install -m 0644 "$here/Caddyfile" /etc/nsv2-caddy/Caddyfile
+
+log "TLS certificate reuse (copy only; the old project's files are never modified)"
+NEW_CERTS=/var/lib/nsv2-caddy/caddy/certificates
+existing="$(find "$NEW_CERTS" -path "*/$domain/$domain.crt" 2>/dev/null || true)"
+if [[ -z "$existing" ]]; then
+  for old in /var/lib/caddy/.local/share/caddy/certificates /root/.local/share/caddy/certificates \
+             /home/*/.local/share/caddy/certificates; do
+    crt="$( (find "$old" -path "*/$domain/$domain.crt" 2>/dev/null || true) | head -1)"
+    [[ -n "$crt" ]] || continue
+    if openssl x509 -in "$crt" -noout -checkend $((14*24*3600)) >/dev/null 2>&1; then
+      issuer_dir="$(basename "$(dirname "$(dirname "$crt")")")"
+      install -d -o nsv2caddy -g nsv2caddy -m 0700 "$NEW_CERTS/$issuer_dir"
+      cp -a "$(dirname "$crt")" "$NEW_CERTS/$issuer_dir/"
+      chown -R nsv2caddy:nsv2caddy /var/lib/nsv2-caddy
+      log "reused valid Caddy certificate for $domain from $old (Caddy will renew it)"
+    else
+      log "old Caddy certificate for $domain expires within 14 days; a fresh one will be issued"
+    fi
+    break
+  done
+fi
+le="/etc/letsencrypt/live/$domain/fullchain.pem"
+if [[ -f "$le" ]]; then
+  log "old certbot certificate found (left untouched): $(openssl x509 -in "$le" -noout -enddate 2>/dev/null). V2's Caddy issues and renews its own free certificate for $domain."
+fi
 
 log "forced-command scripts, sudoers, SSH identities"
 install -m 0755 "$here/nsv2-deploy" /usr/local/sbin/nsv2-deploy

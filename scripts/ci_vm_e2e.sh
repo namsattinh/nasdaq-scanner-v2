@@ -51,7 +51,7 @@ sudo sh -c "ls /var/lib/nasdaq-scanner-v2/backups/*.db.gz" >/dev/null || fail "n
 pass "deploy v0.0.2 with pre-deploy backup and migration rehearsal"
 $S -i "$W/deploy" nsv2deploy@localhost "rollback v0.0.1" >/dev/null
 [[ "$(basename "$(readlink /opt/nasdaq-scanner-v2/current)")" == v0.0.1 ]] || fail "rollback target"
-curl -fsS http://127.0.0.1:8000/healthz >/dev/null || fail "health after rollback"
+curl -fsS http://127.0.0.1:8731/healthz >/dev/null || fail "health after rollback"
 pass "rollback to v0.0.1, data kept: $(sudo nsv2-admin status | python3 -c 'import json,sys; print(json.load(sys.stdin)["counts"])')"
 $S -i "$W/deploy" nsv2deploy@localhost "rollback v0.0.2" >/dev/null
 

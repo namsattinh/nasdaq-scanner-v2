@@ -77,6 +77,16 @@ Hard limits (never waived by this directive):
   - If the licence is not confirmed, the script continues to verification without collecting any Alpaca data.
 - FIXED (2026-11-26): intermittent API 500s. FastAPI ran a request's SQLite dependency and its endpoint on different pool threads, which triggered `sqlite3.ProgrammingError` (same-thread check). API connections now use `cross_thread=True`; each connection is still used by one request only. A regression test (8 threads × 100 requests) fails on the old code and passes now. This was also the cause of the earlier intermittent `memory-budget` and `os-compat` failures.
 
+## 2026-11-26 official deployment configuration (owner)
+- Domain `nst-nasdaq-scanner.duckdns.org` (existing DuckDNS name, reused) → dashboard https://nst-nasdaq-scanner.duckdns.org. VM `nasdaq-scanner-vm`, 159.13.63.133, ap-sydney-1.
+- The owner has uploaded `ssh-key-2026-11-22.key` to Cloud Shell (`/home/namsattinh`) and verified login.
+- `cloudshell_setup.sh`:
+  - The domain is built in and never asked for. DNS is checked automatically; nothing is updated when it already points at the VM, and no token is needed.
+  - Old web/TLS setup is inventoried read-only. Units holding 80/443 (or old scanner jobs) are stopped and disabled, never deleted, and the undo command is saved in Cloud Shell state.
+  - A valid old Caddy certificate for the domain is copied (not moved) and reused. Certbot files are left untouched; otherwise V2's Caddy issues its own free certificate.
+  - V2's API moved to 127.0.0.1:8731 to avoid old-project port clashes.
+  - There is ONE consolidated `DEPLOY` approval before any OCI/VM change.
+
 ## Blockers / owner actions
 1. Upload `ssh-key-2026-11-22.key` to Cloud Shell (one time).
 2. Run the one-paste block in OCI Cloud Shell (`docs/RUNBOOK.md` §1).

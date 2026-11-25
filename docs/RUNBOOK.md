@@ -23,17 +23,16 @@ gh auth status >/dev/null 2>&1 || gh auth login --web --git-protocol https --sco
 [ -d nasdaq-scanner-v2 ] && git -C nasdaq-scanner-v2 pull -q || gh repo clone namsattinh/nasdaq-scanner-v2
 bash nasdaq-scanner-v2/deploy/oci/cloudshell_setup.sh )
 ```
-The script (`deploy/oci/cloudshell_setup.sh`) is resumable. It only stops to ask you for:
-- **GitHub browser login**: a device code you enter at github.com.
-- **"REVOKE"** (optional): removes the old Windows key from the VM after the new Cloud Shell key works.
-- **"STOP OLD"**: only if old-project services occupy ports 80/443/8000. They are stopped and disabled, not deleted.
-- **"PREPARE"**: opens 80/443 in the security list, enables the free Bastion plugin (recovery), adds 1 GiB swap, and installs V2 under separate `nsv2` users and paths.
-- **Domain**: create a free DuckDNS subdomain in your browser and point it at the IP shown. Leave it empty to use sslip.io, which is less reliable.
-- **Alpaca keys**: typed with hidden input and written directly to the VM.
+Official configuration (built into the script, never asked again): domain **nst-nasdaq-scanner.duckdns.org**, dashboard **https://nst-nasdaq-scanner.duckdns.org**, VM `nasdaq-scanner-vm`, IP 159.13.63.133, region ap-sydney-1. The script checks DNS by itself and changes nothing at DuckDNS when the name already points at the VM. No DuckDNS token is needed. V2's API listens on 127.0.0.1:8731, so it never clashes with old services. Old web servers that hold ports 80/443 are stopped and disabled, not deleted, and the undo command is printed. If the old project used Caddy, its valid certificate for the domain is copied and reused; otherwise Caddy issues a free certificate. Old certbot files stay untouched.
+
+The script is resumable and idempotent. It only stops to ask you for:
+- **GitHub browser login**: a device code you enter at github.com (first run only).
+- **"DEPLOY"** (once): one approval covering everything. The full plan is listed first.
+- **Alpaca keys**: typed with hidden input, written directly to the VM (first run only).
 - **Dashboard token**: shown once; save it in your password manager.
-- **"DEPLOY"**: runs outside US market hours.
-- **Alpaca licence**: type `LICENCE OK` only after checking Alpaca's Market Data Agreement; press Enter to stop safely before any data is stored.
-- **"ENABLE"**: turns on the workers and starts the backfill.
+- **Alpaca licence**: press **Enter** until the Market Data Agreement is verified. No Alpaca data is collected.
+- **"BASTION TEST"** (recommended) and then **"REVOKE"**: offered only after a real Bastion login works.
+- **"ENABLE"**: only after `LICENCE OK`.
 
 To re-run it or continue after a stop, run `bash ~/nasdaq-scanner-v2/deploy/oci/cloudshell_setup.sh`.
 

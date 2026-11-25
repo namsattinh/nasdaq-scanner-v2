@@ -22,11 +22,15 @@ REPO="${REPO:-namsattinh/nasdaq-scanner-v2}"
 VM_NAME="${VM_NAME:-nasdaq-scanner-vm}"
 VM_IP_EXPECTED="${VM_IP_EXPECTED:-159.13.63.133}"
 SSH_USER="${SSH_USER:-ubuntu}"
+# Official dashboard domain (owner decision 2026-11-26): the existing DuckDNS name is reused, never re-created.
+WANT_DOMAIN="${NSV2_DOMAIN:-nst-nasdaq-scanner.duckdns.org}"
 ST_DIR="$HOME/.nasdaq-scanner-v2"; ST="$ST_DIR/state.env"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 mkdir -p "$ST_DIR"; chmod 700 "$ST_DIR"; touch "$ST"; chmod 600 "$ST"
 # shellcheck disable=SC1090
 source "$ST"
+DOMAIN_CHANGED=""
+if [[ "${DOMAIN:-}" != "$WANT_DOMAIN" ]]; then [[ -n "${DOMAIN:-}" ]] && DOMAIN_CHANGED=yes; DOMAIN="$WANT_DOMAIN"; fi
 
 say()  { printf '\n\033[1;34m== %s\033[0m\n' "$*"; }
 info() { printf '   %s\n' "$*"; }
@@ -104,17 +108,45 @@ case "$OSV" in
   "ubuntu 20.04 x86_64"|"ubuntu 22.04 x86_64"|"ubuntu 24.04 x86_64") info "OS $OSV: covered by CI os-compat tests" ;;
   *) stop "VM OS '$OSV' is not one of the CI-tested releases (Ubuntu 20.04/22.04/24.04 x86_64)" ;;
 esac
-mapfile -t OLD_UNITS < <(vm 'for pid in $(sudo ss -ltnpH "( sport = :80 or sport = :443 or sport = :8000 )" | grep -o "pid=[0-9]*" | cut -d= -f2 | sort -u); do
+mapfile -t OLD_UNITS < <(vm 'for pid in $(sudo ss -ltnpH "( sport = :80 or sport = :443 or sport = :8731 )" | grep -o "pid=[0-9]*" | cut -d= -f2 | sort -u); do
       ps -o unit= -p "$pid"; done;
-    systemctl list-units --type=service,timer --state=active --no-legend --plain | awk "{print \$1}" | grep -Ei "scanner|nasdaq|caddy|nginx|uvicorn|gunicorn|apache|httpd" || true' \
+    systemctl list-units --type=service,timer --state=active --no-legend --plain | awk "{print \$1}" | grep -Ei "scanner|nasdaq|caddy|nginx|uvicorn|gunicorn|apache|httpd|certbot" || true' \
   | grep -v '^nsv2-' | grep -E '\.(service|timer)$' | sort -u || true)
+info "-- old web/TLS setup (read-only):"
+vm "for f in /etc/nginx/sites-enabled/* /etc/caddy/Caddyfile /etc/apache2/sites-enabled/*; do [ -f \"\$f\" ] && grep -l '$DOMAIN' \"\$f\" 2>/dev/null | sed 's/^/   config mentions domain: /'; done;
+    [ -f /etc/letsencrypt/live/$DOMAIN/fullchain.pem ] && sudo openssl x509 -in /etc/letsencrypt/live/$DOMAIN/fullchain.pem -noout -enddate | sed 's/^/   certbot cert: /';
+    sudo find /var/lib/caddy /root/.local/share/caddy -path '*/$DOMAIN/$DOMAIN.crt' 2>/dev/null | while read -r c; do sudo openssl x509 -in \"\$c\" -noout -enddate | sed \"s|^|   caddy cert (\$c): |\"; done; true"
+
+# DNS: reuse the existing DuckDNS name. No token needed when it already points at the VM.
+RESOLVED="$(python3 -c "import socket,sys; print(socket.gethostbyname(sys.argv[1]))" "$DOMAIN" 2>/dev/null || true)"
+if [[ "$RESOLVED" == "$VM_IP" ]]; then
+  info "DNS OK: $DOMAIN -> $VM_IP (no update needed)"
+else
+  info "WARNING: $DOMAIN resolves to '${RESOLVED:-nothing}', not $VM_IP. HTTPS will start working once it does:"
+  info "         sign in at https://www.duckdns.org (browser) and set the IP of '${DOMAIN%%.*}' to $VM_IP. No token needed here."
+fi
+
+# ---------------------------------------------------------------- single consolidated approval
+if [[ "${APPROVED:-}" != yes ]]; then
+  say "Plan (everything below is free, reversible and keeps all old files/data)"
+  info "- VM: $VM_NAME ($VM_IP), shape E2.1.Micro, unchanged (no new VM, no resize, same IP)"
+  info "- security list: allow TCP 22/80/443 from the internet if missing (22 = GitHub Actions deploys, key-only)"
+  info "- Oracle Cloud Agent: enable the free Bastion plugin (recovery path)"
+  if [[ ${#OLD_UNITS[@]} -gt 0 && "${OLD_STOPPED:-}" != yes ]]; then
+    info "- stop + disable old units occupying ports 80/443 or old scanner jobs (files/data kept, can be re-enabled):"
+    printf '     %s\n' "${OLD_UNITS[@]}"
+  fi
+  info "- install V2 under /opt|/var/lib|/etc/nasdaq-scanner-v2 (separate users/units), 1 GiB swap if missing,"
+  info "  HTTPS for https://$DOMAIN via Caddy, deploy the immutable GitHub release, live selftest"
+  info "- NOT done: Alpaca data collection (licence not verified), trading, revoking the old SSH key"
+  ask "Approve this first production deployment" "DEPLOY"
+  save APPROVED yes
+fi
 if [[ ${#OLD_UNITS[@]} -gt 0 && "${OLD_STOPPED:-}" != yes ]]; then
-  info "Old services/timers that use ports 80/443/8000 or memory (old project):"
-  printf '     - %s\n' "${OLD_UNITS[@]}"
-  info "They will be STOPPED and DISABLED (reversible; their files and data are NOT deleted)."
-  ask "Approve stopping these old units" "STOP OLD"
   vm "sudo systemctl disable --now ${OLD_UNITS[*]}"
+  save OLD_STOPPED_UNITS "${OLD_UNITS[*]}"
   save OLD_STOPPED yes
+  info "old units stopped. To undo later: sudo systemctl enable --now ${OLD_UNITS[*]}"
 fi
 
 # ---------------------------------------------------------------- 4. network + host setup
@@ -130,10 +162,7 @@ done
 PLUG="$(jq -c '."agent-config"."plugins-config" // []' <<<"$J")"
 BASTION_ON="$(jq -r 'any(.[]; .name=="Bastion" and ."desired-state"=="ENABLED")' <<<"$PLUG")"
 if [[ "${HOST_SETUP_DONE:-}" != yes ]]; then
-  info "Will: open TCP ${NEED[*]:-(nothing, already open)} to the internet in the security list (free; 22 is needed by"
-  info "      GitHub Actions deploys and accepts only keys), enable the Bastion agent plugin (free recovery path),"
-  info "create a 1 GiB swap file if missing, install V2 under /opt/nasdaq-scanner-v2 (separate users/paths/units)."
-  ask "Approve preparing this VM" "PREPARE"
+  info "security list: opening TCP ${NEED[*]:-(nothing, already open)}"
   if [[ ${#NEED[@]} -gt 0 ]]; then
     # Keep EVERY existing rule unchanged: convert the CLI's kebab-case output to the camelCase input format.
     NEW="$(jq -c 'walk(if type == "object" then with_entries(select(.value != null)
@@ -149,16 +178,12 @@ if [[ "${HOST_SETUP_DONE:-}" != yes ]]; then
       || info "note: could not enable the Bastion plugin (recovery path); continuing"
   fi
 fi
-if [[ -z "${DOMAIN:-}" ]]; then
-  info "Recommended (free, on the Public Suffix List): sign in at https://www.duckdns.org in your browser,"
-  info "create a subdomain and set its IP to: $VM_IP"
-  read -r -p "   Enter the domain (e.g. myscanner.duckdns.org) or leave empty for ${VM_IP//./-}.sslip.io (less reliable TLS): " d
-  save DOMAIN "${d:-${VM_IP//./-}.sslip.io}"
+save DOMAIN "$DOMAIN"
+if [[ "$DOMAIN_CHANGED" == yes && "${HOST_SETUP_DONE:-}" == yes ]]; then
+  vm "echo 'SCANNER_DOMAIN=$DOMAIN' | sudo tee /etc/default/nsv2-caddy >/dev/null && sudo systemctl restart nsv2-caddy"
+  gh variable set PUBLIC_URL --repo "$REPO" --body "https://$DOMAIN" 2>/dev/null || true
+  info "domain switched to $DOMAIN"
 fi
-for _ in $(seq 1 30); do
-  [[ "$(python3 -c "import socket,sys; print(socket.gethostbyname(sys.argv[1]))" "$DOMAIN" 2>/dev/null)" == "$VM_IP" ]] && break
-  info "waiting for $DOMAIN to resolve to $VM_IP ..."; sleep 10
-done
 if [[ "${GH_DONE:-}" != yes ]]; then
   for k in deploy verify; do [[ -f "$ST_DIR/${k}_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -C "nsv2-$k" -f "$ST_DIR/${k}_ed25519"; done
 fi
@@ -223,7 +248,7 @@ n = datetime.now(ZoneInfo("America/New_York"))
 raise SystemExit(0 if n.weekday() < 5 and time(9, 0) <= n.time() <= time(16, 30) else 1)
 PY
   then stop "US market is open (America/New_York). Deploys run outside market hours; re-run after 16:30 ET."; fi
-  ask "Approve production deploy of $VERSION (sha256 ${SHA:0:12}...)" "DEPLOY"
+  info "deploying $VERSION (sha256 ${SHA:0:12}...) - approved above"
   gh workflow run deploy.yml --repo "$REPO" --ref master -f action=deploy -f version="$VERSION" -f sha256="$SHA" -f confirm="I APPROVE deploy $VERSION"
   sleep 10
   gh run watch "$(gh run list --repo "$REPO" --workflow deploy.yml --limit 1 --json databaseId -q '.[0].databaseId')" --repo "$REPO" --exit-status

@@ -12,7 +12,7 @@ EnvironmentFile=/etc/nasdaq-scanner-v2/scanner.env
 # Low-memory profile for the 1 GB E2.1.Micro VM (measured peak ~72 MB at full scale, see scripts/membench.py)
 Environment=MALLOC_ARENA_MAX=2 PYTHONUNBUFFERED=1
 ExecStartPre=/opt/nasdaq-scanner-v2/current/.venv/bin/python -m scanner.cli migrate
-ExecStart=/opt/nasdaq-scanner-v2/current/.venv/bin/uvicorn --factory scanner.api:app_factory --host 127.0.0.1 --port 8000 --workers 1 --limit-concurrency 20 --backlog 64 --timeout-keep-alive 5 --proxy-headers --no-server-header
+ExecStart=/opt/nasdaq-scanner-v2/current/.venv/bin/uvicorn --factory scanner.api:app_factory --host 127.0.0.1 --port 8731 --workers 1 --limit-concurrency 20 --backlog 64 --timeout-keep-alive 5 --proxy-headers --no-server-header
 Restart=on-failure
 RestartSec=5
 MemoryHigh=128M

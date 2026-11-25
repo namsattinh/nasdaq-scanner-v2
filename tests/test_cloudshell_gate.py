@@ -104,3 +104,23 @@ def test_resume_safe_ci_keys_and_ports():
     assert gh.index("authorized_keys") < gh.index("gh secret set DEPLOY_SSH_KEY")
     assert gh.index("save GH_DONE yes") < gh.index("shred -u")
     assert "for p in 22 80 443" in src
+
+
+def test_official_domain_and_single_approval_before_changes():
+    src = SCRIPT.read_text()
+    assert 'WANT_DOMAIN="${NSV2_DOMAIN:-nst-nasdaq-scanner.duckdns.org}"' in src
+    assert "Enter the domain" not in src                      # never asks for the domain again
+    assert "duckdns.org/update" not in src and "DUCKDNS_TOKEN" not in src   # no token needed
+    assert "STOP OLD" not in src and "PREPARE" not in src
+    approve = src.index('ask "Approve this first production deployment" "DEPLOY"')
+    for change in ("systemctl disable --now", "security-list update", "compute instance update",
+                   "setup_host.sh", "gh workflow run deploy.yml"):
+        assert src.index(change) > approve, change
+    assert src.count('ask "') == 2   # DEPLOY (once) + ENABLE (only after licence)
+
+
+def test_v2_api_port_avoids_old_project_ports():
+    root = SCRIPT.parents[2]
+    unit = (root / "deploy" / "systemd" / "nsv2-api.service").read_text()
+    assert "--port 8731" in unit and "8000" not in unit
+    assert "127.0.0.1:8731" in (root / "deploy" / "vm" / "Caddyfile").read_text()
