@@ -100,7 +100,18 @@ CADDY_MB=$(( $(systemctl show -P MemoryPeak nsv2-caddy.service) / 1048576 ))
 pass "no OOM; V2 peak ${PEAK_MB} MB -> $((1024 - PEAK_MB)) MB left for OS/SSH on 1 GB"
 
 # --- no private key material anywhere in logs or installed files ---
-if sudo journalctl -b --no-pager | grep -q "PRIVATE KEY-----"; then fail "private key text in journal"; fi
-if sudo grep -rIl "PRIVATE KEY-----" /opt/nasdaq-scanner-v2/releases /var/lib/nasdaq-scanner-v2 2>/dev/null | grep -q .; then fail "private key in files"; fi
-pass "no private key material in journal, releases or data directory"
+# Look for the ACTUAL secrets of this run (base64 body lines of the generated private keys, and the
+# dashboard token) instead of the marker text, which legitimately appears in source code
+# (e.g. verify_archive.py and SSL libraries in the venv).
+NEEDLES="$W/needles"
+for k in "$W/deploy" "$W/verify"; do sed -n '2p;3p' "$k"; done > "$NEEDLES"
+echo "$TOKEN" >> "$NEEDLES"
+sudo journalctl -b --no-pager | tee "$W/journal.txt" >/dev/null
+if grep -qFf "$NEEDLES" "$W/journal.txt"; then fail "secret material in journal"; fi
+if sudo grep -rqFf "$NEEDLES" /opt/nasdaq-scanner-v2 /var/lib/nasdaq-scanner-v2 /var/lib/nsv2-deploy /etc/nsv2-caddy 2>/dev/null; then
+  fail "secret material in installed files"; fi
+# Any real PEM private key block (marker line followed by base64) in releases/data is also refused.
+if sudo grep -rIzlP -- '-----BEGIN [A-Z ]*PRIVATE KEY-----\n[A-Za-z0-9+/=]{40,}' /opt/nasdaq-scanner-v2/releases /var/lib/nasdaq-scanner-v2 2>/dev/null | grep -q .; then
+  fail "PEM private key block in files"; fi
+pass "no private key material or token in journal, releases or data directory"
 rm -rf "$W"
