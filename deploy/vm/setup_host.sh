@@ -98,10 +98,11 @@ install -m 0644 "$here/Caddyfile" /etc/nsv2-caddy/Caddyfile
 
 log "TLS certificate reuse (copy only; the old project's files are never modified)"
 NEW_CERTS=/var/lib/nsv2-caddy/caddy/certificates
-if ! find "$NEW_CERTS" -path "*/$domain/$domain.crt" 2>/dev/null | grep -q .; then
+existing="$(find "$NEW_CERTS" -path "*/$domain/$domain.crt" 2>/dev/null || true)"
+if [[ -z "$existing" ]]; then
   for old in /var/lib/caddy/.local/share/caddy/certificates /root/.local/share/caddy/certificates \
              /home/*/.local/share/caddy/certificates; do
-    crt="$(find "$old" -path "*/$domain/$domain.crt" 2>/dev/null | head -1)"
+    crt="$( (find "$old" -path "*/$domain/$domain.crt" 2>/dev/null || true) | head -1)"
     [[ -n "$crt" ]] || continue
     if openssl x509 -in "$crt" -noout -checkend $((14*24*3600)) >/dev/null 2>&1; then
       issuer_dir="$(basename "$(dirname "$(dirname "$crt")")")"
