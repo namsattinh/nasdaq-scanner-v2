@@ -21,6 +21,8 @@ def test_cli_pipeline(tmp_path):
     assert json.loads(run(env, "migrate").stdout)["schema_version"] >= 1
     seeded = json.loads(run(env, "seed-synthetic").stdout)
     assert seeded["daily"]["candidates"] >= 1
+    assert "licence not confirmed" in run(env, "daily").stdout        # licence gate first
+    run(env, "licence-confirm", "--note", "synthetic test")
     assert "disabled" in run(env, "daily").stdout                     # workers start disabled
     run(env, "worker-enable", "backup")
     b = json.loads(run(env, "backup").stdout.strip().splitlines()[-1])

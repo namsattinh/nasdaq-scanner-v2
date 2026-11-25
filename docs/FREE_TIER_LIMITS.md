@@ -1,4 +1,4 @@
-# Zero-cost verification (2026-11-25)
+# Zero-cost verification (updated 2026-11-25 evening NZDT)
 
 Rule: **anything not verified is treated as NOT free.** The build session's network blocks docs.oracle.com, docs.github.com and docs.alpaca.markets. Findings come from web-search snippets of the official pages (listed below) plus one direct check. Where only community sources exist, that is stated.
 
@@ -13,6 +13,25 @@ Rule: **anything not verified is treated as NOT free.** The build session's netw
 | Alpaca rate limit | 200/min not confirmed | unverified | Client throttles to ≤ ~170 requests/min; daily run ≈ 40–120 requests |
 | sslip.io | **Not on the Public Suffix List** (checked against publicsuffix/list on GitHub) → Let's Encrypt limits shared by all users | verified | Default changed to a free **DuckDNS** subdomain (`duckdns.org` IS on the PSL); sslip.io only as fallback |
 | Let's Encrypt / Caddy | Free certificates; Caddy auto-renews | well known, not re-checked | — |
+
+## Owner-confirmed (2026-11-25)
+- Oracle: Free Tier, account type **Promo** (trial with credits), NOT Pay As You Go. The old VM `nasdaq-scanner-vm` (Sydney, A1 1 OCPU / 8 GB, Always Free) is running.
+- GitHub: Free plan, all 5 budgets $0, usage blocked when exceeded.
+- Alpaca: Basic (free).
+
+## Trial (Promo) rule — important
+Oracle's FAQ (search snippets of official pages) says three things:
+- During the trial, credits can buy resources **beyond** the Always Free allowance.
+- Paid resources are reclaimed when the trial ends.
+- If the tenancy has more A1 than the Always Free allowance, **all A1 instances are disabled, then deleted after 30 days**.
+
+Therefore `cloudshell_setup.sh` does **not** trust the console's "available" numbers. It sums A1 across the whole tenancy and requires old + new ≤ `FREE_A1_OCPU`/`FREE_A1_MEM`, conservatively **2 OCPU / 12 GB**. The old VM uses 1 OCPU / 8 GB, so the new VM is **1 OCPU / 4 GB**, for a total of 2 / 12. The script also prints the month-to-date billed cost from the Usage API, which should be 0.00.
+
+## Alpaca data licence status: NOT VERIFIED
+- Alpaca support states API data **cannot be redistributed** (https://alpaca.markets/support/redistribute-alpaca-api).
+- The binding Market Data Agreement could not be read from the sandbox.
+- Code gate: the `daily` and `intraday` workers refuse to run, even with `--force`, until the owner runs `licence-confirm --note ...`. `cloudshell_setup.sh` asks for this separately and stops before collection if it is not confirmed.
+- No market data is ever committed to GitHub (enforced by .gitignore, tests and gitleaks). The repo stays private.
 
 ## Owner checks (browser, about 5 minutes)
 1. **OCI account type**: Console → Billing & Cost Management → *Upgrade and Manage Payment*. It must say Free Tier, **not** Pay As You Go. Also Console → Governance → *Limits, Quotas and Usage*, filter `standard-a1-core-count`: note the available amount.

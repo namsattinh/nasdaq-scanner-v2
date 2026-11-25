@@ -205,3 +205,31 @@ def test_repo_contains_no_databases_or_env_files():
     files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
     bad = [f for f in files if re.search(r"\.(db|sqlite3?|pem|key|p12)$|(^|/)\.env$|scanner\.env$", f)]
     assert bad == []
+
+
+# ---------- Alpaca data-storage licence gate ----------
+def test_licence_gate_blocks_collection_even_forced(conn, settings):
+    from scanner.workers import LicenceNotConfirmed, worker_run
+    kv_set(conn, "worker.daily.enabled", "true")
+    for w in ("daily", "intraday"):
+        with pytest.raises(LicenceNotConfirmed):
+            with worker_run(conn, settings, w, force=True):
+                pass
+    with worker_run(conn, settings, "universe", force=True):  # public Nasdaq directory: not gated
+        pass
+    kv_set(conn, "licence.alpaca_storage.confirmed", "true")
+    with worker_run(conn, settings, "daily"):
+        pass
+
+
+def test_cli_licence_confirm_and_status(settings, monkeypatch, capsys):
+    import json as _json
+    from scanner import cli
+    monkeypatch.setenv("SCANNER_DB_PATH", settings.db_path)
+    monkeypatch.setenv("SCANNER_LOCK_DIR", settings.lock_dir)
+    cli.main(["worker-enable", "daily"]); capsys.readouterr()
+    cli.main(["daily", "--force"])
+    assert "licence not confirmed" in capsys.readouterr().out
+    cli.main(["licence-confirm", "--note", "test"]); capsys.readouterr()
+    cli.main(["status"])
+    assert _json.loads(capsys.readouterr().out)["licence"]["alpaca_storage_confirmed"] is True

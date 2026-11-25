@@ -22,11 +22,12 @@ bash nasdaq-scanner-v2/deploy/oci/cloudshell_setup.sh
 The script (`deploy/oci/cloudshell_setup.sh`) is resumable. It only stops to ask you for:
 - **GitHub browser login**: a device code you enter at github.com.
 - **"FREE TIER"**: you confirm the account is not Pay As You Go.
-- **"CREATE"**: you approve the Always Free VM after it has checked capacity and storage.
+- **"CREATE"**: you approve the Always Free VM. Before that, the script checks the tenancy-wide A1 budget (old VM + new ≤ 2 OCPU / 12 GB). The old VM is never modified.
 - **Domain**: create a free DuckDNS subdomain in your browser and point it at the IP shown. Leave it empty to use sslip.io, which is less reliable.
 - **Alpaca keys**: typed with hidden input and written directly to the VM.
 - **Dashboard token**: shown once; save it in your password manager.
 - **"DEPLOY"**: runs outside US market hours.
+- **Alpaca licence**: type `LICENCE OK` only after checking Alpaca's Market Data Agreement; press Enter to stop safely before any data is stored.
 - **"ENABLE"**: turns on the workers and starts the backfill.
 
 To re-run it or continue after a stop, run `bash ~/nasdaq-scanner-v2/deploy/oci/cloudshell_setup.sh`.

@@ -17,8 +17,11 @@ set -euo pipefail
 
 REPO="${REPO:-namsattinh/nasdaq-scanner-v2}"
 NAME="nasdaq-scanner-v2"
-OCPUS="${OCPUS:-1}"; MEM_GB="${MEM_GB:-6}"; BOOT_GB="${BOOT_GB:-50}"
-FREE_BLOCK_GB="${FREE_BLOCK_GB:-200}"     # Always Free block+boot total (verify in docs)
+OCPUS="${OCPUS:-1}"; MEM_GB="${MEM_GB:-4}"; BOOT_GB="${BOOT_GB:-50}"
+# Always Free A1 allowance for the WHOLE tenancy. Conservative default 2 OCPU / 12 GB (reported Aug-2026
+# reduction). Exceeding it means trial credits are used, and when the trial ends ALL A1 VMs get disabled.
+FREE_A1_OCPU="${FREE_A1_OCPU:-2}"; FREE_A1_MEM="${FREE_A1_MEM:-12}"
+FREE_BLOCK_GB="${FREE_BLOCK_GB:-200}"     # Always Free block+boot total
 ST_DIR="$HOME/.nasdaq-scanner-v2"; ST="$ST_DIR/state.env"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 mkdir -p "$ST_DIR"; chmod 700 "$ST_DIR"; touch "$ST"; chmod 600 "$ST"
@@ -32,6 +35,14 @@ save() { sed -i "/^$1=/d" "$ST"; printf '%s=%q\n' "$1" "$2" >> "$ST"; eval "$1=\
 ask()  { local a; read -r -p "   $1 [type '$2' to continue]: " a; [[ "$a" == "$2" ]] || stop "not approved"; }
 ADMIN_KEY="$ST_DIR/admin_ed25519"
 vm()   { ssh -i "$ADMIN_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ST_DIR/known_hosts" -o ConnectTimeout=10 "ubuntu@$VM_IP" "$@"; }
+
+cost_report() {   # month-to-date billed amount from the Usage API (Always Free usage = 0.00)
+  local start end
+  start="$(date -u +%Y-%m-01T00:00:00Z)"; end="$(date -u -d "$(date -u +%Y-%m-01) +1 month" +%Y-%m-%dT00:00:00Z)"
+  oci usage-api usage-summary request-summarized-usages --tenant-id "$TEN" --granularity MONTHLY \
+     --time-usage-started "$start" --time-usage-ended "$end" --query-type COST 2>/dev/null \
+   | jq -r '[.data.items[]?."computed-amount" // 0] | add // 0 | tostring' 2>/dev/null || echo "unavailable"
+}
 
 # ---------------------------------------------------------------- 1. preflight + zero-cost gate
 say "1/7 Preflight and zero-cost gate"
@@ -48,8 +59,9 @@ export OCI_CLI_REGION="$REGION"
 
 if [[ "${FREE_TIER_CONFIRMED:-}" != yes ]]; then
   info "Open: Console > Billing & Cost Management > Upgrade and Manage Payment."
-  info "It must show a Free Tier account (NOT upgraded to Pay As You Go). Unverified = not free."
-  ask "Confirm the account is Free Tier and NOT Pay As You Go" "FREE TIER"
+  info "It must show Free Tier / Promo (trial) and NOT upgraded to Pay As You Go. Unverified = not free."
+  info "This script only creates Always Free-eligible resources; it never spends trial credits on purpose."
+  ask "Confirm the account is NOT Pay As You Go" "FREE TIER"
   save FREE_TIER_CONFIRMED yes
 fi
 
@@ -67,6 +79,8 @@ for id in "${INST[@]}"; do
   OLD_LIST+="$n ($s, $st)\n"
   if [[ "$s" == VM.Standard.A1.Flex ]]; then USED_A1=$(python3 -c "print($USED_A1+$o)"); USED_MEM=$(python3 -c "print($USED_MEM+$m)"); fi
 done
+COST="$(cost_report)"; info "Month-to-date billed cost (Usage API): $COST"
+case "$COST" in unavailable|0|0.0|0.00) ;; *) info "WARNING: cost is not zero. Check Console > Billing > Cost Analysis before continuing.";; esac
 AD="$(oci iam availability-domain list --compartment-id "$TEN" --query 'data[0].name' --raw-output)"
 avail() { oci limits resource-availability get --compartment-id "$TEN" --service-name "$1" --limit-name "$2" \
           ${3:+--availability-domain "$3"} --query 'data.available' --raw-output 2>/dev/null || echo "?"; }
@@ -78,10 +92,17 @@ if [[ -z "${VM_ID:-}" ]]; then
        if [[ "$v" == *bootvolume* ]]; then oci bv boot-volume get --boot-volume-id "$v" --query 'data."size-in-gbs"' --raw-output
        else oci bv volume get --volume-id "$v" --query 'data."size-in-gbs"' --raw-output; fi; done | python3 -c "import sys; print(sum(int(float(x)) for x in sys.stdin.read().split() if x.replace('.','',1).isdigit()))")"
   info "Block/boot storage in use: ${BLK_USED:-0} GB of ${FREE_BLOCK_GB} GB Always Free (verify figure in docs)"
-  if [[ "$CPU_AV" == "?" ]] || awk "BEGIN{exit !($CPU_AV < $OCPUS || $MEM_AV < $MEM_GB)}"; then
+  NEED_CPU="$(python3 -c "print($USED_A1+$OCPUS)")"; NEED_MEM="$(python3 -c "print($USED_MEM+$MEM_GB)")"
+  info "Always Free A1 budget (tenancy-wide): ${NEED_CPU}/${FREE_A1_OCPU} OCPU, ${NEED_MEM}/${FREE_A1_MEM} GB after this VM"
+  if awk "BEGIN{exit !($NEED_CPU > $FREE_A1_OCPU || $NEED_MEM > $FREE_A1_MEM)}"; then
     printf '   Existing instances:\n%b' "$OLD_LIST"
-    stop "Not enough Always Free A1 capacity for ${OCPUS} OCPU/${MEM_GB} GB. Options (your decision): terminate an old
-      instance in the Console (data on it is lost unless backed up), or reduce OCPUS/MEM_GB. Then re-run this script."
+    stop "A new ${OCPUS} OCPU/${MEM_GB} GB VM would exceed the Always Free A1 allowance (${FREE_A1_OCPU} OCPU/${FREE_A1_MEM} GB).
+      Simplest safe option (your decision): in the Console, edit the OLD VM shape to 1 OCPU / 6 GB (Edit > Shape;
+      reboots it, keeps its disk), or terminate it with 'Preserve boot volume' ticked (old data kept as a free
+      detached disk). Then re-run this script. Nothing has been created or charged."
+  fi
+  if [[ "$CPU_AV" == "?" ]] || awk "BEGIN{exit !($CPU_AV < $OCPUS || $MEM_AV < $MEM_GB)}"; then
+    stop "Oracle reports no A1 capacity for ${OCPUS} OCPU/${MEM_GB} GB in $AD right now. Re-run later; nothing was charged."
   fi
   (( ${BLK_USED:-0} + BOOT_GB <= FREE_BLOCK_GB )) || stop "boot volume would exceed ${FREE_BLOCK_GB} GB Always Free storage"
   if [[ -n "$OLD_LIST" ]]; then
@@ -91,20 +112,23 @@ fi
 
 # ---------------------------------------------------------------- 2. network + VM
 say "2/7 Network and Always Free VM"
+if [[ -z "${VM_ID:-}" ]]; then   # approval BEFORE anything is created
+  info "Will create: VCN 10.20.0.0/16, public subnet, internet gateway, security list (22,80,443),"
+  info "VM.Standard.A1.Flex ${OCPUS} OCPU / ${MEM_GB} GB, ${BOOT_GB} GB boot, Ubuntu 24.04, compartment $NAME."
+  ask "Approve creating these Always Free resources" "CREATE"
+fi
 COMP="${COMPARTMENT_OCID:-}"
 if [[ -z "$COMP" ]]; then
   COMP="$(oci iam compartment list --compartment-id "$TEN" --name "$NAME" --lifecycle-state ACTIVE --query 'data[0].id' --raw-output 2>/dev/null || true)"
   if [[ -z "$COMP" || "$COMP" == null ]]; then
     COMP="$(oci iam compartment create --compartment-id "$TEN" --name "$NAME" --description "NASDAQ Scanner V2 (Always Free)" \
             --wait-for-state ACTIVE --query data.id --raw-output)"
+    info "waiting 60 s for the new compartment to propagate ..."; sleep 60
   fi
 fi
 save COMPARTMENT_OCID "$COMP"
 [[ -f "$ADMIN_KEY" ]] || ssh-keygen -q -t ed25519 -N '' -C "$NAME-admin" -f "$ADMIN_KEY"
 if [[ -z "${VM_ID:-}" ]]; then
-  info "Will create: VCN 10.20.0.0/16, public subnet, internet gateway, security list (22,80,443),"
-  info "VM.Standard.A1.Flex ${OCPUS} OCPU / ${MEM_GB} GB, ${BOOT_GB} GB boot, Ubuntu 24.04, compartment $NAME."
-  ask "Approve creating these Always Free resources" "CREATE"
   find_id() { oci network "$1" list -c "$COMP" ${2:+--vcn-id "$2"} --display-name "$3" --query 'data[0].id' --raw-output 2>/dev/null | grep -v null || true; }
   VCN="$(find_id vcn "" "$NAME-vcn")"
   [[ -n "$VCN" ]] || VCN="$(oci network vcn create -c "$COMP" --cidr-blocks '["10.20.0.0/16"]' --display-name "$NAME-vcn" --dns-label scanner --wait-for-state AVAILABLE --query data.id --raw-output)"
@@ -220,7 +244,23 @@ fi
 say "6/7 Live validation (delayed SIP, realtime=false) and activation"
 vm "sudo scanner-admin selftest" || stop "selftest failed (see checks above). Typical causes: wrong Alpaca keys or plan without SIP history."
 if [[ "${ACTIVATED:-}" != yes ]]; then
-  vm "sudo scanner-admin universe --force"
+  vm "sudo scanner-admin universe --force"     # public Nasdaq Trader directory (not Alpaca data)
+  if [[ "${LICENCE_DONE:-}" != yes ]]; then
+    info "ALPACA DATA LICENCE (required before ANY Alpaca bars are stored):"
+    info " 1. Alpaca dashboard > Account/Documents: open the Market Data Agreement / Terms you accepted."
+    info " 2. Confirm it permits storing historical bars on your own private server for your personal,"
+    info "    non-professional use, with NO redistribution (Alpaca states API data cannot be redistributed)."
+    info " 3. If unclear, ask Alpaca support and re-run this script after their answer."
+    read -r -p "   Type 'LICENCE OK' to confirm, or press Enter to stop here without collecting data: " a
+    if [[ "$a" != "LICENCE OK" ]]; then
+      vm "sudo scanner-admin worker-enable universe && sudo systemctl enable --now scanner-universe.timer"
+      say "Stopped before data collection (licence not confirmed). App is deployed; re-run later to continue."
+      exit 0
+    fi
+    read -r -p "   Where did you verify it (document/section/date)? " note
+    vm "sudo scanner-admin licence-confirm --note $(printf '%q' "${note:-owner confirmed}")"
+    save LICENCE_DONE yes
+  fi
   info "Activation enables: universe (07:05 ET), daily (17:35 ET, first run backfills 365 days),"
   info "intraday (every 15 min in session, top <=10), backup (19:20 ET, local only). No trading."
   ask "Approve enabling scheduled workers and starting the historical backfill" "ENABLE"
@@ -236,4 +276,6 @@ gh workflow run verify.yml --repo "$REPO" --ref master && sleep 8 && \
   gh run watch "$(gh run list --repo "$REPO" --workflow verify.yml --limit 1 --json databaseId -q '.[0].databaseId')" --repo "$REPO" --exit-status \
   || info "Verify workflow reported a problem (expected until the first daily scan completes)."
 vm "sudo scanner-admin status" | head -c 3000; echo
+info "Month-to-date billed cost (Usage API, updates with a few hours delay): $(cost_report)"
+info "Keep the OLD VM until you have used the new dashboard successfully; this script never deletes anything."
 say "Done. Dashboard: https://$DOMAIN  (sign in with the token you saved). Data: Alpaca SIP, delayed >= 20 min, realtime=false."

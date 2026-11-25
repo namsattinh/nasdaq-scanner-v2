@@ -55,6 +55,9 @@ def main(argv: list[str] | None = None) -> int:
         sp = sub.add_parser(verb)
         sp.add_argument("worker", choices=WORKERS)
     sub.add_parser("token-new")
+    sp = sub.add_parser("licence-confirm", help="owner confirms Alpaca terms permit storing data for this personal use")
+    sp.add_argument("--note", required=True, help="what was checked, e.g. 'Alpaca Market Data Agreement s.X, 2026-11-26'")
+    sub.add_parser("licence-revoke")
     sp = sub.add_parser("restore-check")
     sp.add_argument("backup")
     sp.add_argument("sha256")
@@ -101,6 +104,14 @@ def main(argv: list[str] | None = None) -> int:
             st["integrity_ok"] = integrity_ok(conn)
             st["table_counts"] = table_counts(conn)
             print(json.dumps(st, indent=2, default=str))
+            return 0
+        if args.cmd in ("licence-confirm", "licence-revoke"):
+            from .workers import LICENCE_KEY
+            on = args.cmd == "licence-confirm"
+            kv_set(conn, LICENCE_KEY, "true" if on else "false")
+            kv_set(conn, "licence.alpaca_storage.note", (args.note if on else "revoked")[:500])
+            kv_set(conn, "licence.alpaca_storage.at", utcnow().isoformat())
+            print(json.dumps({"licence_confirmed": on}))
             return 0
         if args.cmd in ("worker-enable", "worker-disable"):
             kv_set(conn, f"worker.{args.worker}.enabled", "true" if args.cmd == "worker-enable" else "false")

@@ -6,7 +6,9 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [x] All 7 blueprint files present and read; no old repository used
 - [x] Design has no local/Windows dependency
 - [x] Zero-cost research done (`docs/FREE_TIER_LIMITS.md`); official pages blocked in sandbox
-- [ ] (A) Owner console checks: OCI Free Tier + A1 availability, GitHub $0 spending, Alpaca Basic, Alpaca licence
+- [x] (A) Owner console checks: OCI Promo/not PAYG, GitHub $0 budgets, Alpaca Basic (2026-11-25)
+- [ ] (A) Alpaca Market Data Agreement: storage for personal use permitted? → `licence-confirm`
+- [ ] After new VM verified: owner decides about old VM `nasdaq-scanner-vm` (keep/terminate with preserved boot volume)
 
 ## M1 Scanner MVP
 - [x] Schema v1, migrations, WAL, idempotent upserts

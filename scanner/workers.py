@@ -27,6 +27,21 @@ class WorkerDisabled(RuntimeError):
     pass
 
 
+class LicenceNotConfirmed(WorkerDisabled):
+    pass
+
+
+# Workers that fetch AND STORE Alpaca market data. They never run (not even with --force)
+# until the owner has verified the Alpaca market-data terms allow storing data for this use.
+LICENCE_GATED = ("daily", "intraday")
+LICENCE_KEY = "licence.alpaca_storage.confirmed"
+
+
+def licence_confirmed(conn: sqlite3.Connection) -> bool:
+    from .db import kv_get
+    return kv_get(conn, LICENCE_KEY, "false") == "true"
+
+
 @contextlib.contextmanager
 def single_instance(lock_dir: str, name: str) -> Iterator[None]:
     Path(lock_dir).mkdir(parents=True, exist_ok=True)
@@ -52,6 +67,9 @@ def load_calendar(conn: sqlite3.Connection) -> MarketCalendar:
 @contextlib.contextmanager
 def worker_run(conn: sqlite3.Connection, settings, name: str, force: bool = False) -> Iterator[dict]:
     """Lock + enabled check + worker_runs record. Yields a dict for the result message."""
+    if name in LICENCE_GATED and not licence_confirmed(conn):
+        raise LicenceNotConfirmed(
+            f"worker {name} blocked: Alpaca data-storage licence not confirmed by owner (scanner.cli licence-confirm)")
     if not force and not worker_enabled(conn, name):
         raise WorkerDisabled(f"worker {name} is disabled (enable requires owner approval)")
     with single_instance(settings.lock_dir, name):

@@ -1,6 +1,6 @@
 # Project handover — NASDAQ Scanner V2
 
-_Last updated: 2026-11-25 ~19:30 NZDT (Pacific/Auckland)_
+_Last updated: 2026-11-25 ~20:30 NZDT (Pacific/Auckland)_
 
 ## Status
 - **M1 Scanner MVP: complete in development.** There are 105 automated tests: unit, hand-computed formula values, calendar edge cases, crash recovery, idempotency, a data-safety static scan, and a CLI end-to-end pipeline. Browser e2e also passed: auth rejection, candidates, watchlist add, alert suppress/unsuppress, mobile layout, WebSocket.
@@ -22,11 +22,17 @@ _Last updated: 2026-11-25 ~19:30 NZDT (Pacific/Auckland)_
 - Off-VM backup upload is disabled and no bucket is created until the Alpaca data licence and Object Storage free limits are verified.
 - An existing (old) VM is never modified by the script. If it blocks Always Free capacity, the script stops and lists it for an owner decision.
 
+## 2026-11-25 evening update
+- Owner confirmed: Oracle Promo (trial) account, not PAYG; GitHub Free with $0 budgets; Alpaca Basic. The old VM `nasdaq-scanner-vm` (Sydney, A1 1 OCPU / 8 GB) is still running and must NOT be deleted before the new VM is verified.
+- New VM sizing: **1 OCPU / 4 GB**, so tenancy-wide A1 = 2 / 12. That is the conservative Always Free allowance; exceeding it at trial end would disable all A1 VMs.
+- An **Alpaca licence gate** is in code. Daily/intraday collection is blocked until `licence-confirm`. The licence is still unverified.
+- `cloudshell_setup.sh` now asks for approval before creating anything (including the compartment; a simulated test found this ordering bug), reports Usage API cost, and has a licence step. Gate tests run against a stubbed `oci` (`tests/test_cloudshell_gate.py`).
+
 ## Blockers / owner actions
 1. Do the browser checks in `docs/FREE_TIER_LIMITS.md` "Owner checks".
 2. Run the one-paste block in OCI Cloud Shell (`docs/RUNBOOK.md` §1).
 3. Later: decide on the Alpaca licence and off-VM backup.
 
 ## Evidence
-- Local: `python -m pytest` → 105 passed. ShellCheck 0.11.0 (warning level) clean. pip-audit clean. gitleaks v8.30.1 clean.
+- Local: `python -m pytest` → 110 passed. ShellCheck 0.11.0 (warning level) clean. pip-audit clean. gitleaks v8.30.1 clean.
 - GitHub Actions CI run 45552214998 was green (first push). Later runs: see the Actions tab.
