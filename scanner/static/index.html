@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NASDAQ Scanner V2</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>NASDAQ Scanner V2</h1>
+  <div id="feedbadge" class="badge">not connected</div>
+  <button id="logout" class="hidden">Log out</button>
+</header>
+<section id="login">
+  <form id="loginform">
+    <label>Access token <input id="token" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Sign in</button>
+    <p class="muted">Token is kept in this browser tab only (sessionStorage). Data is delayed SIP, not realtime. No trading.</p>
+  </form>
+</section>
+<nav id="tabs" class="hidden">
+  <button data-tab="candidates" class="active">Candidates</button>
+  <button data-tab="intraday">Intraday top</button>
+  <button data-tab="alerts">Alerts</button>
+  <button data-tab="watchlist">Watchlist</button>
+  <button data-tab="symbol">Symbol</button>
+  <button data-tab="status">Status</button>
+</nav>
+<main id="main" class="hidden">
+  <section id="tab-candidates" class="tab">
+    <div class="toolbar"><label>Session (ET) <input id="cand-date" type="date"></label>
+      <label><input id="cand-elig" type="checkbox"> include eligible non-candidates</label>
+      <button id="cand-load">Load</button></div>
+    <p id="cand-meta" class="muted"></p>
+    <div class="scroll"><table id="cand-table"></table></div>
+  </section>
+  <section id="tab-intraday" class="tab hidden">
+    <p id="intra-meta" class="muted"></p>
+    <div class="scroll"><table id="intra-table"></table></div>
+  </section>
+  <section id="tab-alerts" class="tab hidden">
+    <div class="toolbar">
+      <label>Symbol <input id="al-sym" size="6"></label>
+      <label>Kind <select id="al-kind"><option value="">all</option><option>daily_candidate</option><option>intraday_volume</option></select></label>
+      <label>Quality <select id="al-q"><option value="">all</option><option>normal</option><option>low_price</option><option>low_liquidity</option></select></label>
+      <label><input id="al-sup" type="checkbox"> show suppressed</label>
+      <button id="al-load">Filter</button>
+    </div>
+    <div class="scroll"><table id="al-table"></table></div>
+  </section>
+  <section id="tab-watchlist" class="tab hidden">
+    <form id="wl-form" class="toolbar"><input id="wl-sym" placeholder="SYMBOL" size="6" required><input id="wl-note" placeholder="note"><button>Add</button></form>
+    <div class="scroll"><table id="wl-table"></table></div>
+  </section>
+  <section id="tab-symbol" class="tab hidden">
+    <form id="sym-form" class="toolbar"><input id="sym-in" placeholder="SYMBOL" size="6" required>
+      <select id="sym-tf"><option>1Day</option><option>5Min</option></select><button>Show</button></form>
+    <p id="sym-meta" class="muted"></p>
+    <svg id="chart" viewBox="0 0 800 300" preserveAspectRatio="none" role="img" aria-label="price and volume chart"></svg>
+    <div class="scroll"><table id="sym-table"></table></div>
+  </section>
+  <section id="tab-status" class="tab hidden"><pre id="status-pre"></pre></section>
+</main>
+<footer class="muted">Times: market America/New_York (ET), your view <span id="tzname"></span>, technical UTC. Proxies (close-location) are not actual trade-side volume.</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

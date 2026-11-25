@@ -1,0 +1,144 @@
+"""Command-line entry: ``python -m scanner.cli <command>``.
+
+Commands used by systemd timers: universe, daily, intraday, backup.
+Admin: migrate, status, worker-enable/disable, token-new, restore-check, rollback-check, calendar-check.
+Secrets are never printed (except token-new, which prints a fresh token ONCE for the owner).
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import secrets
+import sys
+from datetime import date, timedelta
+
+from .config import get_settings
+from .db import (LATEST_SCHEMA_VERSION, integrity_ok, kv_set, migrate, rollback_compatible, schema_version,
+                 session, table_counts, utcnow)
+from .workers import WORKERS, AlreadyRunning, WorkerDisabled, worker_run
+
+
+class RedactFilter(logging.Filter):
+    def __init__(self, secrets_: list[str]):
+        super().__init__()
+        self.secrets = [s for s in secrets_ if s]
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        for s in self.secrets:
+            msg = msg.replace(s, "***")
+        record.msg, record.args = msg, ()
+        return True
+
+
+def _client(settings):
+    from .alpaca import AlpacaClient
+    if not settings.alpaca_key_id or not settings.alpaca_secret_key:
+        raise SystemExit("Alpaca credentials not configured in environment")
+    return AlpacaClient(settings.alpaca_key_id, settings.alpaca_secret_key, settings.alpaca_data_url,
+                        settings.alpaca_trading_url, feed=settings.feed)
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="scanner")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("migrate")
+    sub.add_parser("status")
+    for w in ("universe", "daily", "intraday", "backup"):
+        sp = sub.add_parser(w)
+        sp.add_argument("--force", action="store_true", help="run even if worker disabled (manual, owner only)")
+    for verb in ("worker-enable", "worker-disable"):
+        sp = sub.add_parser(verb)
+        sp.add_argument("worker", choices=WORKERS)
+    sub.add_parser("token-new")
+    sp = sub.add_parser("restore-check")
+    sp.add_argument("backup")
+    sp.add_argument("sha256")
+    sp.add_argument("target")
+    sp = sub.add_parser("rollback-check")
+    sp.add_argument("target_schema_version", type=int)
+    sp = sub.add_parser("calendar-check")
+    sp.add_argument("--days", type=int, default=400)
+    sub.add_parser("schema-version")
+    args = p.parse_args(argv)
+
+    s = get_settings()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    for h in logging.getLogger().handlers:
+        h.addFilter(RedactFilter([s.alpaca_key_id, s.alpaca_secret_key]))
+
+    if args.cmd == "token-new":
+        tok = secrets.token_urlsafe(32)
+        print(json.dumps({"token": tok, "sha256": hashlib.sha256(tok.encode()).hexdigest(),
+                          "note": "store sha256 in SCANNER_API_TOKEN_SHA256 on the VM; keep token in your password manager"}))
+        return 0
+    if args.cmd == "schema-version":
+        print(LATEST_SCHEMA_VERSION)
+        return 0
+    if args.cmd == "restore-check":
+        from .backup import restore_to_scratch
+        print(json.dumps(restore_to_scratch(args.backup, args.sha256, args.target), indent=2))
+        return 0
+
+    with session(s.db_path) as conn:
+        if args.cmd == "migrate":
+            print(json.dumps({"applied": migrate(conn), "schema_version": schema_version(conn)}))
+            return 0
+        migrate(conn)
+        if args.cmd == "status":
+            from .api import build_status
+            st = build_status(conn, s)
+            st["integrity_ok"] = integrity_ok(conn)
+            st["table_counts"] = table_counts(conn)
+            print(json.dumps(st, indent=2, default=str))
+            return 0
+        if args.cmd in ("worker-enable", "worker-disable"):
+            kv_set(conn, f"worker.{args.worker}.enabled", "true" if args.cmd == "worker-enable" else "false")
+            print(json.dumps({"worker": args.worker, "enabled": args.cmd == "worker-enable"}))
+            return 0
+        if args.cmd == "rollback-check":
+            ok, why = rollback_compatible(schema_version(conn), args.target_schema_version)
+            print(json.dumps({"compatible": ok, "reason": why}))
+            return 0 if ok else 3
+        if args.cmd == "calendar-check":
+            from .workers import sync_calendar_overrides
+            today = utcnow().date()
+            print(json.dumps(sync_calendar_overrides(conn, _client(s), today - timedelta(days=30),
+                                                     today + timedelta(days=args.days))))
+            return 0
+        try:
+            with worker_run(conn, s, args.cmd, force=args.force) as info:
+                info.update(_run_worker(args.cmd, conn, s))
+                print(json.dumps(info, default=str))
+        except (WorkerDisabled, AlreadyRunning) as e:
+            print(json.dumps({"skipped": str(e)}))
+            return 0
+    return 0
+
+
+def _run_worker(name: str, conn, s) -> dict:
+    if name == "universe":
+        from .universe import fetch_directory, parse_directory, refresh_universe
+        return refresh_universe(conn, parse_directory(fetch_directory()), include_adr=s.include_adr)
+    if name == "daily":
+        from .workers import run_daily
+        return run_daily(conn, _client(s), s)
+    if name == "intraday":
+        from .workers import run_intraday
+        return run_intraday(conn, _client(s), s)
+    if name == "backup":
+        from .backup import create_backup, record_backup, upload_oci
+        meta = create_backup(s.db_path, s.backup_dir, s.backup_keep_local)
+        remote = None
+        if s.backup_upload_enabled and s.backup_bucket:
+            remote = upload_oci(meta["file"], s.backup_bucket)
+        record_backup(conn, meta, uploaded=remote is not None, remote=remote)
+        meta.pop("counts", None)
+        return {**meta, "uploaded": remote is not None}
+    raise ValueError(name)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

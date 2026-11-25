@@ -1,0 +1,127 @@
+"""Worker orchestration: single-instance locks, enable flags, run logging."""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import logging
+import os
+import sqlite3
+from datetime import date, datetime, time
+from pathlib import Path
+from typing import Iterator
+
+from .collector import Collector, completed_end
+from .db import iso, transaction, utcnow, worker_enabled
+from .market_calendar import ET, MarketCalendar
+from .scan import run_daily_scan, run_intraday_scan
+
+log = logging.getLogger(__name__)
+WORKERS = ("universe", "daily", "intraday", "backup")
+
+
+class AlreadyRunning(RuntimeError):
+    pass
+
+
+class WorkerDisabled(RuntimeError):
+    pass
+
+
+@contextlib.contextmanager
+def single_instance(lock_dir: str, name: str) -> Iterator[None]:
+    Path(lock_dir).mkdir(parents=True, exist_ok=True)
+    fd = os.open(os.path.join(lock_dir, f"{name}.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise AlreadyRunning(f"worker {name} already running") from None
+        yield
+    finally:
+        os.close(fd)
+
+
+def load_calendar(conn: sqlite3.Connection) -> MarketCalendar:
+    overrides = {}
+    for r in conn.execute("SELECT * FROM calendar_overrides"):
+        d = date.fromisoformat(r["session_date"])
+        overrides[d] = None if not r["open_et"] else (time.fromisoformat(r["open_et"]), time.fromisoformat(r["close_et"]))
+    return MarketCalendar(overrides)
+
+
+@contextlib.contextmanager
+def worker_run(conn: sqlite3.Connection, settings, name: str, force: bool = False) -> Iterator[dict]:
+    """Lock + enabled check + worker_runs record. Yields a dict for the result message."""
+    if not force and not worker_enabled(conn, name):
+        raise WorkerDisabled(f"worker {name} is disabled (enable requires owner approval)")
+    with single_instance(settings.lock_dir, name):
+        cur = conn.execute("INSERT INTO worker_runs(worker,started_at,status) VALUES(?,?,'running')",
+                           (name, iso(utcnow())))
+        run_id = cur.lastrowid
+        info: dict = {}
+        try:
+            yield info
+        except Exception as e:
+            conn.execute("UPDATE worker_runs SET finished_at=?, status='failed', message=? WHERE id=?",
+                         (iso(utcnow()), f"{type(e).__name__}: {str(e)[:300]}", run_id))
+            raise
+        conn.execute("UPDATE worker_runs SET finished_at=?, status='ok', message=? WHERE id=?",
+                     (iso(utcnow()), str(info)[:1000], run_id))
+
+
+def daily_symbols(conn: sqlite3.Connection) -> list[str]:
+    rows = conn.execute(
+        """SELECT symbol FROM symbols WHERE active=1 AND is_common=1
+           UNION SELECT w.symbol FROM watchlist w JOIN symbols s ON s.symbol=w.symbol WHERE s.active=1""")
+    return sorted(r[0] for r in rows)
+
+
+def run_daily(conn, client, settings, now: datetime | None = None) -> dict:
+    now = now or utcnow()
+    cal = load_calendar(conn)
+    col = Collector(conn, client, cal, settings)
+    res = col.collect("1Day", daily_symbols(conn), now)
+    out = {"requested": res.requested, "ok": len(res.ok), "failed": len(res.failed),
+           "skipped_backoff": len(res.skipped_backoff), "bars": res.bars_written, "batches": res.batches}
+    out["scan"] = run_daily_scan(conn, cal, settings, now)
+    return out
+
+
+def run_intraday(conn, client, settings, now: datetime | None = None) -> dict:
+    now = now or utcnow()
+    cal = load_calendar(conn)
+    end = completed_end(now, settings.feed_delay_minutes)
+    sess = cal.session(end.astimezone(ET).date())
+    if sess is None or end < sess.open_utc:
+        return {"skipped": "no session data available yet"}
+    syms = [r[0] for r in conn.execute("SELECT symbol FROM intraday_state ORDER BY rank")]
+    if not syms:
+        return {"skipped": "no intraday candidates selected"}
+    res = Collector(conn, client, cal, settings).collect("5Min", syms, now)
+    out = {"requested": res.requested, "ok": len(res.ok), "failed": len(res.failed), "bars": res.bars_written}
+    out["scan"] = run_intraday_scan(conn, cal, settings, now)
+    return out
+
+
+def sync_calendar_overrides(conn, client, start: date, end: date) -> dict:
+    """Compare Alpaca calendar with rule-based calendar; store differences as overrides."""
+    alp = {date.fromisoformat(r["date"]): (r["open"], r["close"]) for r in client.get_calendar(start.isoformat(), end.isoformat())}
+    rules = MarketCalendar()
+    diffs = 0
+    now = iso(utcnow())
+    with transaction(conn):
+        d = start
+        from datetime import timedelta
+        while d <= end:
+            s = rules.session(d)
+            a = alp.get(d)
+            rule_val = None if s is None else (s.open_et.strftime("%H:%M"), s.close_et.strftime("%H:%M"))
+            if rule_val != a:
+                diffs += 1
+                conn.execute(
+                    "INSERT INTO calendar_overrides(session_date,open_et,close_et,source,updated_at) VALUES(?,?,?,?,?) "
+                    "ON CONFLICT(session_date) DO UPDATE SET open_et=excluded.open_et, close_et=excluded.close_et, "
+                    "source=excluded.source, updated_at=excluded.updated_at",
+                    (d.isoformat(), a[0] if a else None, a[1] if a else None, "alpaca", now))
+            d += timedelta(days=1)
+    return {"days": len(alp), "differences": diffs}
