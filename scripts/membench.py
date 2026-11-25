@@ -152,16 +152,30 @@ def _api_phase(st) -> dict:
     th.start()
     while not server.started:
         time.sleep(0.05)
-    codes = []
-    with httpx.Client(base_url="http://127.0.0.1:8799", timeout=30, trust_env=False) as c:
+    codes, retries, failed = [], 0, 0
+    # Fresh connection per request (no keep-alive reuse races); transport errors are retried up to 2x
+    # and reported. A request that still fails counts as an error and fails the benchmark.
+    with httpx.Client(base_url="http://127.0.0.1:8799", timeout=30, trust_env=False,
+                      limits=httpx.Limits(max_keepalive_connections=0)) as c:
+        def get(path, **kw):
+            nonlocal retries, failed
+            for attempt in range(3):
+                try:
+                    return c.get(path, **kw).status_code
+                except httpx.TransportError:
+                    retries += 1
+                    time.sleep(0.2)
+            failed += 1
+            return 599
         for _ in range(30):
-            codes.append(c.get("/healthz").status_code)
+            codes.append(get("/healthz"))
             for path in ("/api/status", "/api/candidates?include_eligible=true", "/api/alerts?limit=1000",
                          "/api/symbols/ZAAAA/bars?timeframe=1Day&limit=2000", "/api/intraday", "/"):
-                codes.append(c.get(path, headers={"Authorization": "Bearer bench-token"}).status_code)
+                codes.append(get(path, headers={"Authorization": "Bearer bench-token"}))
     server.should_exit = True
     th.join(timeout=10)
-    return {"requests": len(codes), "non_2xx": sum(1 for x in codes if x >= 300)}
+    return {"requests": len(codes), "non_2xx": sum(1 for x in codes if x >= 300),
+            "transport_retries": retries, "failed_requests": failed}
 
 
 def main() -> int:
