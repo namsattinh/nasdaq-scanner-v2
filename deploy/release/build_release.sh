@@ -13,10 +13,17 @@ cd "$root"
 name="nasdaq-scanner-${version}"
 commit="$(git rev-parse "${ref}^{commit}")"
 ts="$(git log -1 --format=%ct "$commit")"
-stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
+stage="$(mktemp -d)"
+cleanup() { rm -rf "$stage"; }
+trap cleanup EXIT
 git archive --format=tar --prefix="${name}/" "$commit" \
   scanner deploy requirements.txt pyproject.toml README.md | tar -x -C "$stage"
-"${PYTHON:-python3}" -m pip download --quiet --disable-pip-version-check --no-deps --require-hashes \
+PIPPY="${PYTHON:-}"
+if [[ -z "$PIPPY" ]]; then
+  for c in python3 /usr/bin/python3; do "$c" -m pip --version >/dev/null 2>&1 && { PIPPY="$c"; break; }; done
+fi
+[[ -n "$PIPPY" ]] || { echo "need a python with pip to download wheels" >&2; exit 2; }
+"$PIPPY" -m pip download --quiet --disable-pip-version-check --no-deps --require-hashes \
   --only-binary=:all: --implementation cp --python-version 3.12 --abi cp312 --abi abi3 --abi none \
   --platform "manylinux2014_${plat}" --platform "manylinux_2_17_${plat}" --platform "manylinux_2_28_${plat}" \
   --platform any -r requirements.txt -d "$stage/$name/wheels"

@@ -8,7 +8,8 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [x] Zero-cost research done (`docs/FREE_TIER_LIMITS.md`); official pages blocked in sandbox
 - [x] (A) Owner console checks: OCI Promo/not PAYG, GitHub $0 budgets, Alpaca Basic (2026-11-25)
 - [ ] (A) Alpaca Market Data Agreement: storage for personal use permitted? → `licence-confirm`
-- [ ] After new VM verified: owner decides about old VM `nasdaq-scanner-vm` (keep/terminate with preserved boot volume)
+- [x] Decision: run V2 on the existing E2.1.Micro VM (owner, 2026-11-26); low-memory profile + CI memory budget
+- [ ] (A) Owner uploads old key to Cloud Shell and runs the one-paste block
 
 ## M1 Scanner MVP
 - [x] Schema v1, migrations, WAL, idempotent upserts
@@ -38,7 +39,8 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [ ] universe → validate counts → daily (backfill 365 d) → intraday → backup
 - [ ] Live-session acceptance: feed freshness, labels, alerts, worker health
 
-## M5 Proposals (not legacy)
+## M5 Proposals (not legacy) — DEFERRED until the MVP is stable on the 1 GB VM
+Resource-heavy items (backtesting over full history, signal evaluation, larger intraday universe) must pass `scripts/membench.py` budgets first; consider running them on GitHub Actions with synthetic data only.
 - [ ] Alert dedupe across bars (cooldown) and quality scoring
 - [ ] Backtesting with point-in-time universe (use `symbol_archive`, no survivorship/look-ahead)
 - [ ] Historical signal evaluation report (forward returns of candidates)

@@ -1,6 +1,7 @@
-"""Simulate OCI Cloud Shell with a stub `oci` CLI to test the zero-cost gate of cloudshell_setup.sh.
-Scenario mirrors the owner's tenancy: one old Always Free A1 VM (1 OCPU / 8 GB, 50 GB boot) in the home region."""
+"""Simulate OCI Cloud Shell with stub `oci`/`ssh` to test cloudshell_setup.sh against the owner's tenancy:
+existing Always Free VM `nasdaq-scanner-vm` (VM.Standard.E2.1.Micro, 1 GB, 159.13.63.133). No new VM may be created."""
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,57 +12,61 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "deploy" / "oci" / "cloudshell_setup.sh"
 
 OCI_STUB = r'''#!/usr/bin/env bash
+echo "$*" >> "$HOME/oci_calls.log"
 args="$*"
 case "$args" in
-  *"region-subscription list"*"is-home-region"*) echo "ap-sydney-1" ;;
-  *"region-subscription list"*) echo "ap-sydney-1" ;;
-  *"structured-search"*"instance resources"*) echo '["ocid1.instance.old"]' ;;
-  *"structured-search"*"bootvolume"*) echo '["ocid1.bootvolume.old"]' ;;
-  *"compute instance get"*) echo '{"display-name":"nasdaq-scanner-vm","shape":"VM.Standard.A1.Flex","lifecycle-state":"RUNNING","shape-config":{"ocpus":1,"memory-in-gbs":8}}' ;;
-  *"boot-volume get"*) echo 50 ;;
-  *"availability-domain list"*) echo "AD-1" ;;
-  *"resource-availability get"*standard-a1-core-count*) echo 3 ;;
-  *"resource-availability get"*standard-a1-memory-count*) echo 16 ;;
   *"usage-api"*) echo '{"data":{"items":[{"computed-amount":0}]}}' ;;
+  *"structured-search"*) echo "ocid1.instance.old" ;;
+  *"compute instance get"*) echo "{\"display-name\":\"nasdaq-scanner-vm\",\"shape\":\"${STUB_SHAPE:-VM.Standard.E2.1.Micro}\",\"lifecycle-state\":\"RUNNING\",\"compartment-id\":\"c\"}" ;;
+  *"list-vnics"*"public-ip"*) echo "159.13.63.133" ;;
+  *"list-vnics"*"subnet-id"*) echo "ocid1.subnet.x" ;;
   *) echo "UNEXPECTED oci $args" >&2; exit 9 ;;
 esac
 '''
 
 
-def _run(tmp_path, stdin, **env):
+def _run(tmp_path, stdin="", **env):
     if not shutil.which("jq"):
         pytest.skip("jq not installed")
     bin_ = tmp_path / "bin"
     bin_.mkdir(exist_ok=True)
     (bin_ / "oci").write_text(OCI_STUB)
     (bin_ / "gh").write_text("#!/usr/bin/env bash\nexit 0\n")
-    for tool in ("ssh", "ssh-keygen"):
-        if not shutil.which(tool):
-            (bin_ / tool).write_text("#!/usr/bin/env bash\nexit 0\n")
+    (bin_ / "ssh").write_text("#!/usr/bin/env bash\necho \"$*\" >> \"$HOME/ssh_calls.log\"; exit 255\n")
+    (bin_ / "ssh-keygen").write_text('#!/usr/bin/env bash\nwhile [ $# -gt 0 ]; do [ "$1" = -f ] && { touch "$2" "$2.pub"; }; shift; done\n')
     for f in bin_.iterdir():
         f.chmod(0o755)
     e = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(tmp_path),
-         "OCI_TENANCY": "ocid1.tenancy.x", "OCI_REGION": "ap-sydney-1", **env}
-    return subprocess.run(["bash", str(SCRIPT)], input=stdin, env=e, capture_output=True, text=True, timeout=60)
+         "OCI_TENANCY": "ocid1.tenancy.x", **env}
+    p = subprocess.run(["bash", str(SCRIPT)], input=stdin, env=e, capture_output=True, text=True, timeout=60)
+    calls = (tmp_path / "oci_calls.log").read_text() if (tmp_path / "oci_calls.log").exists() else ""
+    return p, calls
 
 
-def test_gate_allows_1ocpu_4gb_next_to_old_vm_and_asks_before_create(tmp_path):
-    p = _run(tmp_path, "FREE TIER\nno\n")
+def test_finds_existing_vm_and_asks_for_old_key_once(tmp_path):
+    p, calls = _run(tmp_path)
     out = p.stdout + p.stderr
-    assert "nasdaq-scanner-vm" in out                                   # old VM listed, untouched
-    assert "2/2 OCPU, 12/12 GB" in out.replace(".0", "")               # tenancy-wide budget respected
-    assert "Will create: VCN" in out and "1 OCPU / 4 GB" in out
-    assert "not approved" in out and p.returncode == 3                 # nothing created without CREATE
+    assert "shape=VM.Standard.E2.1.Micro" in out and "ip=159.13.63.133" in out
+    assert "Upload the old private key to Cloud Shell" in out and p.returncode == 3
+    assert not re.search(r"\b(launch|terminate|delete|create|update)\b", calls), calls   # read-only so far
     assert "Month-to-date billed cost (Usage API): 0" in out
 
 
-def test_gate_stops_when_exceeding_always_free(tmp_path):
-    p = _run(tmp_path, "FREE TIER\n", MEM_GB="6")
-    out = p.stdout + p.stderr
-    assert p.returncode == 3 and "would exceed the Always Free A1 allowance" in out
-    assert "Will create" not in out
+def test_refuses_unexpected_shape(tmp_path):
+    p, calls = _run(tmp_path, STUB_SHAPE="VM.Standard.E4.Flex")
+    assert p.returncode == 3 and "unexpected shape" in p.stdout
 
 
-def test_gate_requires_not_payg_confirmation(tmp_path):
-    p = _run(tmp_path, "yes\n")
-    assert p.returncode == 3 and "not approved" in p.stdout
+def test_bad_old_key_stops_without_changes(tmp_path):
+    (tmp_path / "ssh-key-2026-11-22.key").write_text("not a key")
+    p, calls = _run(tmp_path)
+    assert p.returncode == 3 and "could not log in" in p.stdout
+    assert (tmp_path / "ssh-key-2026-11-22.key").exists()          # not shredded on failure
+    assert not re.search(r"\b(update|create)\b", calls)
+
+
+def test_script_never_creates_or_deletes_compute():
+    src = SCRIPT.read_text()
+    for forbidden in ("instance launch", "instance terminate", "instance action", "compute instance delete",
+                      "bv boot-volume delete", "os bucket create", "upgrade"):
+        assert forbidden not in src, forbidden

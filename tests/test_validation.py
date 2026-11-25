@@ -185,6 +185,8 @@ ALLOWED_RM = {
     'rm -f "$scratch" "$scratch-wal" "$scratch-shm"',  # rehearsal copy only
     'rm -f "$f"',                                       # incoming release tarball only
     'rm -rf /tmp/scanner-setup',                        # temporary setup bundle on the VM
+    'rm -r "$tmp"',                                     # mktemp download dir (uv/caddy) in setup_host
+    'rm -rf "$stage"',                                  # mktemp staging dir of build_release.sh (CI runner)
 }
 
 

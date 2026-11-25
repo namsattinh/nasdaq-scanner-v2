@@ -5,7 +5,11 @@ Times: owner = Pacific/Auckland, market = America/New_York, technical = UTC. No 
 ## 1. First-time setup: ONE paste in OCI Cloud Shell
 Before you start, do the checks in `docs/FREE_TIER_LIMITS.md` §"Owner checks" (about 5 minutes in the browser).
 
-Open the OCI Console (home region) and click the Cloud Shell icon. Paste this whole block:
+Target: the EXISTING Always Free VM `nasdaq-scanner-vm` (VM.Standard.E2.1.Micro, 1 GB RAM, 159.13.63.133, Sydney). No new VM is created and nothing is terminated.
+
+**One-time (Windows used only for this):** OCI Console → Cloud Shell → gear menu → **Upload** → select `ssh-key-2026-11-22.key`. The script uses it once to install a Cloud Shell admin key, then shreds the uploaded file. After this, Windows is no longer needed.
+
+Open the OCI Console (Sydney region) and click the Cloud Shell icon. Paste this whole block:
 ```bash
 set -e; mkdir -p ~/bin; cd ~
 if ! command -v gh >/dev/null; then
@@ -21,8 +25,9 @@ bash nasdaq-scanner-v2/deploy/oci/cloudshell_setup.sh
 ```
 The script (`deploy/oci/cloudshell_setup.sh`) is resumable. It only stops to ask you for:
 - **GitHub browser login**: a device code you enter at github.com.
-- **"FREE TIER"**: you confirm the account is not Pay As You Go.
-- **"CREATE"**: you approve the Always Free VM. Before that, the script checks the tenancy-wide A1 budget (old VM + new ≤ 2 OCPU / 12 GB). The old VM is never modified.
+- **"REVOKE"** (optional): removes the old Windows key from the VM after the new Cloud Shell key works.
+- **"STOP OLD"**: only if old-project services occupy ports 80/443/8000. They are stopped and disabled, not deleted.
+- **"PREPARE"**: opens 80/443 in the security list, enables the free Bastion plugin (recovery), adds 1 GiB swap, and installs V2 under separate `nsv2` users and paths.
 - **Domain**: create a free DuckDNS subdomain in your browser and point it at the IP shown. Leave it empty to use sslip.io, which is less reliable.
 - **Alpaca keys**: typed with hidden input and written directly to the VM.
 - **Dashboard token**: shown once; save it in your password manager.
@@ -53,4 +58,15 @@ Scanner rules can be changed with the `SCAN_*` / `ELIG_*` variables in the same 
 - Restore drill (scratch copy, never over the live DB): `sudo nsv2-admin restore-check <file.db.gz> <sha256> /var/lib/nasdaq-scanner-v2/restore-test.db`.
 
 ## 5. Recovery
-If the VM is lost, run the Cloud Shell script again (it creates a new VM), deploy the same release, and restore from a backup. Restoring an older DB over newer data needs an explicit owner decision.
+If Cloud Shell's home directory is lost (Oracle deletes it after 6 months of inactivity), the admin key is lost with it. To recover, create a free **Bastion** managed SSH session in the Console: Bastion → Create session → Managed SSH, target `nasdaq-scanner-vm`, user `ubuntu`. Then add a new key.
+If the VM itself is lost, provisioning a replacement is a separate owner decision. Deploy the same release and restore from a backup. Restoring an older DB over newer data needs an explicit owner decision.
+
+## 6. Low-memory profile (1 GB RAM)
+| Component | Limit | Measured peak at full scale (3,500 symbols, 1 year) |
+|---|---|---|
+| nsv2-api (uvicorn, 1 worker, ≤20 connections) | MemoryMax 160M | ~72 MB |
+| nsv2-worker@* (one heavy job at a time, global lock) | MemoryMax 256M | backfill 44 MB, daily 47 MB, intraday 61 MB, backup 39 MB |
+| nsv2-caddy (GOMEMLIMIT 48MiB) | MemoryMax 96M | — |
+| Swap | 1 GiB file `/swapfile-nsv2`, swappiness 10 | safety net only |
+
+CI job `memory-budget` re-measures this on every code change inside real cgroups with the same limits. OOM kills, low memory, swap > 75 % and disk < 2 GB appear in `health-check` and fail the scheduled Verify workflow.

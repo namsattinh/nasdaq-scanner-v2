@@ -15,7 +15,8 @@ Rule: **anything not verified is treated as NOT free.** The build session's netw
 | Let's Encrypt / Caddy | Free certificates; Caddy auto-renews | well known, not re-checked | — |
 
 ## Owner-confirmed (2026-11-25)
-- Oracle: Free Tier, account type **Promo** (trial with credits), NOT Pay As You Go. The old VM `nasdaq-scanner-vm` (Sydney, A1 1 OCPU / 8 GB, Always Free) is running.
+- Oracle: Free Tier, account type **Promo** (trial with credits), NOT Pay As You Go.
+- **Correction (owner, 2026-11-25):** the existing VM `nasdaq-scanner-vm` is **VM.Standard.E2.1.Micro** (AMD x86-64, 1 GB RAM, 0.48 Gbps, Always Free, not resizable), not A1. The owner keeps it. **V2 runs on this VM; no new VM is created.**
 - GitHub: Free plan, all 5 budgets $0, usage blocked when exceeded.
 - Alpaca: Basic (free).
 
@@ -25,7 +26,7 @@ Oracle's FAQ (search snippets of official pages) says three things:
 - Paid resources are reclaimed when the trial ends.
 - If the tenancy has more A1 than the Always Free allowance, **all A1 instances are disabled, then deleted after 30 days**.
 
-Therefore `cloudshell_setup.sh` does **not** trust the console's "available" numbers. It sums A1 across the whole tenancy and requires old + new ≤ `FREE_A1_OCPU`/`FREE_A1_MEM`, conservatively **2 OCPU / 12 GB**. The old VM uses 1 OCPU / 8 GB, so the new VM is **1 OCPU / 4 GB**, for a total of 2 / 12. The script also prints the month-to-date billed cost from the Usage API, which should be 0.00.
+V2 creates **no** compute, storage or bucket. It reuses the existing Always Free E2.1.Micro VM, so the trial rule cannot be triggered by V2. The only OCI changes are free configuration: 80/443 ingress rules in the existing security list, and the Bastion agent plugin. The script prints the month-to-date billed cost from the Usage API, which should be 0.00.
 
 ## Alpaca data licence status: NOT VERIFIED
 - Alpaca support states API data **cannot be redistributed** (https://alpaca.markets/support/redistribute-alpaca-api).

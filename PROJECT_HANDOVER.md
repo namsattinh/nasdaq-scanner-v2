@@ -1,6 +1,6 @@
 # Project handover — NASDAQ Scanner V2
 
-_Last updated: 2026-11-25 ~20:30 NZDT (Pacific/Auckland)_
+_Last updated: 2026-11-26 NZDT (Pacific/Auckland)_
 
 ## Status
 - **M1 Scanner MVP: complete in development.** There are 105 automated tests: unit, hand-computed formula values, calendar edge cases, crash recovery, idempotency, a data-safety static scan, and a CLI end-to-end pipeline. Browser e2e also passed: auth rejection, candidates, watchlist add, alert suppress/unsuppress, mobile layout, WebSocket.
@@ -28,8 +28,22 @@ _Last updated: 2026-11-25 ~20:30 NZDT (Pacific/Auckland)_
 - An **Alpaca licence gate** is in code. Daily/intraday collection is blocked until `licence-confirm`. The licence is still unverified.
 - `cloudshell_setup.sh` now asks for approval before creating anything (including the compartment; a simulated test found this ordering bug), reports Usage API cost, and has a licence step. Gate tests run against a stubbed `oci` (`tests/test_cloudshell_gate.py`).
 
+## 2026-11-26 decision: deploy on the EXISTING E2.1.Micro VM (1 GB RAM)
+- The owner corrected the VM facts: `nasdaq-scanner-vm` is VM.Standard.E2.1.Micro (x86-64, 1 GB RAM), Always Free, not resizable. It is kept. **No new VM, no terminate.**
+- Access: the owner uploads the old key `ssh-key-2026-11-22.key` to Cloud Shell once. The script installs a Cloud Shell admin key, shreds the upload, can optionally revoke the old key, and enables the Bastion plugin as a free recovery path.
+- Namespace: V2 uses `nsv2*` users and units and `/opt|/var/lib|/etc/nasdaq-scanner-v2`, so it cannot overwrite old-project files. setup_host refuses to reuse paths it did not create. Old services are only stopped with approval, never deleted.
+- Low memory:
+  - SQLite with an 8 MB cache and no mmap; the daily scan is streamed per symbol; batches of 25.
+  - A single global heavy-job lock; uvicorn runs 1 worker with ≤20 connections.
+  - systemd MemoryMax limits; a 1 GiB swap file.
+  - Python 3.12 is installed via uv (OS-independent). Caddy is a static binary.
+  - Releases bundle x86_64 wheels built on GitHub Actions; the VM installs offline.
+- Measured at full scale (3,500 symbols × 1 year, synthetic): peak RSS ≤ 72 MB per phase. CI job `memory-budget` enforces it in real cgroups.
+- Monitoring adds RAM, swap, load, disk and OOM-kill counters to status and health-check.
+- The A1 provisioning code was removed from `cloudshell_setup.sh` (`tests/test_cloudshell_gate.py` asserts no launch/terminate/delete).
+
 ## Blockers / owner actions
-1. Do the browser checks in `docs/FREE_TIER_LIMITS.md` "Owner checks".
+1. Upload `ssh-key-2026-11-22.key` to Cloud Shell (one time).
 2. Run the one-paste block in OCI Cloud Shell (`docs/RUNBOOK.md` §1).
 3. Later: decide on the Alpaca licence and off-VM backup.
 
