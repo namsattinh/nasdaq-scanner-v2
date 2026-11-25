@@ -188,10 +188,18 @@ fi
 if [[ "${GH_DONE:-}" != yes ]]; then
   for k in deploy verify; do [[ -f "$ST_DIR/${k}_rsa" ]] || ssh-keygen -q -t rsa -b 4096 -N '' -C "nsv2-$k" -f "$ST_DIR/${k}_rsa"; done
 fi
-if [[ "${HOST_SETUP_DONE:-}" != yes ]]; then
+# Host scripts/units are (re)applied whenever their content in the repo changes (idempotent; keeps data,
+# secrets and enabled timers). CI keys: pass "-" to keep the VM's existing forced-command keys.
+HOST_HASH="$(cd "$ROOT" && cat deploy/vm/* deploy/systemd/* deploy/release/verify_archive.py .env.example | sha256sum | cut -c1-16)"
+if [[ "${HOST_SETUP_DONE:-}" != yes || "${HOST_HASH_DONE:-}" != "$HOST_HASH" ]]; then
+  [[ "${HOST_SETUP_DONE:-}" == yes ]] && info "host scripts changed in the repo; re-applying setup_host.sh (idempotent)"
+  DPUB="-"; VPUB="-"
+  [[ -f "$ST_DIR/deploy_rsa.pub" ]] && DPUB="$(cat "$ST_DIR/deploy_rsa.pub")"
+  [[ -f "$ST_DIR/verify_rsa.pub" ]] && VPUB="$(cat "$ST_DIR/verify_rsa.pub")"
   tar -C "$ROOT" -czf - deploy .env.example | vm "rm -rf /tmp/scanner-setup && mkdir -p /tmp/scanner-setup && tar -xzf - -C /tmp/scanner-setup"
-  vm "sudo bash /tmp/scanner-setup/deploy/vm/setup_host.sh '$DOMAIN' '$(cat "$ST_DIR/deploy_rsa.pub")' '$(cat "$ST_DIR/verify_rsa.pub")'"
+  vm "sudo bash /tmp/scanner-setup/deploy/vm/setup_host.sh '$DOMAIN' '$DPUB' '$VPUB'"
   save HOST_SETUP_DONE yes
+  save HOST_HASH_DONE "$HOST_HASH"
 fi
 
 # ---------------------------------------------------------------- 5. secrets
@@ -304,8 +312,10 @@ if [[ "${BASTION_OK:-}" != yes ]]; then
     COMP="$(jq -r '."compartment-id"' <<<"$J")"
     PRIV_IP="$(oci compute instance list-vnics --instance-id "$VM_ID" --query 'data[0]."private-ip"' --raw-output)"
     REGION="${OCI_REGION:-$(oci iam region-subscription list --tenancy-id "$TEN" --query 'data[?"is-home-region"]|[0]."region-name"' --raw-output)}"
-    MYIP="$(curl -fsS --max-time 10 https://checkip.amazonaws.com | tr -d '[:space:]' || true)"
-    CIDR="${MYIP:+$MYIP/32}"; CIDR="${CIDR:-0.0.0.0/0}"
+    # Cloud Shell reaches OCI endpoints from an internal egress IP that differs from its public IP, so an
+    # IP allow-list made the Bastion drop the connection (kex closed). Access still requires our private key,
+    # a per-session public key and a 30-minute TTL.
+    CIDR="0.0.0.0/0"
     info "waiting for the Bastion agent plugin on the VM to report RUNNING (up to 15 min) ..."
     for _ in $(seq 1 90); do
       st="$(oci instance-agent plugin get --instanceagent-id "$VM_ID" --compartment-id "$COMP" --plugin-name Bastion \
@@ -315,21 +325,26 @@ if [[ "${BASTION_OK:-}" != yes ]]; then
     if [[ "$st" != RUNNING ]]; then
       info "Bastion plugin not RUNNING (status: ${st:-unknown}). Recovery NOT verified; old key kept. Re-run later."
     else
-      B="$(oci bastion bastion list -c "$COMP" --name nsv2bastion --bastion-lifecycle-state ACTIVE --query 'data[0].id' --raw-output 2>/dev/null || true)"
+      B="$(oci bastion bastion list -c "$COMP" --all --name nsv2bastion --bastion-lifecycle-state ACTIVE --query 'data[0].id' --raw-output 2>/dev/null || true)"
       if [[ -z "$B" || "$B" == null ]]; then
         oci bastion bastion create --bastion-type standard -c "$COMP" --target-subnet-id "$SUBNET" --name nsv2bastion \
           --client-cidr-list "[\"$CIDR\"]" --wait-for-state SUCCEEDED >/dev/null
-        B="$(oci bastion bastion list -c "$COMP" --name nsv2bastion --bastion-lifecycle-state ACTIVE --query 'data[0].id' --raw-output)"
+        B="$(oci bastion bastion list -c "$COMP" --all --name nsv2bastion --bastion-lifecycle-state ACTIVE --query 'data[0].id' --raw-output)"
       else
         oci bastion bastion update --bastion-id "$B" --client-cidr-list "[\"$CIDR\"]" --force >/dev/null || true
       fi
       oci bastion session create-managed-ssh --bastion-id "$B" --target-resource-id "$VM_ID" --target-os-username "$SSH_USER" \
         --target-private-ip "$PRIV_IP" --ssh-public-key-file "$ADMIN_KEY.pub" --session-ttl 1800 --display-name nsv2test \
         --wait-for-state SUCCEEDED >/dev/null
-      SID="$(oci bastion session list --bastion-id "$B" --display-name nsv2test --session-lifecycle-state ACTIVE --query 'data[0].id' --raw-output)"
-      if ssh -i "$ADMIN_KEY" "${SSHO[@]}" -o StrictHostKeyChecking=accept-new \
-           -o ProxyCommand="ssh -i $ADMIN_KEY -o IdentitiesOnly=yes -o UserKnownHostsFile=$ST_DIR/known_hosts -o StrictHostKeyChecking=accept-new -W %h:%p -p 22 $SID@host.bastion.$REGION.oci.oraclecloud.com" \
-           "$SSH_USER@$PRIV_IP" true; then
+      SID="$(oci bastion session list --bastion-id "$B" --all --display-name nsv2test --session-lifecycle-state ACTIVE --query 'data[0].id' --raw-output)"
+      BOK=""
+      for attempt in 1 2 3 4 5 6; do   # the agent needs a little time to install the session key on the VM
+        if ssh -i "$ADMIN_KEY" "${SSHO[@]}" -o StrictHostKeyChecking=accept-new \
+             -o ProxyCommand="ssh -i $ADMIN_KEY -o IdentitiesOnly=yes -o UserKnownHostsFile=$ST_DIR/known_hosts -o StrictHostKeyChecking=accept-new -W %h:%p -p 22 $SID@host.bastion.$REGION.oci.oraclecloud.com" \
+             "$SSH_USER@$PRIV_IP" true 2>/dev/null; then BOK=yes; break; fi
+        info "Bastion login attempt $attempt/6 not ready yet; retrying in 20 s ..."; sleep 20
+      done
+      if [[ "$BOK" == yes ]]; then
         save BASTION_OK yes; info "Bastion managed SSH session WORKS (tested). Recovery path verified."
       else
         info "Bastion session login FAILED. Recovery NOT verified; old key kept."

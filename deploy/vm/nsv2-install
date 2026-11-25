@@ -31,9 +31,9 @@ health() {
 }
 
 status() {
-  cur="$(readlink -f "$APP/current" 2>/dev/null || true)"
+  cur="$(readlink -e "$APP/current" 2>/dev/null || true)"
   echo "current=$(basename "${cur:-none}")"
-  echo "previous=$(cat "$APP/previous" 2>/dev/null || echo none)"
+  echo "previous=$(grep -E '^v[0-9]' "$APP/previous" 2>/dev/null || echo none)"
   echo "api=$(systemctl is-active nsv2-api.service || true)"
   for t in universe daily intraday backup; do echo "timer.$t=$(systemctl is-active nsv2-$t.timer || true)"; done
   if [[ -n "${cur}" && -x "$cur/.venv/bin/python" ]]; then
@@ -80,7 +80,7 @@ deploy() {
   install_release "$ver" "$sha" "$tarball"
   local new="$REL/$ver" py="$REL/$ver/.venv/bin/python"
   (cd "$new" && market_guard "$py")
-  local prev; prev="$(readlink -f "$APP/current" 2>/dev/null || true)"
+  local prev=""; [[ -L "$APP/current" ]] && prev="$(readlink -e "$APP/current" 2>/dev/null || true)"
   # Guard: deploying code older than the DB schema is only allowed if newer migrations are additive.
   if [[ -n "$prev" && -f "$DATA/scanner.db" ]]; then
     local tv; tv="$(cd "$new" && "$py" -m scanner.cli schema-version)"

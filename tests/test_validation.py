@@ -144,6 +144,7 @@ def test_health_check_flags_stale_and_failures(conn, settings):
     assert health_check(conn, settings, NOW)["ok"]  # nothing enabled -> nothing to check
     kv_set(conn, "worker.daily.enabled", "true")
     kv_set(conn, "worker.backup.enabled", "true")
+    conn.execute("UPDATE kv SET updated_at='2025-01-01T00:00:00Z' WHERE key='worker.backup.enabled'")  # enabled long ago
     out = health_check(conn, settings, NOW)
     assert not out["ok"] and any("daily scan stale" in p for p in out["problems"])
     assert any("backup stale" in p for p in out["problems"])
@@ -281,3 +282,28 @@ def test_resource_problem_detection():
     probs = resource_problems(bad, last_oom=1)
     assert len(probs) == 4
     assert resource_problems({"mem_available_mb": 500, "oom_kills_since_boot": 3}, last_oom=3) == []
+
+
+def test_backup_health_grace_period_after_enabling(conn, settings):
+    """A freshly enabled backup worker that has not run yet is not 'stale' (false alarm on day 0)."""
+    from scanner.health import health_check
+    kv_set(conn, "worker.backup.enabled", "true")          # enabled now
+    out = health_check(conn, settings)
+    assert not any("backup stale" in p for p in out["problems"])
+    conn.execute("UPDATE kv SET updated_at='2020-01-01T00:00:00Z' WHERE key='worker.backup.enabled'")
+    out = health_check(conn, settings)
+    assert any("backup stale" in p for p in out["problems"])
+
+
+def test_installer_previous_release_detection():
+    src = (ROOT / "deploy" / "vm" / "nsv2-install").read_text()
+    deploy_fn = src[src.index("deploy() {"):src.index("code_rollback() {")]
+    assert 'readlink -f "$APP/current"' not in deploy_fn       # -f returned ".../current" when missing
+    assert '[[ -L "$APP/current" ]]' in deploy_fn
+
+
+def test_versions_consistent():
+    import re as _re
+    init = (ROOT / "scanner" / "__init__.py").read_text()
+    pyproj = (ROOT / "pyproject.toml").read_text()
+    assert _re.search(r'__version__ = "([^"]+)"', init).group(1) == _re.search(r'^version = "([^"]+)"', pyproj, _re.M).group(1)
