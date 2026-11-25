@@ -63,6 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("calendar-check")
     sp.add_argument("--days", type=int, default=400)
     sub.add_parser("schema-version")
+    sub.add_parser("seed-synthetic", help="demo/scratch only: deterministic synthetic data (feed=synthetic)")
     args = p.parse_args(argv)
 
     s = get_settings()
@@ -106,6 +107,10 @@ def main(argv: list[str] | None = None) -> int:
             ok, why = rollback_compatible(schema_version(conn), args.target_schema_version)
             print(json.dumps({"compatible": ok, "reason": why}))
             return 0 if ok else 3
+        if args.cmd == "seed-synthetic":
+            from .synthetic import seed
+            print(json.dumps(seed(conn, s), default=str))
+            return 0
         if args.cmd == "calendar-check":
             from .workers import sync_calendar_overrides
             today = utcnow().date()

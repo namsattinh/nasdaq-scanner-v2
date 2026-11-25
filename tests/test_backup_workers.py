@@ -105,3 +105,13 @@ def test_redaction_filter():
     rec = logging.LogRecord("x", logging.INFO, "f", 1, "key=%s", ("SECRETKEY123",), None)
     f.filter(rec)
     assert "SECRETKEY123" not in rec.getMessage()
+
+
+def test_seed_synthetic_and_refuses_real(settings, conn):
+    from datetime import date
+    from scanner.synthetic import seed
+    out = seed(conn, settings, session=date(2025, 11, 26))
+    assert out["daily"]["candidates"] >= 1 and out["intraday"]["with_data"] >= 1
+    conn.execute("INSERT INTO bars VALUES('SYNA','1Day','2020-01-02T05:00:00Z','2020-01-02',1,1,1,1,1,NULL,NULL,'sip','x')")
+    with pytest.raises(RuntimeError):
+        seed(conn, settings)

@@ -111,7 +111,7 @@
     $("sym-meta").textContent = data.meta ? `${data.meta.symbol} — ${data.meta.name} · ${data.meta.classification} · ${data.meta.active ? "active" : "archived/delisted"}` : "Unknown symbol.";
     drawChart(data.bars);
     table($("sym-table"), [
-      { h: "Bar start (ET/NZ)", l: 1, f: r => both(r.ts) }, { h: "Open", f: r => fmtNum(r.open) }, { h: "High", f: r => fmtNum(r.high) },
+      { h: data.timeframe === "1Day" ? "Session (ET)" : "Bar start (ET/NZ)", l: 1, f: r => data.timeframe === "1Day" ? r.session_date : both(r.ts) }, { h: "Open", f: r => fmtNum(r.open) }, { h: "High", f: r => fmtNum(r.high) },
       { h: "Low", f: r => fmtNum(r.low) }, { h: "Close", f: r => fmtNum(r.close) }, { h: "Volume", f: r => fmtInt(r.volume) }, { h: "Feed", k: "feed" },
     ], data.bars.slice().reverse().slice(0, 100));
   }
