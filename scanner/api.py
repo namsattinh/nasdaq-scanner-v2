@@ -73,11 +73,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
 
     def ro():
-        with session(settings.db_path, readonly=True) as conn:
+        with session(settings.db_path, readonly=True, cross_thread=True) as conn:
             yield conn
 
     def rw():
-        with session(settings.db_path) as conn:
+        with session(settings.db_path, cross_thread=True) as conn:
             yield conn
 
     auth = [Depends(require_auth)]

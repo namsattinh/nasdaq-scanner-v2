@@ -86,3 +86,39 @@ def test_websocket_auth(client):
         ws.send_text('{"token": "%s"}' % TOKEN)
         msg = ws.receive_json()
         assert msg["type"] == "snapshot" and msg["status"]["realtime"] is False
+
+
+def test_concurrent_requests_no_cross_thread_sqlite_errors(settings, conn):
+    """Regression: FastAPI may run a request's DB dependency and endpoint on different pool threads.
+    Before the fix this produced intermittent 500s (sqlite3 'objects created in a thread...')."""
+    import socket
+    import threading
+    import time
+
+    import httpx
+    import uvicorn
+    from scanner.synthetic import seed
+    from datetime import date
+    seed(conn, settings, session=date(2025, 11, 26))
+    s = dataclasses.replace(settings, api_token_sha256=hashlib.sha256(TOKEN.encode()).hexdigest())
+    sock = socket.socket(); sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]; sock.close()
+    srv = uvicorn.Server(uvicorn.Config(create_app(s), host="127.0.0.1", port=port, log_level="error"))
+    threading.Thread(target=srv.run, daemon=True).start()
+    for _ in range(100):
+        if srv.started:
+            break
+        time.sleep(0.05)
+    bad = []
+
+    def worker():
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=30) as c:
+            for _ in range(25):
+                for p in ("/api/status", "/api/candidates", "/api/alerts", "/healthz"):
+                    r = c.get(p, headers=H)
+                    if r.status_code != 200:
+                        bad.append((p, r.status_code))
+    ts = [threading.Thread(target=worker) for _ in range(8)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    srv.should_exit = True
+    assert bad == []

@@ -53,7 +53,7 @@ _Last updated: 2026-11-26 NZDT (Pacific/Auckland)_
   - The uploaded old key is shredded right after the new admin key is verified.
   - The old key can only be revoked after a real OCI Bastion managed-SSH login succeeds. Until then Bastion is "not verified" and the old key stays as the recovery path.
   - If the licence is not confirmed, the script continues to verification without collecting any Alpaca data.
-- Open item: a single non-2xx response appeared once in the `memory-budget` API phase and has not been reproduced since. membench now records the failing path, status and body if it happens again.
+- FIXED (2026-11-26): intermittent API 500s. FastAPI ran a request's SQLite dependency and its endpoint on different pool threads, which triggered `sqlite3.ProgrammingError` (same-thread check). API connections now use `cross_thread=True`; each connection is still used by one request only. A regression test (8 threads × 100 requests) fails on the old code and passes now. This was also the cause of the earlier intermittent `memory-budget` and `os-compat` failures.
 
 ## Blockers / owner actions
 1. Upload `ssh-key-2026-11-22.key` to Cloud Shell (one time).

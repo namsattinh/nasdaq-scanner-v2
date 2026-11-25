@@ -25,14 +25,18 @@ def parse_iso(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
-def connect(path: str | Path, readonly: bool = False) -> sqlite3.Connection:
+def connect(path: str | Path, readonly: bool = False, cross_thread: bool = False) -> sqlite3.Connection:
+    """cross_thread=True: the connection may be used from a thread other than its creator. Needed by the API,
+    where FastAPI runs a request's dependency setup, endpoint and teardown on possibly different pool threads.
+    The connection is still owned by ONE request and never used concurrently."""
     path = str(path)
     if readonly:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=BUSY_TIMEOUT_MS / 1000)
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=BUSY_TIMEOUT_MS / 1000,
+                               check_same_thread=not cross_thread)
     else:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
+        conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000, check_same_thread=not cross_thread)
     conn.isolation_level = None  # autocommit; multi-statement writes use transaction()
     conn.row_factory = sqlite3.Row
     conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
@@ -48,9 +52,9 @@ def connect(path: str | Path, readonly: bool = False) -> sqlite3.Connection:
 
 
 @contextlib.contextmanager
-def session(path: str | Path, readonly: bool = False) -> Iterator[sqlite3.Connection]:
+def session(path: str | Path, readonly: bool = False, cross_thread: bool = False) -> Iterator[sqlite3.Connection]:
     """Open, yield, always close."""
-    conn = connect(path, readonly=readonly)
+    conn = connect(path, readonly=readonly, cross_thread=cross_thread)
     try:
         yield conn
     finally:
