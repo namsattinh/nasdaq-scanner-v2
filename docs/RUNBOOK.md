@@ -11,7 +11,7 @@ Target: the EXISTING Always Free VM `nasdaq-scanner-vm` (VM.Standard.E2.1.Micro,
 
 Open the OCI Console (Sydney region) and click the Cloud Shell icon. Paste this whole block:
 ```bash
-set -e; mkdir -p ~/bin; cd ~
+( set -e; mkdir -p ~/bin; cd ~
 if ! command -v gh >/dev/null; then
   V=2.103.3; A=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
   case $A in amd64) S=4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d;; arm64) S=ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63;; esac
@@ -21,7 +21,7 @@ if ! command -v gh >/dev/null; then
 fi
 gh auth status >/dev/null 2>&1 || gh auth login --web --git-protocol https --scopes repo,workflow
 [ -d nasdaq-scanner-v2 ] && git -C nasdaq-scanner-v2 pull -q || gh repo clone namsattinh/nasdaq-scanner-v2
-bash nasdaq-scanner-v2/deploy/oci/cloudshell_setup.sh
+bash nasdaq-scanner-v2/deploy/oci/cloudshell_setup.sh )
 ```
 The script (`deploy/oci/cloudshell_setup.sh`) is resumable. It only stops to ask you for:
 - **GitHub browser login**: a device code you enter at github.com.
