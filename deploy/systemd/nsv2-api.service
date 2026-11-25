@@ -4,6 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+Slice=nsv2.slice
 User=nsv2
 Group=nsv2
 WorkingDirectory=/opt/nasdaq-scanner-v2/current

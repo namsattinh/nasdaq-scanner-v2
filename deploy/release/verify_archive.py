@@ -17,6 +17,8 @@ MAX_MEMBERS = 2000
 MAX_TOTAL_BYTES = 50 * 1024 * 1024
 FORBIDDEN_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".pem", ".key", ".env", ".p12", ".pfx")
 FORBIDDEN_NAMES = {".env", "id_rsa", "id_ed25519", "scanner.env"}
+# Built at runtime so this file itself does not contain the literal markers.
+SECRET_MARKERS = tuple(f"-----BEGIN {k}PRIVATE KEY-----".encode() for k in ("", "RSA ", "EC ", "OPENSSH ", "DSA "))
 
 
 def sha256(path: str) -> str:
@@ -52,6 +54,10 @@ def verify(path: str, expected_sha256: str | None = None, expected_prefix: str |
                 errors.append(f"forbidden file: {name!r}")
             prefixes.add(norm.split("/", 1)[0])
             total += m.size
+            if m.isfile() and m.size < 5 * 1024 * 1024 and not name.endswith(".whl"):
+                data = tf.extractfile(m).read()
+                if any(marker in data for marker in SECRET_MARKERS):
+                    errors.append(f"private key material in: {name!r}")
         if total > MAX_TOTAL_BYTES:
             errors.append("archive too large")
     if len(prefixes) != 1:

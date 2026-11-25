@@ -18,7 +18,7 @@ die() { log "ERROR: $*"; exit 1; }
 
 # Run as the service user with the env file loaded by systemd (secrets never appear in argv).
 as_scanner() {
-  systemd-run --quiet --wait --pipe --collect --uid="$SVC_USER" --gid="$SVC_USER" \
+  systemd-run --quiet --wait --pipe --collect --slice=nsv2.slice -p MemoryMax=256M --uid="$SVC_USER" --gid="$SVC_USER" \
     -p EnvironmentFile="$ENVF" -p WorkingDirectory="$(pwd)" -p ReadWritePaths=/var/lib/nasdaq-scanner-v2 "$@"
 }
 
@@ -63,6 +63,10 @@ install_release() {
 
 market_guard() {
   local py="$1"
+  # Test-only override (CI e2e): root-owned flag file; the deploy identity cannot create it.
+  if [[ -f /etc/nasdaq-scanner-v2/allow-market-hours-deploy && "$(stat -c %u /etc/nasdaq-scanner-v2/allow-market-hours-deploy)" == 0 ]]; then
+    log "market-hours guard overridden by root-owned test flag"; return 0
+  fi
   "$py" - <<'PY' || die "refusing: within US market hours (+/-30 min). Deploy outside market hours."
 from datetime import datetime, timezone
 import sys

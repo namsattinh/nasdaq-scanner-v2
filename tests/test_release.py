@@ -69,3 +69,13 @@ def test_build_release_reproducible(tmp_path):
     assert a.stdout.strip().splitlines()[-1] == b.stdout.strip().splitlines()[-1]
     for f in (ROOT / "dist").glob("nasdaq-scanner-v0.0.0*"):
         f.unlink()
+
+
+def test_rejects_private_key_content(tmp_path):
+    p = tmp_path / "k.tar.gz"
+    with tarfile.open(p, "w:gz") as tf:
+        data = ("-----BEGIN " + "OPENSSH PRIVATE KEY-----\nabc\n").encode()
+        ti = tarfile.TarInfo("p/notes.txt")
+        ti.size = len(data)
+        tf.addfile(ti, io.BytesIO(data))
+    assert any("private key" in e for e in verify_archive.verify(str(p)))

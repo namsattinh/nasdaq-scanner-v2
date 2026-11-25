@@ -8,7 +8,7 @@ set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "run with sudo" >&2; exit 1; }
 cur="$(readlink -f /opt/nasdaq-scanner-v2/current)" || { echo "no release deployed" >&2; exit 1; }
 run() {
-  systemd-run --quiet --wait --pipe --collect --uid=nsv2 --gid=nsv2 \
+  systemd-run --quiet --wait --pipe --collect --slice=nsv2.slice -p MemoryMax=256M --uid=nsv2 --gid=nsv2 \
     -p EnvironmentFile=/etc/nasdaq-scanner-v2/scanner.env -p WorkingDirectory="$cur" \
     "$cur/.venv/bin/python" -m scanner.cli "$@"
 }

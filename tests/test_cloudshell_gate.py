@@ -70,3 +70,28 @@ def test_script_never_creates_or_deletes_compute():
     for forbidden in ("instance launch", "instance terminate", "instance action", "compute instance delete",
                       "bv boot-volume delete", "os bucket create", "upgrade"):
         assert forbidden not in src, forbidden
+
+
+def test_old_key_revoke_only_after_verified_recovery():
+    src = SCRIPT.read_text()
+    revoke_at = src.index("'REVOKE'")
+    assert 'BASTION_OK:-}" == yes' in src[src.rindex("if [[", 0, revoke_at):revoke_at]
+    # old key is shredded from Cloud Shell right after the new admin key is verified
+    access = src[src.index("2/8 Secure access"):src.index("3/8 Inventory")]
+    assert access.index("vm true || stop") < access.index('shred -u "$OLD"')
+
+
+def test_private_keys_never_printed():
+    src = SCRIPT.read_text()
+    for line in src.splitlines():
+        code = line.split("#", 1)[0]
+        if re.search(r"\b(cat|echo|printf)\b[^|<]*(\$OLD\b|\$ADMIN_KEY\"|_ed25519\"(?!\.pub))", code):
+            raise AssertionError(f"private key may be printed: {line}")
+    assert "set -x" not in src
+
+
+def test_no_collection_without_licence():
+    src = SCRIPT.read_text()
+    activate = src.index('nsv2-admin activate')
+    guard = src.rindex("if [[", 0, activate)
+    assert 'LICENCE_DONE:-}" == yes' in src[guard:activate]

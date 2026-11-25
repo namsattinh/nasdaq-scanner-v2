@@ -57,7 +57,7 @@ id nsv2 >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nol
 id nsv2caddy >/dev/null 2>&1 || useradd --system --home /var/lib/nsv2-caddy --shell /usr/sbin/nologin nsv2caddy
 for u in nsv2deploy nsv2verify; do
   id "$u" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$u"
-  passwd -l "$u" >/dev/null
+  usermod -p '*' "$u"   # no password login (key-only), but not "locked" (sshd may refuse locked accounts)
 done
 install -d -m 0750 -o root -g root "$ETC"; touch "$MARK"
 install -d -m 0755 -o root -g root "$APP" "$APP/releases" "$APP/tools"
@@ -118,7 +118,7 @@ for pair in "nsv2deploy:/usr/local/sbin/nsv2-deploy:$deploy_pub" "nsv2verify:/us
 done
 
 log "systemd units (timers stay disabled until owner approval)"
-install -m 0644 "$here/../systemd/"nsv2-*.service "$here/../systemd/"nsv2-*.timer /etc/systemd/system/
+install -m 0644 "$here/../systemd/"nsv2-*.service "$here/../systemd/"nsv2-*.timer "$here/../systemd/nsv2.slice" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable nsv2-api.service >/dev/null
 systemctl enable nsv2-caddy.service >/dev/null; systemctl restart nsv2-caddy.service

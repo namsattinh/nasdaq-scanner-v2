@@ -1,0 +1,10 @@
+[Unit]
+Description=NASDAQ Scanner V2 (all services) - hard memory cap on the 1 GB VM
+Before=slices.target
+
+[Slice]
+# Everything V2 (API, Caddy, workers) shares 600 MB; the remaining ~400 MB of the 1 GB VM stays
+# available for the kernel, systemd, sshd and Oracle Cloud Agent. Verified in CI job vm-e2e.
+MemoryHigh=550M
+MemoryMax=600M
+MemorySwapMax=256M

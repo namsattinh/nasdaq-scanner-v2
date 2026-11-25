@@ -4,6 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+Slice=nsv2.slice
 User=nsv2caddy
 Group=nsv2caddy
 EnvironmentFile=/etc/default/nsv2-caddy

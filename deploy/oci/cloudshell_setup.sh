@@ -6,7 +6,7 @@
 #
 #  1 preflight: locate the VM, verify Always Free shape, cost report (Usage API)
 #  2 access: ONE-TIME use of the old SSH key you uploaded to Cloud Shell -> installs a new Cloud Shell
-#    admin key, then the uploaded old key file is shredded (optionally revoked on the VM)
+#    admin key (verified), then the uploaded old key file is shredded from Cloud Shell
 #  3 inventory (read-only): RAM, swap, disk, OS, ports, old services; old services are only stopped with approval
 #  4 network + host: open 80/443 in the subnet security list, enable Bastion plugin (recovery),
 #    swap + V2 host setup in a separate namespace (never touches old project files)   [approval]
@@ -14,6 +14,8 @@
 #  6 GitHub secrets/variables, immutable release, deploy via GitHub Actions                [approval]
 #  7 selftest, universe, Alpaca LICENCE gate, activation                                  [approval]
 #  8 verification (HTTPS, 401, Verify workflow, resources, cost)
+#  9 recovery: optional REAL test of an OCI Bastion managed SSH session; only after it succeeds is the
+#    old Windows key offered for revocation (otherwise the old key stays as the recovery path)
 set -euo pipefail
 
 REPO="${REPO:-namsattinh/nasdaq-scanner-v2}"
@@ -86,13 +88,8 @@ if ! vm true 2>/dev/null; then
     "umask 077; mkdir -p ~/.ssh; grep -qxF '$PUB' ~/.ssh/authorized_keys 2>/dev/null || echo '$PUB' >> ~/.ssh/authorized_keys"
   vm true || stop "new admin key does not work; old key kept, nothing else changed"
   info "new Cloud Shell admin key works."
-  OLD_PUB="$(ssh-keygen -y -f "$OLD" | awk '{print $2}')"
-  read -r -p "   Type 'REVOKE' to remove the old Windows key from the VM (recommended), or Enter to keep it: " a
-  if [[ "$a" == REVOKE ]]; then
-    vm "cp ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak-nsv2 && grep -vF '$OLD_PUB' ~/.ssh/authorized_keys.bak-nsv2 > ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys"
-    vm true || stop "unexpected: admin login failed after revoke (backup at ~/.ssh/authorized_keys.bak-nsv2)"
-    info "old key revoked on the VM."
-  fi
+  # Remember only the PUBLIC half (not secret) so the old key can be revoked later, after recovery is proven.
+  save OLD_PUB "$(ssh-keygen -y -f "$OLD" | awk '{print $2}')"
   shred -u "$OLD" && info "uploaded old key shredded from Cloud Shell."
 fi
 
@@ -102,6 +99,11 @@ vm 'set -e; . /etc/os-release; echo "os=$PRETTY_NAME arch=$(uname -m) cpus=$(npr
     swapon --show --noheadings || true; df -Pm / | tail -1 | awk "{print \"disk_free_mb=\"\$4}";
     echo "-- listening TCP:"; sudo ss -ltnpH | awk "{print \$4, \$6}";
     echo "-- top memory processes:"; ps -eo rss=,comm= --sort=-rss | head -8 | awk "{printf \"%6d MB %s\\n\", \$1/1024, \$2}"'
+OSV="$(vm '. /etc/os-release; echo "$ID $VERSION_ID $(uname -m)"')"
+case "$OSV" in
+  "ubuntu 20.04 x86_64"|"ubuntu 22.04 x86_64"|"ubuntu 24.04 x86_64") info "OS $OSV: covered by CI os-compat tests" ;;
+  *) stop "VM OS '$OSV' is not one of the CI-tested releases (Ubuntu 20.04/22.04/24.04 x86_64)" ;;
+esac
 mapfile -t OLD_UNITS < <(vm 'for pid in $(sudo ss -ltnpH "( sport = :80 or sport = :443 or sport = :8000 )" | grep -o "pid=[0-9]*" | cut -d= -f2 | sort -u); do
       ps -o unit= -p "$pid"; done;
     systemctl list-units --type=service,timer --state=active --no-legend --plain | awk "{print \$1}" | grep -Ei "scanner|nasdaq|caddy|nginx|uvicorn|gunicorn|apache|httpd" || true' \
@@ -230,16 +232,18 @@ if [[ "${ACTIVATED:-}" != yes ]]; then
     info " 2. Confirm it permits storing historical bars on your own private server for your personal,"
     info "    non-professional use, with NO redistribution (Alpaca states API data cannot be redistributed)."
     info " 3. If unclear, ask Alpaca support and re-run this script after their answer."
-    read -r -p "   Type 'LICENCE OK' to confirm, or press Enter to stop here without collecting data: " a
-    if [[ "$a" != "LICENCE OK" ]]; then
+    read -r -p "   Type 'LICENCE OK' to confirm, or press Enter to continue WITHOUT collecting data: " a
+    if [[ "$a" == "LICENCE OK" ]]; then
+      read -r -p "   Where did you verify it (document/section/date)? " note
+      vm "sudo nsv2-admin licence-confirm --note $(printf '%q' "${note:-owner confirmed}")"
+      save LICENCE_DONE yes
+    else
       vm "sudo nsv2-admin worker-enable universe && sudo systemctl enable --now nsv2-universe.timer"
-      say "Stopped before data collection (licence not confirmed). App is deployed; re-run later to continue."
-      exit 0
+      info "Licence not confirmed: ONLY the public Nasdaq symbol list is refreshed. No Alpaca data is collected or stored."
     fi
-    read -r -p "   Where did you verify it (document/section/date)? " note
-    vm "sudo nsv2-admin licence-confirm --note $(printf '%q' "${note:-owner confirmed}")"
-    save LICENCE_DONE yes
   fi
+fi
+if [[ "${ACTIVATED:-}" != yes && "${LICENCE_DONE:-}" == yes ]]; then
   info "Activation: universe 07:05 ET, daily 17:35 ET (first run backfills 365 days in batches of 25),"
   info "intraday every 15 min in session (top <=10), backup 19:20 ET (local). One heavy job at a time. No trading."
   ask "Approve enabling scheduled workers and starting the historical backfill" "ENABLE"
@@ -256,4 +260,58 @@ gh workflow run verify.yml --repo "$REPO" --ref master && sleep 10 && \
   || info "Verify workflow reported a problem (expected until the first daily scan completes)."
 vm 'free -m | sed -n "2,3p"; systemctl is-active nsv2-api nsv2-caddy; sudo nsv2-admin health-check | head -c 1500'; echo
 info "Month-to-date billed cost (Usage API, updates with a few hours delay): $(cost_report)"
+# ---------------------------------------------------------------- 9. recovery path test, then optional revoke
+say "9/9 Recovery path (OCI Bastion) and old key"
+if [[ "${BASTION_OK:-}" != yes ]]; then
+  info "If Cloud Shell's home is ever deleted, the admin key is lost. OCI Bastion (free per Oracle's FAQ) can then"
+  info "open a managed SSH session. This step creates a Bastion, opens a session and logs in for real."
+  read -r -p "   Type 'BASTION TEST' to run it now (recommended), or press Enter to skip: " a
+  if [[ "$a" == "BASTION TEST" ]]; then
+    COMP="$(jq -r '."compartment-id"' <<<"$J")"
+    PRIV_IP="$(oci compute instance list-vnics --instance-id "$VM_ID" --query 'data[0]."private-ip"' --raw-output)"
+    REGION="${OCI_REGION:-$(oci iam region-subscription list --tenancy-id "$TEN" --query 'data[?"is-home-region"]|[0]."region-name"' --raw-output)}"
+    MYIP="$(curl -fsS --max-time 10 https://checkip.amazonaws.com | tr -d '[:space:]' || true)"
+    CIDR="${MYIP:+$MYIP/32}"; CIDR="${CIDR:-0.0.0.0/0}"
+    info "waiting for the Bastion agent plugin on the VM to report RUNNING (up to 15 min) ..."
+    for _ in $(seq 1 90); do
+      st="$(oci instance-agent plugin get --instanceagent-id "$VM_ID" --compartment-id "$COMP" --plugin-name Bastion \
+             --query 'data.status' --raw-output 2>/dev/null || true)"
+      [[ "$st" == RUNNING ]] && break; sleep 10
+    done
+    if [[ "$st" != RUNNING ]]; then
+      info "Bastion plugin not RUNNING (status: ${st:-unknown}). Recovery NOT verified; old key kept. Re-run later."
+    else
+      B="$(oci bastion bastion list -c "$COMP" --name nsv2bastion --bastion-lifecycle-state ACTIVE --query 'data[0].id' --raw-output 2>/dev/null || true)"
+      if [[ -z "$B" || "$B" == null ]]; then
+        oci bastion bastion create --bastion-type standard -c "$COMP" --target-subnet-id "$SUBNET" --name nsv2bastion \
+          --client-cidr-list "[\"$CIDR\"]" --wait-for-state SUCCEEDED >/dev/null
+        B="$(oci bastion bastion list -c "$COMP" --name nsv2bastion --bastion-lifecycle-state ACTIVE --query 'data[0].id' --raw-output)"
+      else
+        oci bastion bastion update --bastion-id "$B" --client-cidr-list "[\"$CIDR\"]" --force >/dev/null || true
+      fi
+      oci bastion session create-managed-ssh --bastion-id "$B" --target-resource-id "$VM_ID" --target-os-username "$SSH_USER" \
+        --target-private-ip "$PRIV_IP" --ssh-public-key-file "$ADMIN_KEY.pub" --session-ttl 1800 --display-name nsv2test \
+        --wait-for-state SUCCEEDED >/dev/null
+      SID="$(oci bastion session list --bastion-id "$B" --display-name nsv2test --session-lifecycle-state ACTIVE --query 'data[0].id' --raw-output)"
+      if ssh -i "$ADMIN_KEY" "${SSHO[@]}" -o StrictHostKeyChecking=accept-new \
+           -o ProxyCommand="ssh -i $ADMIN_KEY -o IdentitiesOnly=yes -o UserKnownHostsFile=$ST_DIR/known_hosts -o StrictHostKeyChecking=accept-new -W %h:%p -p 22 $SID@host.bastion.$REGION.oci.oraclecloud.com" \
+           "$SSH_USER@$PRIV_IP" true; then
+        save BASTION_OK yes; info "Bastion managed SSH session WORKS (tested). Recovery path verified."
+      else
+        info "Bastion session login FAILED. Recovery NOT verified; old key kept."
+      fi
+      oci bastion session delete --session-id "$SID" --force >/dev/null 2>&1 || true
+    fi
+  else
+    info "Skipped: Bastion recovery NOT verified. The old Windows key stays authorised as the recovery path."
+  fi
+fi
+if [[ "${BASTION_OK:-}" == yes && -n "${OLD_PUB:-}" && "${OLD_REVOKED:-}" != yes ]]; then
+  read -r -p "   New admin key and Bastion recovery both verified. Type 'REVOKE' to remove the old Windows key from the VM, or Enter to keep it: " a
+  if [[ "$a" == REVOKE ]]; then
+    vm "cp ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak-nsv2 && grep -vF '$OLD_PUB' ~/.ssh/authorized_keys.bak-nsv2 > ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys"
+    if vm true; then save OLD_REVOKED yes; info "old key revoked; admin login re-verified."
+    else stop "unexpected: admin login failed after revoke (backup at ~/.ssh/authorized_keys.bak-nsv2; use Bastion)"; fi
+  fi
+fi
 say "Done. Dashboard: https://$DOMAIN  (sign in with the token you saved). Data: Alpaca SIP, delayed >= 20 min, realtime=false."

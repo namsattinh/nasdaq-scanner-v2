@@ -4,6 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+Slice=nsv2.slice
 Type=oneshot
 User=nsv2
 Group=nsv2

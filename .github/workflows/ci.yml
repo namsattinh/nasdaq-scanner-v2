@@ -50,7 +50,7 @@ jobs:
       - name: Tests
         run: python -m pytest -q
       - name: ShellCheck deploy scripts
-        run: shellcheck -S warning deploy/vm/nsv2-* deploy/vm/setup_host.sh deploy/oci/*.sh deploy/release/*.sh
+        run: shellcheck -S warning deploy/vm/nsv2-* deploy/vm/setup_host.sh deploy/oci/*.sh deploy/release/*.sh scripts/*.sh
       - name: Reproducible release build check
         run: |
           a=$(bash deploy/release/build_release.sh v0.0.0 | tail -1)
@@ -102,3 +102,43 @@ jobs:
           mkdir -p scripts && cp "$GITHUB_WORKSPACE/scripts/membench.py" scripts/
           sudo --preserve-env=GITHUB_STEP_SUMMARY "$PWD/.venv/bin/python" scripts/membench.py --workdir /tmp/mb --symbols 3500 \
             --wrap "systemd-run --scope --quiet -p MemoryMax={limit} -p MemorySwapMax=0 --"
+  vm-e2e:
+    # Production rehearsal on a real systemd host: setup_host.sh, SSH forced-command deploy + rollback,
+    # Caddy HTTPS, worker units, licence gate, full-scale memory inside nsv2.slice (600M cap), no OOM.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+      - name: VM end-to-end rehearsal
+        run: bash scripts/ci_vm_e2e.sh
+  os-compat:
+    # The real VM's Ubuntu release is not known in advance: prove the release works on all supported LTS
+    # releases inside a container limited to 1 GB RAM (no extra swap).
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["20.04", "22.04", "24.04"]
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+      - name: Build release (x86_64 wheels)
+        run: bash deploy/release/build_release.sh v0.0.0
+      - name: Install and run inside ubuntu:${{ matrix.ubuntu }} with 1 GB RAM
+        run: |
+          docker run --rm --memory=1g --memory-swap=1g --cpus=1 \
+            -v "$PWD:/src:ro" -v "$PWD/dist:/dist:ro" "ubuntu:${{ matrix.ubuntu }}" bash /src/scripts/ci_os_compat.sh
