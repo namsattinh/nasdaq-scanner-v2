@@ -52,6 +52,7 @@ def test_upload_uses_instance_principal_no_overwrite(tmp_path):
 
 
 def test_worker_gating_and_single_instance(settings, conn):
+    kv_set(conn, "licence.alpaca_storage.confirmed", "true")
     with pytest.raises(WorkerDisabled):
         with worker_run(conn, settings, "daily"):
             pass
@@ -59,13 +60,14 @@ def test_worker_gating_and_single_instance(settings, conn):
     with worker_run(conn, settings, "daily") as info:
         info["x"] = 1
         with pytest.raises(AlreadyRunning):
-            with single_instance(settings.lock_dir, "daily"):
+            with single_instance(settings.lock_dir, "heavy"):
                 pass
     row = conn.execute("SELECT status FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()
     assert row[0] == "ok"
 
 
 def test_worker_failure_recorded(settings, conn):
+    kv_set(conn, "licence.alpaca_storage.confirmed", "true")
     with pytest.raises(ZeroDivisionError):
         with worker_run(conn, settings, "daily", force=True):
             1 / 0
@@ -84,6 +86,9 @@ def test_run_daily_end_to_end(settings, conn, cal):
 def test_cli_disabled_worker_skips(settings, monkeypatch, capsys):
     monkeypatch.setenv("SCANNER_DB_PATH", settings.db_path)
     monkeypatch.setenv("SCANNER_LOCK_DIR", settings.lock_dir)
+    assert cli.main(["daily"]) == 0
+    assert "licence not confirmed" in capsys.readouterr().out
+    cli.main(["licence-confirm", "--note", "t"]); capsys.readouterr()
     assert cli.main(["daily"]) == 0
     assert "disabled" in capsys.readouterr().out
 

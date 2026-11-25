@@ -51,10 +51,15 @@ def main(argv: list[str] | None = None) -> int:
     for w in ("universe", "daily", "intraday", "backup"):
         sp = sub.add_parser(w)
         sp.add_argument("--force", action="store_true", help="run even if worker disabled (manual, owner only)")
+        sp.add_argument("--wait-lock", type=float, default=0, metavar="SECONDS",
+                        help="wait for the heavy-job lock instead of skipping; exit 75 on timeout")
     for verb in ("worker-enable", "worker-disable"):
         sp = sub.add_parser(verb)
         sp.add_argument("worker", choices=WORKERS)
     sub.add_parser("token-new")
+    sp = sub.add_parser("licence-confirm", help="owner confirms Alpaca terms permit storing data for this personal use")
+    sp.add_argument("--note", required=True, help="what was checked, e.g. 'Alpaca Market Data Agreement s.X, 2026-11-26'")
+    sub.add_parser("licence-revoke")
     sp = sub.add_parser("restore-check")
     sp.add_argument("backup")
     sp.add_argument("sha256")
@@ -102,6 +107,14 @@ def main(argv: list[str] | None = None) -> int:
             st["table_counts"] = table_counts(conn)
             print(json.dumps(st, indent=2, default=str))
             return 0
+        if args.cmd in ("licence-confirm", "licence-revoke"):
+            from .workers import LICENCE_KEY
+            on = args.cmd == "licence-confirm"
+            kv_set(conn, LICENCE_KEY, "true" if on else "false")
+            kv_set(conn, "licence.alpaca_storage.note", (args.note if on else "revoked")[:500])
+            kv_set(conn, "licence.alpaca_storage.at", utcnow().isoformat())
+            print(json.dumps({"licence_confirmed": on}))
+            return 0
         if args.cmd in ("worker-enable", "worker-disable"):
             kv_set(conn, f"worker.{args.worker}.enabled", "true" if args.cmd == "worker-enable" else "false")
             print(json.dumps({"worker": args.worker, "enabled": args.cmd == "worker-enable"}))
@@ -131,12 +144,13 @@ def main(argv: list[str] | None = None) -> int:
                                                      today + timedelta(days=args.days))))
             return 0
         try:
-            with worker_run(conn, s, args.cmd, force=args.force) as info:
+            with worker_run(conn, s, args.cmd, force=args.force, wait_seconds=args.wait_lock) as info:
                 info.update(_run_worker(args.cmd, conn, s))
                 print(json.dumps(info, default=str))
         except (WorkerDisabled, AlreadyRunning) as e:
             print(json.dumps({"skipped": str(e)}))
-            return 0
+            # When the caller asked to wait (deploy's mandatory backup), a skip is a failure.
+            return 75 if args.wait_lock and isinstance(e, AlreadyRunning) else 0
     return 0
 
 

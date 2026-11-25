@@ -1,6 +1,6 @@
 # Project handover — NASDAQ Scanner V2
 
-_Last updated: 2026-11-25 ~19:30 NZDT (Pacific/Auckland)_
+_Last updated: 2026-11-26 NZDT (Pacific/Auckland)_
 
 ## Status
 - **M1 Scanner MVP: complete in development.** There are 105 automated tests: unit, hand-computed formula values, calendar edge cases, crash recovery, idempotency, a data-safety static scan, and a CLI end-to-end pipeline. Browser e2e also passed: auth rejection, candidates, watchlist add, alert suppress/unsuppress, mobile layout, WebSocket.
@@ -22,11 +22,45 @@ _Last updated: 2026-11-25 ~19:30 NZDT (Pacific/Auckland)_
 - Off-VM backup upload is disabled and no bucket is created until the Alpaca data licence and Object Storage free limits are verified.
 - An existing (old) VM is never modified by the script. If it blocks Always Free capacity, the script stops and lists it for an owner decision.
 
+## 2026-11-25 evening update
+- Owner confirmed: Oracle Promo (trial) account, not PAYG; GitHub Free with $0 budgets; Alpaca Basic. The old VM `nasdaq-scanner-vm` (Sydney, A1 1 OCPU / 8 GB) is still running and must NOT be deleted before the new VM is verified.
+- New VM sizing: **1 OCPU / 4 GB**, so tenancy-wide A1 = 2 / 12. That is the conservative Always Free allowance; exceeding it at trial end would disable all A1 VMs.
+- An **Alpaca licence gate** is in code. Daily/intraday collection is blocked until `licence-confirm`. The licence is still unverified.
+- `cloudshell_setup.sh` now asks for approval before creating anything (including the compartment; a simulated test found this ordering bug), reports Usage API cost, and has a licence step. Gate tests run against a stubbed `oci` (`tests/test_cloudshell_gate.py`).
+
+## 2026-11-26 decision: deploy on the EXISTING E2.1.Micro VM (1 GB RAM)
+- The owner corrected the VM facts: `nasdaq-scanner-vm` is VM.Standard.E2.1.Micro (x86-64, 1 GB RAM), Always Free, not resizable. It is kept. **No new VM, no terminate.**
+- Access: the owner uploads the old key `ssh-key-2026-11-22.key` to Cloud Shell once. The script installs a Cloud Shell admin key, shreds the upload, can optionally revoke the old key, and enables the Bastion plugin as a free recovery path.
+- Namespace: V2 uses `nsv2*` users and units and `/opt|/var/lib|/etc/nasdaq-scanner-v2`, so it cannot overwrite old-project files. setup_host refuses to reuse paths it did not create. Old services are only stopped with approval, never deleted.
+- Low memory:
+  - SQLite with an 8 MB cache and no mmap; the daily scan is streamed per symbol; batches of 25.
+  - A single global heavy-job lock; uvicorn runs 1 worker with ≤20 connections.
+  - systemd MemoryMax limits; a 1 GiB swap file.
+  - Python 3.12 is installed via uv (OS-independent). Caddy is a static binary.
+  - Releases bundle x86_64 wheels built on GitHub Actions; the VM installs offline.
+- Measured at full scale (3,500 symbols × 1 year, synthetic): peak RSS ≤ 72 MB per phase. CI job `memory-budget` enforces it in real cgroups.
+- Monitoring adds RAM, swap, load, disk and OOM-kill counters to status and health-check.
+- The A1 provisioning code was removed from `cloudshell_setup.sh` (`tests/test_cloudshell_gate.py` asserts no launch/terminate/delete).
+
+## 2026-11-26 pre-merge hardening (PR #2, merge approved by owner)
+- `nsv2.slice` caps all V2 services at 600 MB, so roughly 400 MB of the 1 GB VM stays for the OS, sshd and the Oracle agent.
+- New CI jobs:
+  - `vm-e2e`: runs the real `setup_host.sh` on a systemd runner; deploys twice over SSH forced commands, then rolls back; checks Caddy HTTPS, the worker units and the licence gate; runs the full-scale benchmark inside the slice while the API is under load; asserts zero OOM kills and no private key text in logs or files.
+  - `os-compat`: Ubuntu 20.04, 22.04 and 24.04 containers limited to 1 GB.
+- Release archives are rejected if any file contains private-key material.
+- `cloudshell_setup.sh` changes:
+  - OS gate: only CI-tested Ubuntu releases are accepted.
+  - The uploaded old key is shredded right after the new admin key is verified.
+  - The old key can only be revoked after a real OCI Bastion managed-SSH login succeeds. Until then Bastion is "not verified" and the old key stays as the recovery path.
+  - If the licence is not confirmed, the script continues to verification without collecting any Alpaca data.
+- Open item: a single non-2xx response appeared once in the `memory-budget` API phase and has not been reproduced since. membench now records the failing path, status and body if it happens again.
+
 ## Blockers / owner actions
-1. Do the browser checks in `docs/FREE_TIER_LIMITS.md` "Owner checks".
+1. Upload `ssh-key-2026-11-22.key` to Cloud Shell (one time).
 2. Run the one-paste block in OCI Cloud Shell (`docs/RUNBOOK.md` §1).
 3. Later: decide on the Alpaca licence and off-VM backup.
 
 ## Evidence
-- Local: `python -m pytest` → 105 passed. ShellCheck 0.11.0 (warning level) clean. pip-audit clean. gitleaks v8.30.1 clean.
+- 2026-11-26 GitHub Actions run 45584063513 `memory-budget` (real cgroups, no swap, 3,500 symbols): backfill 45 MB, daily 48, intraday 62, backup 39, API 75 MB; offline install from release wheels OK.
+- Local: `python -m pytest` → 115 passed. ShellCheck 0.11.0 (warning level) clean. pip-audit clean. gitleaks v8.30.1 clean.
 - GitHub Actions CI run 45552214998 was green (first push). Later runs: see the Actions tab.

@@ -231,12 +231,16 @@ def build_status(conn, settings: Settings) -> dict:
         storage["disk_free_bytes"], storage["disk_total_bytes"] = du.free, du.total
     except OSError:
         pass
+    from .health import system_stats
     return {
-        "version": __version__, "server_time_utc": iso(now), "storage": storage, "display_tz": settings.display_tz,
+        "version": __version__, "server_time_utc": iso(now), "storage": storage,
+        "system": system_stats(settings.db_path), "display_tz": settings.display_tz,
         "feed": settings.feed, "realtime": False, "feed_delay_minutes": settings.feed_delay_minutes,
         "intraday_data_lag_minutes": lag, "latest_bar_ts": latest,
         "schema_version": schema_version(conn), "code_schema_version": LATEST_SCHEMA_VERSION,
-        "workers": workers, "counts": counts, "last_backup": dict(backup) if backup else None,
+        "workers": workers, "counts": counts,
+        "licence": {"alpaca_storage_confirmed": kv_get(conn, "licence.alpaca_storage.confirmed", "false") == "true",
+                    "note": kv_get(conn, "licence.alpaca_storage.note"), "at": kv_get(conn, "licence.alpaca_storage.at")}, "last_backup": dict(backup) if backup else None,
     }
 
 

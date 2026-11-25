@@ -3,7 +3,7 @@ Description=NASDAQ Scanner V2 daily schedule
 
 [Timer]
 OnCalendar=Mon..Fri 17:35 America/New_York
-Unit=scanner-worker@daily.service
+Unit=nsv2-worker@daily.service
 Persistent=false
 RandomizedDelaySec=60
 

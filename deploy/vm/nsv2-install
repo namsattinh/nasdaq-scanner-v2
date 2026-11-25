@@ -6,19 +6,20 @@
 # -> automatic rollback of the code switch if post-checks fail (only if the switch began).
 set -euo pipefail
 umask 022
-APP=/opt/nasdaq-scanner
+APP=/opt/nasdaq-scanner-v2
 REL="$APP/releases"
-DATA=/var/lib/nasdaq-scanner
-ENVF=/etc/nasdaq-scanner/scanner.env
-SVC_USER=scanner
+DATA=/var/lib/nasdaq-scanner-v2
+ENVF=/etc/nasdaq-scanner-v2/scanner.env
+SVC_USER=nsv2
+PY3="$APP/tools/python3"   # uv-managed Python 3.12 installed by setup_host.sh
 ver_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
-log() { logger -t scanner-install "$*"; echo "$*"; }
+log() { logger -t nsv2-install "$*"; echo "$*"; }
 die() { log "ERROR: $*"; exit 1; }
 
 # Run as the service user with the env file loaded by systemd (secrets never appear in argv).
 as_scanner() {
-  systemd-run --quiet --wait --pipe --collect --uid="$SVC_USER" --gid="$SVC_USER" \
-    -p EnvironmentFile="$ENVF" -p WorkingDirectory="$(pwd)" -p ReadWritePaths=/var/lib/nasdaq-scanner "$@"
+  systemd-run --quiet --wait --pipe --collect --slice=nsv2.slice -p MemoryMax=256M --uid="$SVC_USER" --gid="$SVC_USER" \
+    -p EnvironmentFile="$ENVF" -p WorkingDirectory="$(pwd)" -p ReadWritePaths=/var/lib/nasdaq-scanner-v2 "$@"
 }
 
 health() {
@@ -33,11 +34,11 @@ status() {
   cur="$(readlink -f "$APP/current" 2>/dev/null || true)"
   echo "current=$(basename "${cur:-none}")"
   echo "previous=$(cat "$APP/previous" 2>/dev/null || echo none)"
-  echo "api=$(systemctl is-active scanner-api.service || true)"
-  for t in universe daily intraday backup; do echo "timer.$t=$(systemctl is-active scanner-$t.timer || true)"; done
+  echo "api=$(systemctl is-active nsv2-api.service || true)"
+  for t in universe daily intraday backup; do echo "timer.$t=$(systemctl is-active nsv2-$t.timer || true)"; done
   if [[ -n "${cur}" && -x "$cur/.venv/bin/python" ]]; then
     (cd "$cur" && as_scanner "$cur/.venv/bin/python" -m scanner.cli status 2>/dev/null) \
-      | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps({k:d[k] for k in ("version","schema_version","integrity_ok","counts","workers","last_backup")}))' || echo "status unavailable"
+      | "$PY3" -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps({k:d[k] for k in ("version","schema_version","integrity_ok","counts","workers","last_backup")}))' || echo "status unavailable"
   fi
 }
 
@@ -47,12 +48,14 @@ install_release() {
   [[ -f "$tarball" ]] || die "missing tarball"
   local dest="$REL/$ver"
   [[ -e "$dest" ]] && die "release $ver already installed (releases are immutable)"
-  python3 "$APP/tools/verify_archive.py" "$tarball" "$sha" "nasdaq-scanner-$ver" || die "archive rejected"
+  "$PY3" "$APP/tools/verify_archive.py" "$tarball" "$sha" "nasdaq-scanner-$ver" || die "archive rejected"
   local tmp; tmp="$(mktemp -d "$REL/.tmp-XXXXXX")"
   tar --no-same-owner --no-same-permissions -xzf "$tarball" -C "$tmp"
   mv "$tmp/nasdaq-scanner-$ver" "$dest"; rmdir "$tmp"
-  python3 -m venv "$dest/.venv"
-  "$dest/.venv/bin/pip" install --quiet --no-deps --require-hashes -r "$dest/requirements.txt"
+  "$PY3" -m venv "$dest/.venv"
+  # Offline install of the wheels built into the release by GitHub Actions (no compiling on the 1 GB VM).
+  "$dest/.venv/bin/python" -m pip install --quiet --no-index --find-links "$dest/wheels" \
+      --no-deps --require-hashes -r "$dest/requirements.txt"
   echo "$sha" > "$dest/.sha256"
   chown -R root:root "$dest"; chmod -R go-w "$dest"
   log "installed $ver"
@@ -60,6 +63,10 @@ install_release() {
 
 market_guard() {
   local py="$1"
+  # Test-only override (CI e2e): root-owned flag file; the deploy identity cannot create it.
+  if [[ -f /etc/nasdaq-scanner-v2/allow-market-hours-deploy && "$(stat -c %u /etc/nasdaq-scanner-v2/allow-market-hours-deploy)" == 0 ]]; then
+    log "market-hours guard overridden by root-owned test flag"; return 0
+  fi
   "$py" - <<'PY' || die "refusing: within US market hours (+/-30 min). Deploy outside market hours."
 from datetime import datetime, timezone
 import sys
@@ -82,10 +89,10 @@ deploy() {
   fi
   # 1) backup current DB (consistent API) before any change
   if [[ -f "$DATA/scanner.db" ]]; then
-    (cd "$new" && as_scanner "$py" -m scanner.cli backup --force) || die "pre-deploy backup failed"
+    (cd "$new" && as_scanner "$py" -m scanner.cli backup --force --wait-lock 3600) || die "pre-deploy backup failed"
     # 2) rehearse migration on a scratch copy
     local scratch="$DATA/rehearsal.db"; rm -f "$scratch" "$scratch-wal" "$scratch-shm"
-    (cd / && as_scanner /usr/bin/python3 -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()" "$DATA/scanner.db" "$scratch")
+    (cd / && as_scanner "$PY3" -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()" "$DATA/scanner.db" "$scratch")
     (cd "$new" && as_scanner "$py" -m scanner.cli --db "$scratch" migrate) || die "migration rehearsal failed"
     rm -f "$scratch" "$scratch-wal" "$scratch-shm"
     log "rehearsal OK"
@@ -94,7 +101,7 @@ deploy() {
   [[ -n "$prev" ]] && basename "$prev" > "$APP/previous"
   ln -sfn "$new" "$APP/current.new" && mv -Tf "$APP/current.new" "$APP/current"
   log "switched to $ver"
-  if (cd "$new" && as_scanner "$py" -m scanner.cli migrate) && systemctl restart scanner-api.service && health; then
+  if (cd "$new" && as_scanner "$py" -m scanner.cli migrate) && systemctl restart nsv2-api.service && health; then
     log "deploy $ver OK"
     status
   else
@@ -114,7 +121,7 @@ code_rollback() {
   (cd "$cur" && as_scanner "$cur/.venv/bin/python" -m scanner.cli rollback-check "$tv") \
     || die "schema not compatible with $ver; code-only rollback refused (never restore stale DB without explicit decision)"
   ln -sfn "$target" "$APP/current.new" && mv -Tf "$APP/current.new" "$APP/current"
-  systemctl restart scanner-api.service
+  systemctl restart nsv2-api.service
   health || die "rollback health check failed"
   log "rolled back to $ver"
 }

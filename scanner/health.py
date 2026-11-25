@@ -85,9 +85,66 @@ def health_check(conn, settings, now=None) -> dict:
         b = conn.execute("SELECT MAX(created_at) FROM backups").fetchone()[0]
         if b is None or parse_iso(b) < now - timedelta(days=4):
             problems.append(f"backup stale: last={b}")
-    return {"ok": not problems, "problems": problems, "checked_at": iso(now), "realtime": False}
+    from .db import kv_get, kv_set
+    stats = system_stats(settings.db_path)
+    last = kv_get(conn, "health.oom_kills_seen")
+    problems += resource_problems(stats, int(last) if last is not None else None)
+    if "oom_kills_since_boot" in stats:
+        kv_set(conn, "health.oom_kills_seen", str(stats["oom_kills_since_boot"]))
+    return {"ok": not problems, "problems": problems, "checked_at": iso(now), "realtime": False, "system": stats}
 
 
 def cal_tz():
     from .market_calendar import ET
     return ET
+
+
+def system_stats(db_path: str | None = None) -> dict:
+    """Cheap host metrics from /proc (Linux). Missing files -> fields omitted."""
+    import os
+    import shutil
+    out: dict = {}
+    try:
+        mem = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, v = line.split(":", 1)
+                mem[k] = int(v.split()[0]) // 1024  # MiB
+        out.update(mem_total_mb=mem.get("MemTotal"), mem_available_mb=mem.get("MemAvailable"),
+                   swap_total_mb=mem.get("SwapTotal"), swap_free_mb=mem.get("SwapFree"))
+    except OSError:
+        pass
+    try:
+        with open("/proc/vmstat") as f:
+            for line in f:
+                if line.startswith("oom_kill "):
+                    out["oom_kills_since_boot"] = int(line.split()[1])
+    except OSError:
+        pass
+    try:
+        out["load_1m"], out["load_5m"], _ = os.getloadavg()
+        out["cpus"] = os.cpu_count()
+    except OSError:
+        pass
+    if db_path:
+        try:
+            du = shutil.disk_usage(os.path.dirname(os.path.abspath(db_path)))
+            out["disk_free_mb"] = du.free // 2**20
+        except OSError:
+            pass
+    return out
+
+
+def resource_problems(stats: dict, last_oom: int | None) -> list[str]:
+    p = []
+    if stats.get("mem_available_mb") is not None and stats["mem_available_mb"] < 64:
+        p.append(f"low memory: {stats['mem_available_mb']} MiB available")
+    if stats.get("swap_total_mb"):
+        used = stats["swap_total_mb"] - stats.get("swap_free_mb", 0)
+        if used > 0.75 * stats["swap_total_mb"]:
+            p.append(f"swap {used}/{stats['swap_total_mb']} MiB used")
+    if last_oom is not None and stats.get("oom_kills_since_boot", 0) > last_oom:
+        p.append(f"OOM kills increased: {last_oom} -> {stats['oom_kills_since_boot']}")
+    if stats.get("disk_free_mb") is not None and stats["disk_free_mb"] < 2048:
+        p.append(f"low disk: {stats['disk_free_mb']} MiB free")
+    return p

@@ -1,5 +1,8 @@
-# Caddy reverse proxy with automatic HTTPS (Let's Encrypt). SCANNER_DOMAIN is set in
-# /etc/default/caddy (e.g. <public-ip-with-dashes>.sslip.io or an owned domain).
+# Caddy reverse proxy with automatic HTTPS (Let's Encrypt, ZeroSSL fallback).
+# SCANNER_DOMAIN comes from /etc/default/nsv2-caddy (e.g. <name>.duckdns.org).
+{
+	admin off
+}
 {$SCANNER_DOMAIN} {
 	encode gzip
 	header {

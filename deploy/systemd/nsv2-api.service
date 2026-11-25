@@ -1,0 +1,32 @@
+[Unit]
+Description=NASDAQ Scanner V2 API (FastAPI/uvicorn, localhost only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Slice=nsv2.slice
+User=nsv2
+Group=nsv2
+WorkingDirectory=/opt/nasdaq-scanner-v2/current
+EnvironmentFile=/etc/nasdaq-scanner-v2/scanner.env
+# Low-memory profile for the 1 GB E2.1.Micro VM (measured peak ~72 MB at full scale, see scripts/membench.py)
+Environment=MALLOC_ARENA_MAX=2 PYTHONUNBUFFERED=1
+ExecStartPre=/opt/nasdaq-scanner-v2/current/.venv/bin/python -m scanner.cli migrate
+ExecStart=/opt/nasdaq-scanner-v2/current/.venv/bin/uvicorn --factory scanner.api:app_factory --host 127.0.0.1 --port 8000 --workers 1 --limit-concurrency 20 --backlog 64 --timeout-keep-alive 5 --proxy-headers --no-server-header
+Restart=on-failure
+RestartSec=5
+MemoryHigh=128M
+MemoryMax=160M
+OOMScoreAdjust=-100
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/var/lib/nasdaq-scanner-v2 /run/nasdaq-scanner-v2
+
+[Install]
+WantedBy=multi-user.target

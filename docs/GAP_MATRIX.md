@@ -18,7 +18,7 @@ Status: ✅ done & tested · 🟡 implemented, needs live/cloud verification · 
 | CI | py3.12, pytest, gitleaks, pinned deps/actions, docs-only skip, bounded runtime | `.github/workflows/ci.yml` | ✅ (🟡 first run on GitHub) |
 | Releases | immutable, reproducible, SHA256 | `release.yml`, `build_release.sh` | ✅ |
 | Deploy | manual, forced commands, pinned host key, market-hours guard, backup+rehearsal, auto code rollback | `deploy.yml`, `deploy/vm/*` | 🟡 ⏳ needs VM |
-| Read-only verify | separate identity | `verify.yml`, `scanner-verify` | 🟡 ⏳ |
+| Read-only verify | separate identity | `verify.yml`, `nsv2-verify` | 🟡 ⏳ |
 | OCI bootstrap | Always Free only, live limit check, stop on limits, approvals | `deploy/oci/cloudshell_setup.sh` | ⏳ owner runs |
 | Quotas/licence | verify official quotas & data licence | `docs/FREE_TIER_LIMITS.md` | 🟡 researched; ⏳ owner console checks |
 | Monitoring | freshness, worker failures, backup age | `health.py`, scheduled `verify.yml` | ✅ code / ⏳ live |

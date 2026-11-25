@@ -185,6 +185,8 @@ ALLOWED_RM = {
     'rm -f "$scratch" "$scratch-wal" "$scratch-shm"',  # rehearsal copy only
     'rm -f "$f"',                                       # incoming release tarball only
     'rm -rf /tmp/scanner-setup',                        # temporary setup bundle on the VM
+    'rm -r "$tmp"',                                     # mktemp download dir (uv/caddy) in setup_host
+    'rm -rf "$stage"',                                  # mktemp staging dir of build_release.sh (CI runner)
 }
 
 
@@ -205,3 +207,77 @@ def test_repo_contains_no_databases_or_env_files():
     files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
     bad = [f for f in files if re.search(r"\.(db|sqlite3?|pem|key|p12)$|(^|/)\.env$|scanner\.env$", f)]
     assert bad == []
+
+
+# ---------- Alpaca data-storage licence gate ----------
+def test_licence_gate_blocks_collection_even_forced(conn, settings):
+    from scanner.workers import LicenceNotConfirmed, worker_run
+    kv_set(conn, "worker.daily.enabled", "true")
+    for w in ("daily", "intraday"):
+        with pytest.raises(LicenceNotConfirmed):
+            with worker_run(conn, settings, w, force=True):
+                pass
+    with worker_run(conn, settings, "universe", force=True):  # public Nasdaq directory: not gated
+        pass
+    kv_set(conn, "licence.alpaca_storage.confirmed", "true")
+    with worker_run(conn, settings, "daily"):
+        pass
+
+
+def test_cli_licence_confirm_and_status(settings, monkeypatch, capsys):
+    import json as _json
+    from scanner import cli
+    monkeypatch.setenv("SCANNER_DB_PATH", settings.db_path)
+    monkeypatch.setenv("SCANNER_LOCK_DIR", settings.lock_dir)
+    cli.main(["worker-enable", "daily"]); capsys.readouterr()
+    cli.main(["daily", "--force"])
+    assert "licence not confirmed" in capsys.readouterr().out
+    cli.main(["licence-confirm", "--note", "test"]); capsys.readouterr()
+    cli.main(["status"])
+    assert _json.loads(capsys.readouterr().out)["licence"]["alpaca_storage_confirmed"] is True
+
+
+# ---------- low-memory concurrency rules ----------
+def test_heavy_jobs_never_run_concurrently(conn, settings):
+    from scanner.workers import AlreadyRunning, worker_run
+    kv_set(conn, "licence.alpaca_storage.confirmed", "true")
+    for w in ("universe", "daily", "intraday", "backup"):
+        kv_set(conn, f"worker.{w}.enabled", "true")
+    with worker_run(conn, settings, "daily"):
+        for other in ("intraday", "backup", "universe"):
+            with pytest.raises(AlreadyRunning):
+                with worker_run(conn, settings, other):
+                    pass
+        with pytest.raises(AlreadyRunning):  # bounded wait then give up
+            with worker_run(conn, settings, "backup", wait_seconds=0.1):
+                pass
+
+
+def test_cli_wait_lock_timeout_exit_code(settings, monkeypatch, capsys):
+    from scanner import cli
+    from scanner.workers import single_instance
+    monkeypatch.setenv("SCANNER_DB_PATH", settings.db_path)
+    monkeypatch.setenv("SCANNER_LOCK_DIR", settings.lock_dir)
+    monkeypatch.setenv("SCANNER_BACKUP_DIR", settings.backup_dir)
+    cli.main(["migrate"])
+    with single_instance(settings.lock_dir, "heavy"):
+        assert cli.main(["backup", "--force", "--wait-lock", "0.1"]) == 75
+        assert cli.main(["backup", "--force"]) == 0   # timer semantics: skip quietly
+    assert cli.main(["backup", "--force", "--wait-lock", "1"]) == 0
+
+
+def test_daily_metrics_streams_without_fetchall():
+    src = (ROOT / "scanner" / "scan.py").read_text()
+    body = src[src.index("def daily_metrics"):src.index("def run_daily_scan")]
+    assert "fetchall" not in body and "groupby" in body
+
+
+def test_resource_problem_detection():
+    from scanner.health import resource_problems, system_stats
+    st = system_stats("/tmp/x.db")
+    assert "mem_total_mb" in st and "load_1m" in st
+    bad = {"mem_available_mb": 40, "swap_total_mb": 2048, "swap_free_mb": 100, "oom_kills_since_boot": 3,
+           "disk_free_mb": 1000}
+    probs = resource_problems(bad, last_oom=1)
+    assert len(probs) == 4
+    assert resource_problems({"mem_available_mb": 500, "oom_kills_since_boot": 3}, last_oom=3) == []

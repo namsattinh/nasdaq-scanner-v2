@@ -27,15 +27,37 @@ class WorkerDisabled(RuntimeError):
     pass
 
 
+class LicenceNotConfirmed(WorkerDisabled):
+    pass
+
+
+# Workers that fetch AND STORE Alpaca market data. They never run (not even with --force)
+# until the owner has verified the Alpaca market-data terms allow storing data for this use.
+LICENCE_GATED = ("daily", "intraday")
+LICENCE_KEY = "licence.alpaca_storage.confirmed"
+
+
+def licence_confirmed(conn: sqlite3.Connection) -> bool:
+    from .db import kv_get
+    return kv_get(conn, LICENCE_KEY, "false") == "true"
+
+
 @contextlib.contextmanager
-def single_instance(lock_dir: str, name: str) -> Iterator[None]:
+def single_instance(lock_dir: str, name: str, wait_seconds: float = 0) -> Iterator[None]:
+    """Exclusive flock. wait_seconds=0 -> skip immediately if held (timers); >0 -> wait (deploy backup)."""
+    import time as _time
     Path(lock_dir).mkdir(parents=True, exist_ok=True)
     fd = os.open(os.path.join(lock_dir, f"{name}.lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise AlreadyRunning(f"worker {name} already running") from None
+        deadline = _time.monotonic() + wait_seconds
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if _time.monotonic() >= deadline:
+                    raise AlreadyRunning(f"lock {name} held by another job") from None
+                _time.sleep(2)
         yield
     finally:
         os.close(fd)
@@ -49,12 +71,19 @@ def load_calendar(conn: sqlite3.Connection) -> MarketCalendar:
     return MarketCalendar(overrides)
 
 
+HEAVY_LOCK = "heavy"  # one heavy job at a time on the 1 GB VM (collect/scan/backup/universe)
+
+
 @contextlib.contextmanager
-def worker_run(conn: sqlite3.Connection, settings, name: str, force: bool = False) -> Iterator[dict]:
+def worker_run(conn: sqlite3.Connection, settings, name: str, force: bool = False,
+               wait_seconds: float = 0) -> Iterator[dict]:
     """Lock + enabled check + worker_runs record. Yields a dict for the result message."""
+    if name in LICENCE_GATED and not licence_confirmed(conn):
+        raise LicenceNotConfirmed(
+            f"worker {name} blocked: Alpaca data-storage licence not confirmed by owner (scanner.cli licence-confirm)")
     if not force and not worker_enabled(conn, name):
         raise WorkerDisabled(f"worker {name} is disabled (enable requires owner approval)")
-    with single_instance(settings.lock_dir, name):
+    with single_instance(settings.lock_dir, HEAVY_LOCK, wait_seconds):
         cur = conn.execute("INSERT INTO worker_runs(worker,started_at,status) VALUES(?,?,'running')",
                            (name, iso(utcnow())))
         run_id = cur.lastrowid

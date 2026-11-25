@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SSH forced command for the 'deployer' identity (authorized_keys: command="/usr/local/sbin/scanner-deploy",restrict).
+# SSH forced command for the 'deployer' identity (authorized_keys: command="/usr/local/sbin/nsv2-deploy",restrict).
 # Only these verbs are accepted; anything else is denied and logged.
 #   deploy <vX.Y.Z> <sha256>   (release tarball on stdin)
 #   rollback <vX.Y.Z>
@@ -8,28 +8,28 @@ set -euo pipefail
 umask 077
 read -r -a argv <<< "${SSH_ORIGINAL_COMMAND:-}"
 verb="${argv[0]:-}"
-logger -t scanner-deploy "request verb=${verb:-none} args=${#argv[@]}"
+logger -t nsv2-deploy "request verb=${verb:-none} args=${#argv[@]}"
 ver_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
 sha_re='^[0-9a-f]{64}$'
 case "$verb" in
   deploy)
     [[ ${#argv[@]} -eq 3 && "${argv[1]}" =~ $ver_re && "${argv[2]}" =~ $sha_re ]] || { echo "denied: bad arguments" >&2; exit 64; }
-    incoming="/var/lib/nasdaq-scanner-deploy/incoming"
+    incoming="/var/lib/nsv2-deploy/incoming"
     f="$incoming/nasdaq-scanner-${argv[1]}.tar.gz"
     rm -f "$f"
     head -c 52428800 > "$f"   # 50 MiB cap from stdin
-    exec sudo -n /usr/local/sbin/scanner-install deploy "${argv[1]}" "${argv[2]}" "$f"
+    exec sudo -n /usr/local/sbin/nsv2-install deploy "${argv[1]}" "${argv[2]}" "$f"
     ;;
   rollback)
     [[ ${#argv[@]} -eq 2 && "${argv[1]}" =~ $ver_re ]] || { echo "denied: bad arguments" >&2; exit 64; }
-    exec sudo -n /usr/local/sbin/scanner-install rollback "${argv[1]}"
+    exec sudo -n /usr/local/sbin/nsv2-install rollback "${argv[1]}"
     ;;
   status)
     [[ ${#argv[@]} -eq 1 ]] || { echo "denied" >&2; exit 64; }
-    exec sudo -n /usr/local/sbin/scanner-install status
+    exec sudo -n /usr/local/sbin/nsv2-install status
     ;;
   *)
-    logger -t scanner-deploy "denied verb"
+    logger -t nsv2-deploy "denied verb"
     echo "denied" >&2
     exit 64
     ;;

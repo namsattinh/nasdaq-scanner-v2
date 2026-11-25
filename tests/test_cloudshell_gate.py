@@ -1,0 +1,97 @@
+"""Simulate OCI Cloud Shell with stub `oci`/`ssh` to test cloudshell_setup.sh against the owner's tenancy:
+existing Always Free VM `nasdaq-scanner-vm` (VM.Standard.E2.1.Micro, 1 GB, 159.13.63.133). No new VM may be created."""
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "deploy" / "oci" / "cloudshell_setup.sh"
+
+OCI_STUB = r'''#!/usr/bin/env bash
+echo "$*" >> "$HOME/oci_calls.log"
+args="$*"
+case "$args" in
+  *"usage-api"*) echo '{"data":{"items":[{"computed-amount":0}]}}' ;;
+  *"structured-search"*) echo "ocid1.instance.old" ;;
+  *"compute instance get"*) echo "{\"display-name\":\"nasdaq-scanner-vm\",\"shape\":\"${STUB_SHAPE:-VM.Standard.E2.1.Micro}\",\"lifecycle-state\":\"RUNNING\",\"compartment-id\":\"c\"}" ;;
+  *"list-vnics"*"public-ip"*) echo "159.13.63.133" ;;
+  *"list-vnics"*"subnet-id"*) echo "ocid1.subnet.x" ;;
+  *) echo "UNEXPECTED oci $args" >&2; exit 9 ;;
+esac
+'''
+
+
+def _run(tmp_path, stdin="", **env):
+    if not shutil.which("jq"):
+        pytest.skip("jq not installed")
+    bin_ = tmp_path / "bin"
+    bin_.mkdir(exist_ok=True)
+    (bin_ / "oci").write_text(OCI_STUB)
+    (bin_ / "gh").write_text("#!/usr/bin/env bash\nexit 0\n")
+    (bin_ / "ssh").write_text("#!/usr/bin/env bash\necho \"$*\" >> \"$HOME/ssh_calls.log\"; exit 255\n")
+    (bin_ / "ssh-keygen").write_text('#!/usr/bin/env bash\nwhile [ $# -gt 0 ]; do [ "$1" = -f ] && { touch "$2" "$2.pub"; }; shift; done\n')
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    e = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(tmp_path),
+         "OCI_TENANCY": "ocid1.tenancy.x", **env}
+    p = subprocess.run(["bash", str(SCRIPT)], input=stdin, env=e, capture_output=True, text=True, timeout=60)
+    calls = (tmp_path / "oci_calls.log").read_text() if (tmp_path / "oci_calls.log").exists() else ""
+    return p, calls
+
+
+def test_finds_existing_vm_and_asks_for_old_key_once(tmp_path):
+    p, calls = _run(tmp_path)
+    out = p.stdout + p.stderr
+    assert "shape=VM.Standard.E2.1.Micro" in out and "ip=159.13.63.133" in out
+    assert "Upload the old private key to Cloud Shell" in out and p.returncode == 3
+    assert not re.search(r"\b(launch|terminate|delete|create|update)\b", calls), calls   # read-only so far
+    assert "Month-to-date billed cost (Usage API): 0" in out
+
+
+def test_refuses_unexpected_shape(tmp_path):
+    p, calls = _run(tmp_path, STUB_SHAPE="VM.Standard.E4.Flex")
+    assert p.returncode == 3 and "unexpected shape" in p.stdout
+
+
+def test_bad_old_key_stops_without_changes(tmp_path):
+    (tmp_path / "ssh-key-2026-11-22.key").write_text("not a key")
+    p, calls = _run(tmp_path)
+    assert p.returncode == 3 and "could not log in" in p.stdout
+    assert (tmp_path / "ssh-key-2026-11-22.key").exists()          # not shredded on failure
+    assert not re.search(r"\b(update|create)\b", calls)
+
+
+def test_script_never_creates_or_deletes_compute():
+    src = SCRIPT.read_text()
+    for forbidden in ("instance launch", "instance terminate", "instance action", "compute instance delete",
+                      "bv boot-volume delete", "os bucket create", "upgrade"):
+        assert forbidden not in src, forbidden
+
+
+def test_old_key_revoke_only_after_verified_recovery():
+    src = SCRIPT.read_text()
+    revoke_at = src.index("'REVOKE'")
+    assert 'BASTION_OK:-}" == yes' in src[src.rindex("if [[", 0, revoke_at):revoke_at]
+    # old key is shredded from Cloud Shell right after the new admin key is verified
+    access = src[src.index("2/8 Secure access"):src.index("3/8 Inventory")]
+    assert access.index("vm true || stop") < access.index('shred -u "$OLD"')
+
+
+def test_private_keys_never_printed():
+    src = SCRIPT.read_text()
+    for line in src.splitlines():
+        code = line.split("#", 1)[0]
+        if re.search(r"\b(cat|echo|printf)\b[^|<]*(\$OLD\b|\$ADMIN_KEY\"|_ed25519\"(?!\.pub))", code):
+            raise AssertionError(f"private key may be printed: {line}")
+    assert "set -x" not in src
+
+
+def test_no_collection_without_licence():
+    src = SCRIPT.read_text()
+    activate = src.index('nsv2-admin activate')
+    guard = src.rindex("if [[", 0, activate)
+    assert 'LICENCE_DONE:-}" == yes' in src[guard:activate]

@@ -11,6 +11,10 @@ Read first: `PROJECT_HANDOVER.md` (current state), `DEVELOPMENT_ROADMAP.md` (nex
 - Communicate with the owner in **Vietnamese**; owner times in Pacific/Auckland, market times America/New_York, technical UTC.
 - Work on the assigned `claude/...` branch; commit with clear messages; don't open PRs unless asked.
 
+## Production target (owner decision 2026-11-26)
+The existing Always Free VM `nasdaq-scanner-vm`: VM.Standard.E2.1.Micro, x86-64, **1 GB RAM**, Ubuntu, Sydney, 159.13.63.133. No new VMs. Everything V2 uses the `nsv2` namespace (`/opt|/var/lib|/etc/nasdaq-scanner-v2`, units `nsv2-*`, users `nsv2`, `nsv2deploy`, `nsv2verify`, `nsv2caddy`). Never touch the old project's files.
+Memory rules: one heavy job at a time (global lock), stream rather than `fetchall` large sets, and stay within `scripts/membench.py` budgets (CI job `memory-budget`). Never generate artificial CPU load.
+
 ## Dev commands
 ```bash
 uv venv -p 3.12 .venv && . .venv/bin/activate
@@ -18,13 +22,14 @@ uv pip sync requirements.txt requirements-dev.txt    # hash-pinned
 python -m pytest                                     # all tests (synthetic, ~1 s)
 SCANNER_DB_PATH=/tmp/demo.db python -m scanner.cli seed-synthetic
 SCANNER_DB_PATH=/tmp/demo.db SCANNER_API_TOKEN_SHA256=<sha> uvicorn --factory scanner.api:app_factory --port 8765
-bash deploy/release/build_release.sh v0.0.0          # reproducible tarball in dist/ (gitignored)
+bash deploy/release/build_release.sh v0.0.0          # reproducible tarball + x86_64 wheels in dist/ (gitignored)
+python scripts/membench.py --workdir /tmp/mb --symbols 3500   # memory budget at production scale
 ```
 To change dependencies: edit `requirements*.in`, then `uv pip compile -p 3.12 --exclude-newer <date ≥2 weeks ago> --generate-hashes`.
 
 ## Code map
 `scanner/config.py` (env settings) · `db.py` (SQLite, migrations, upserts) · `migrations/NNNN_*.sql` (first line `-- additive: true|false`) · `market_calendar.py` · `indicators.py` · `universe.py` · `alpaca.py` (SIP only) · `collector.py` · `scan.py` (daily/intraday/alerts) · `workers.py` (locks, enable flags) · `backup.py` · `api.py` + `static/` · `cli.py` · `synthetic.py`.
-Ops: `health.py` (selftest, health-check). Deploy: `deploy/oci/cloudshell_setup.sh` (single resumable setup), `deploy/vm/*` (forced commands, installer, `scanner-admin`, Caddy), `deploy/systemd/*`, `deploy/oci/*`, `deploy/release/*`. Workflows: `.github/workflows/{ci,release,deploy,verify}.yml`.
+Ops: `health.py` (selftest, health-check). Deploy: `deploy/oci/cloudshell_setup.sh` (single resumable setup), `deploy/vm/*` (forced commands, installer, `nsv2-admin`, Caddy), `deploy/systemd/*`, `deploy/oci/*`, `deploy/release/*`. Workflows: `.github/workflows/{ci,release,deploy,verify}.yml`.
 
 ## Conventions
 - New schema change = new migration file. Keep it additive where possible and mark non-additive ones `-- additive: false` (this blocks code-only rollback).
