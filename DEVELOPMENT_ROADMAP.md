@@ -18,7 +18,8 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 
 ## M2 CI / release
 - [x] Workflows written; pinned actions and hash-pinned deps; gitleaks
-- [ ] Confirm first CI run green on GitHub; fix any runner differences
+- [x] First CI run green on GitHub (run 45552214998)
+- [ ] (A) Merge branch into `master` so Release/Deploy workflows become dispatchable
 - [ ] (A) First release `v0.1.0`
 
 ## M3 Cloud (W2–W5)

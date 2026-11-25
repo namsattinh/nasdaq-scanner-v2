@@ -4,7 +4,7 @@ _Last updated: 2026-11-25 ~18:30 NZDT (Pacific/Auckland) · branch `claude/adori
 
 ## Status summary
 - **Milestone 1 (Scanner MVP code): done in development.** It has a collector, DB and migrations, scanner, API, dashboard, alerts, watchlist, monitoring status, and backup/restore. 79 deterministic tests pass on synthetic data (Python 3.12). A local browser smoke test passed: login, candidates, intraday, symbol chart, alerts, WebSocket, with no console errors.
-- **Milestone 2 (CI/release): code written.** CI, gitleaks (passed locally, no leaks), a reproducible release build (verified locally), and an immutable Release workflow. These workflows **have not run on GitHub yet** (the branch is pushed; check the Actions tab).
+- **Milestone 2 (CI/release): code written.** CI, gitleaks (passed locally, no leaks), a reproducible release build (verified locally), and an immutable Release workflow. CI has passed on GitHub: run 45552214998 had 79 tests, gitleaks, and a reproducible sha256 matching on two builds. The Release, Deploy and Verify workflows are `workflow_dispatch` only, so they show up in the Actions UI only after this branch is merged into the default branch `master`. That merge needs owner approval.
 - **Milestone 3 (cloud): scripts written, nothing provisioned.** The OCI dry-run provisioning script, host setup, forced-command deploy and verify identities, and systemd units with timers (installed **disabled**) exist but have never been run against a VM.
 - **Milestones 4–5:** not started. Production is **disabled**: `DEPLOY_ENABLED` is unset, and every worker defaults to disabled.
 
@@ -24,6 +24,7 @@ _Last updated: 2026-11-25 ~18:30 NZDT (Pacific/Auckland) · branch `claude/adori
 3. Approve the first release, deploy, and worker activation (separately).
 
 ## Evidence
+- GitHub Actions CI run 45552214998 (commit 73bf818) passed every job.
 - `python -m pytest` → 79 passed (2026-11-25).
 - gitleaks v8.30.1 full-history scan → no leaks.
 - `build_release.sh` produced identical SHA256 hashes on two builds.
