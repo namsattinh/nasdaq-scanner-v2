@@ -1,7 +1,7 @@
 """Runtime configuration from environment variables (never from committed files).
 
 Secrets (Alpaca keys, API token hash) are read only from the process environment,
-populated on the VM from /etc/nasdaq-scanner/scanner.env (mode 0600, root-owned).
+populated on the VM from /etc/nasdaq-scanner-v2/scanner.env (mode 0600, root-owned).
 """
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ class Settings:
     overlap_days: int = 3
     mixed_batch_days: int = 35
     alpaca_min_interval_s: float = field(default_factory=lambda: _float("ALPACA_MIN_INTERVAL_S", 0.35))
-    batch_size: int = field(default_factory=lambda: _int("ALPACA_BATCH_SYMBOLS", 100))
+    batch_size: int = field(default_factory=lambda: _int("ALPACA_BATCH_SYMBOLS", 25))
     backup_dir: str = field(default_factory=lambda: os.environ.get("SCANNER_BACKUP_DIR", "backups"))
     backup_keep_local: int = field(default_factory=lambda: _int("BACKUP_KEEP_LOCAL", 7))
     backup_bucket: str = field(default_factory=lambda: os.environ.get("BACKUP_BUCKET", ""))

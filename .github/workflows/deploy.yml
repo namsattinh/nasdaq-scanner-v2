@@ -66,16 +66,16 @@ jobs:
         run: |
           SSH="ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o BatchMode=yes"
           if [[ "$ACTION" == deploy ]]; then
-            $SSH "deployer@${HOST}" "deploy ${VERSION} ${SHA}" < "nasdaq-scanner-${VERSION}.tar.gz"
+            $SSH "nsv2deploy@${HOST}" "deploy ${VERSION} ${SHA}" < "nasdaq-scanner-${VERSION}.tar.gz"
           else
-            $SSH "deployer@${HOST}" "rollback ${VERSION}"
+            $SSH "nsv2deploy@${HOST}" "rollback ${VERSION}"
           fi
       - name: Prove arbitrary commands are denied
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           SSH="ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o BatchMode=yes"
-          if $SSH "deployer@${HOST}" "id" 2>/dev/null; then echo "forced command NOT enforced"; exit 1; fi
+          if $SSH "nsv2deploy@${HOST}" "id" 2>/dev/null; then echo "forced command NOT enforced"; exit 1; fi
           echo "arbitrary command denied as expected"
       - name: Post-check (public health only)
         env:

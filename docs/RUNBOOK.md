@@ -41,16 +41,16 @@ To re-run it or continue after a stop, run `bash ~/nasdaq-scanner-v2/deploy/oci/
 ## 3. Admin (Cloud Shell, admin key stored in `~/.nasdaq-scanner-v2`)
 ```bash
 source ~/.nasdaq-scanner-v2/state.env; ssh -i ~/.nasdaq-scanner-v2/admin_ed25519 -o UserKnownHostsFile=~/.nasdaq-scanner-v2/known_hosts ubuntu@$VM_IP
-sudo scanner-admin status          # or: selftest | health-check | deactivate | activate | universe --force
-journalctl -u scanner-api -u 'scanner-worker@*' --since today
+sudo nsv2-admin status          # or: selftest | health-check | deactivate | activate | universe --force
+journalctl -u nsv2-api -u 'nsv2-worker@*' --since today
 ```
-Change a secret with `sudo nano /etc/nasdaq-scanner/scanner.env`, then `sudo systemctl restart scanner-api`.
+Change a secret with `sudo nano /etc/nasdaq-scanner-v2/scanner.env`, then `sudo systemctl restart scanner-api`.
 Scanner rules can be changed with the `SCAN_*` / `ELIG_*` variables in the same file (see `docs/FORMULAS.md`).
 
 ## 4. Backup and restore
-- A local daily backup runs at 19:20 ET to `/var/lib/nasdaq-scanner/backups`. It is a consistent snapshot with an integrity check and SHA256, and the last 7 are kept.
+- A local daily backup runs at 19:20 ET to `/var/lib/nasdaq-scanner-v2/backups`. It is a consistent snapshot with an integrity check and SHA256, and the last 7 are kept.
 - Off-VM upload to Object Storage is **off** until you check the Alpaca licence and approve (`BACKUP_UPLOAD_ENABLED`, `BACKUP_BUCKET`).
-- Restore drill (scratch copy, never over the live DB): `sudo scanner-admin restore-check <file.db.gz> <sha256> /var/lib/nasdaq-scanner/restore-test.db`.
+- Restore drill (scratch copy, never over the live DB): `sudo nsv2-admin restore-check <file.db.gz> <sha256> /var/lib/nasdaq-scanner-v2/restore-test.db`.
 
 ## 5. Recovery
 If the VM is lost, run the Cloud Shell script again (it creates a new VM), deploy the same release, and restore from a backup. Restoring an older DB over newer data needs an explicit owner decision.

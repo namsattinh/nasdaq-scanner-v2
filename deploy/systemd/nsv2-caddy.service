@@ -1,0 +1,23 @@
+[Unit]
+Description=Caddy HTTPS reverse proxy for NASDAQ Scanner V2 (static binary, low memory)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nsv2caddy
+Group=nsv2caddy
+EnvironmentFile=/etc/default/nsv2-caddy
+Environment=GOMEMLIMIT=48MiB XDG_DATA_HOME=/var/lib/nsv2-caddy XDG_CONFIG_HOME=/var/lib/nsv2-caddy
+ExecStart=/usr/local/bin/caddy run --config /etc/nsv2-caddy/Caddyfile --adapter caddyfile
+Restart=on-failure
+MemoryMax=96M
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/nsv2-caddy
+
+[Install]
+WantedBy=multi-user.target

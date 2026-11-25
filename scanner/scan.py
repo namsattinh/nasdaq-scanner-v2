@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections import defaultdict
+from itertools import groupby
 from datetime import date, datetime, timedelta
 
 from . import indicators as ind
@@ -43,17 +43,18 @@ def _to_bar(r) -> ind.Bar:
 def daily_metrics(conn: sqlite3.Connection, cal: MarketCalendar, d: date, th) -> list[dict]:
     prior = cal.previous_sessions(d, th.baseline_sessions)
     window = [s.isoformat() for s in prior] + [d.isoformat()]
-    rows = conn.execute(
+    # Stream rows symbol by symbol (low memory: only one symbol's ~21 bars are held at a time).
+    cursor = conn.execute(
         """SELECT b.*, s.is_common FROM bars b JOIN symbols s ON s.symbol=b.symbol
            WHERE b.timeframe='1Day' AND b.session_date BETWEEN ? AND ? AND s.active=1
-           ORDER BY b.symbol, b.ts""", (window[0], window[-1])).fetchall()
-    by_sym: dict[str, dict[str, sqlite3.Row]] = defaultdict(dict)
-    common = {}
-    for r in rows:
-        by_sym[r["symbol"]][r["session_date"]] = r
-        common[r["symbol"]] = r["is_common"]
+           ORDER BY b.symbol, b.ts""", (window[0], window[-1]))
     out = []
-    for sym, bars in by_sym.items():
+    for sym, group in groupby(cursor, key=lambda r: r["symbol"]):
+        bars = {}
+        is_common = False
+        for r in group:
+            bars[r["session_date"]] = r
+            is_common = bool(r["is_common"])
         cur = bars.get(d.isoformat())
         if cur is None:
             continue
@@ -63,7 +64,7 @@ def daily_metrics(conn: sqlite3.Connection, cal: MarketCalendar, d: date, th) ->
         prev = bars.get(window[-2])
         seq = [_to_bar(r) for r in prior_rows] + [_to_bar(cur)]
         m = {
-            "symbol": sym, "is_common": bool(common[sym]), "session_date": d.isoformat(),
+            "symbol": sym, "is_common": is_common, "session_date": d.isoformat(),
             "price": cur["close"], "volume": cur["volume"],
             "rvol": ind.daily_rvol(cur["volume"], prior_vol, th.baseline_sessions),
             "avg20_volume": ind.avg_volume(prior_vol, th.baseline_sessions),

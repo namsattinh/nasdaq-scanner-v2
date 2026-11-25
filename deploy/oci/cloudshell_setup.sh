@@ -190,7 +190,7 @@ if [[ "${HOST_SETUP_DONE:-}" != yes ]]; then
 fi
 
 # ---------------------------------------------------------------- 4. secrets (hidden input, straight to VM)
-say "4/7 Secrets (typed here, hidden, written only to /etc/nasdaq-scanner/scanner.env on the VM)"
+say "4/7 Secrets (typed here, hidden, written only to /etc/nasdaq-scanner-v2/scanner.env on the VM)"
 if [[ "${SECRETS_DONE:-}" != yes ]]; then
   info "Alpaca dashboard (browser) > Paper or Live account > API Keys. Basic (free) plan keys are enough."
   read -r -s -p "   ALPACA_KEY_ID: " AK; echo
@@ -199,7 +199,7 @@ if [[ "${SECRETS_DONE:-}" != yes ]]; then
   TSHA="$(printf '%s' "$TOKEN" | sha256sum | cut -d' ' -f1)"
   { sed -e "s|^ALPACA_KEY_ID=.*|ALPACA_KEY_ID=$AK|" -e "s|^ALPACA_SECRET_KEY=.*|ALPACA_SECRET_KEY=$AS|" \
         -e "s|^SCANNER_API_TOKEN_SHA256=.*|SCANNER_API_TOKEN_SHA256=$TSHA|" "$ROOT/.env.example"; } \
-    | vm "sudo install -m 0600 -o root -g root /dev/stdin /etc/nasdaq-scanner/scanner.env"
+    | vm "sudo install -m 0600 -o root -g root /dev/stdin /etc/nasdaq-scanner-v2/scanner.env"
   unset AK AS
   printf '\n   \033[1;33mDASHBOARD ACCESS TOKEN (shown once; save it in your password manager now):\033[0m\n   %s\n\n' "$TOKEN"
   unset TOKEN
@@ -225,7 +225,7 @@ if ! gh release view "$VERSION" --repo "$REPO" >/dev/null 2>&1; then
 fi
 SHA="$(gh release download "$VERSION" --repo "$REPO" --pattern "*.sha256" --output - | cut -d' ' -f1)"
 info "release $VERSION sha256 $SHA"
-CUR="$(vm "readlink /opt/nasdaq-scanner/current 2>/dev/null | xargs -r basename" || true)"
+CUR="$(vm "readlink /opt/nasdaq-scanner-v2/current 2>/dev/null | xargs -r basename" || true)"
 if [[ "$CUR" != "$VERSION" ]]; then
   if python3 - <<'PY'
 from datetime import datetime, time
@@ -242,9 +242,9 @@ fi
 
 # ---------------------------------------------------------------- 6. live validation + activation
 say "6/7 Live validation (delayed SIP, realtime=false) and activation"
-vm "sudo scanner-admin selftest" || stop "selftest failed (see checks above). Typical causes: wrong Alpaca keys or plan without SIP history."
+vm "sudo nsv2-admin selftest" || stop "selftest failed (see checks above). Typical causes: wrong Alpaca keys or plan without SIP history."
 if [[ "${ACTIVATED:-}" != yes ]]; then
-  vm "sudo scanner-admin universe --force"     # public Nasdaq Trader directory (not Alpaca data)
+  vm "sudo nsv2-admin universe --force"     # public Nasdaq Trader directory (not Alpaca data)
   if [[ "${LICENCE_DONE:-}" != yes ]]; then
     info "ALPACA DATA LICENCE (required before ANY Alpaca bars are stored):"
     info " 1. Alpaca dashboard > Account/Documents: open the Market Data Agreement / Terms you accepted."
@@ -253,18 +253,18 @@ if [[ "${ACTIVATED:-}" != yes ]]; then
     info " 3. If unclear, ask Alpaca support and re-run this script after their answer."
     read -r -p "   Type 'LICENCE OK' to confirm, or press Enter to stop here without collecting data: " a
     if [[ "$a" != "LICENCE OK" ]]; then
-      vm "sudo scanner-admin worker-enable universe && sudo systemctl enable --now scanner-universe.timer"
+      vm "sudo nsv2-admin worker-enable universe && sudo systemctl enable --now nsv2-universe.timer"
       say "Stopped before data collection (licence not confirmed). App is deployed; re-run later to continue."
       exit 0
     fi
     read -r -p "   Where did you verify it (document/section/date)? " note
-    vm "sudo scanner-admin licence-confirm --note $(printf '%q' "${note:-owner confirmed}")"
+    vm "sudo nsv2-admin licence-confirm --note $(printf '%q' "${note:-owner confirmed}")"
     save LICENCE_DONE yes
   fi
   info "Activation enables: universe (07:05 ET), daily (17:35 ET, first run backfills 365 days),"
   info "intraday (every 15 min in session, top <=10), backup (19:20 ET, local only). No trading."
   ask "Approve enabling scheduled workers and starting the historical backfill" "ENABLE"
-  vm "sudo scanner-admin activate"
+  vm "sudo nsv2-admin activate"
   save ACTIVATED yes
 fi
 
@@ -275,7 +275,7 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "https://$DOMAIN/api/status" || t
 gh workflow run verify.yml --repo "$REPO" --ref master && sleep 8 && \
   gh run watch "$(gh run list --repo "$REPO" --workflow verify.yml --limit 1 --json databaseId -q '.[0].databaseId')" --repo "$REPO" --exit-status \
   || info "Verify workflow reported a problem (expected until the first daily scan completes)."
-vm "sudo scanner-admin status" | head -c 3000; echo
+vm "sudo nsv2-admin status" | head -c 3000; echo
 info "Month-to-date billed cost (Usage API, updates with a few hours delay): $(cost_report)"
 info "Keep the OLD VM until you have used the new dashboard successfully; this script never deletes anything."
 say "Done. Dashboard: https://$DOMAIN  (sign in with the token you saved). Data: Alpaca SIP, delayed >= 20 min, realtime=false."

@@ -60,7 +60,7 @@ def test_worker_gating_and_single_instance(settings, conn):
     with worker_run(conn, settings, "daily") as info:
         info["x"] = 1
         with pytest.raises(AlreadyRunning):
-            with single_instance(settings.lock_dir, "daily"):
+            with single_instance(settings.lock_dir, "heavy"):
                 pass
     row = conn.execute("SELECT status FROM worker_runs ORDER BY id DESC LIMIT 1").fetchone()
     assert row[0] == "ok"

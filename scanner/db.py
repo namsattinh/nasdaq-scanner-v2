@@ -37,6 +37,10 @@ def connect(path: str | Path, readonly: bool = False) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
     conn.execute("PRAGMA foreign_keys=ON")
+    # Low-memory profile (1 GB VM): bounded page cache, no mmap, temp B-trees on disk.
+    conn.execute("PRAGMA cache_size=-8000")   # ~8 MB per connection
+    conn.execute("PRAGMA mmap_size=0")
+    conn.execute("PRAGMA temp_store=FILE")
     if not readonly and path != ":memory:":
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")

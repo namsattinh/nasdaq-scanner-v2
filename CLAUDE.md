@@ -24,7 +24,7 @@ To change dependencies: edit `requirements*.in`, then `uv pip compile -p 3.12 --
 
 ## Code map
 `scanner/config.py` (env settings) · `db.py` (SQLite, migrations, upserts) · `migrations/NNNN_*.sql` (first line `-- additive: true|false`) · `market_calendar.py` · `indicators.py` · `universe.py` · `alpaca.py` (SIP only) · `collector.py` · `scan.py` (daily/intraday/alerts) · `workers.py` (locks, enable flags) · `backup.py` · `api.py` + `static/` · `cli.py` · `synthetic.py`.
-Ops: `health.py` (selftest, health-check). Deploy: `deploy/oci/cloudshell_setup.sh` (single resumable setup), `deploy/vm/*` (forced commands, installer, `scanner-admin`, Caddy), `deploy/systemd/*`, `deploy/oci/*`, `deploy/release/*`. Workflows: `.github/workflows/{ci,release,deploy,verify}.yml`.
+Ops: `health.py` (selftest, health-check). Deploy: `deploy/oci/cloudshell_setup.sh` (single resumable setup), `deploy/vm/*` (forced commands, installer, `nsv2-admin`, Caddy), `deploy/systemd/*`, `deploy/oci/*`, `deploy/release/*`. Workflows: `.github/workflows/{ci,release,deploy,verify}.yml`.
 
 ## Conventions
 - New schema change = new migration file. Keep it additive where possible and mark non-additive ones `-- additive: false` (this blocks code-only rollback).

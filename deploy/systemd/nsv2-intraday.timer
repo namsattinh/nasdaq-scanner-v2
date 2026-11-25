@@ -3,7 +3,7 @@ Description=NASDAQ Scanner V2 intraday schedule
 
 [Timer]
 OnCalendar=Mon..Fri 09..17:00/15 America/New_York
-Unit=scanner-worker@intraday.service
+Unit=nsv2-worker@intraday.service
 Persistent=false
 RandomizedDelaySec=60
 

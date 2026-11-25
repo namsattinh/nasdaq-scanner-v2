@@ -26,7 +26,7 @@ jobs:
           install -d -m 700 ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/verify && chmod 600 ~/.ssh/verify
           printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
-          SSH="ssh -i $HOME/.ssh/verify -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes verifier@${HOST}"
+          SSH="ssh -i $HOME/.ssh/verify -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes nsv2verify@${HOST}"
           trap 'rm -f ~/.ssh/verify' EXIT
           $SSH health
           $SSH release

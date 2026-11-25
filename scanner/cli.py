@@ -51,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     for w in ("universe", "daily", "intraday", "backup"):
         sp = sub.add_parser(w)
         sp.add_argument("--force", action="store_true", help="run even if worker disabled (manual, owner only)")
+        sp.add_argument("--wait-lock", type=float, default=0, metavar="SECONDS",
+                        help="wait for the heavy-job lock instead of skipping; exit 75 on timeout")
     for verb in ("worker-enable", "worker-disable"):
         sp = sub.add_parser(verb)
         sp.add_argument("worker", choices=WORKERS)
@@ -142,12 +144,13 @@ def main(argv: list[str] | None = None) -> int:
                                                      today + timedelta(days=args.days))))
             return 0
         try:
-            with worker_run(conn, s, args.cmd, force=args.force) as info:
+            with worker_run(conn, s, args.cmd, force=args.force, wait_seconds=args.wait_lock) as info:
                 info.update(_run_worker(args.cmd, conn, s))
                 print(json.dumps(info, default=str))
         except (WorkerDisabled, AlreadyRunning) as e:
             print(json.dumps({"skipped": str(e)}))
-            return 0
+            # When the caller asked to wait (deploy's mandatory backup), a skip is a failure.
+            return 75 if args.wait_lock and isinstance(e, AlreadyRunning) else 0
     return 0
 
 
