@@ -1,0 +1,27 @@
+[Unit]
+Description=NASDAQ Scanner V2 API (FastAPI/uvicorn, localhost only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=scanner
+Group=scanner
+WorkingDirectory=/opt/nasdaq-scanner/current
+EnvironmentFile=/etc/nasdaq-scanner/scanner.env
+ExecStartPre=/opt/nasdaq-scanner/current/.venv/bin/python -m scanner.cli migrate
+ExecStart=/opt/nasdaq-scanner/current/.venv/bin/uvicorn --factory scanner.api:app_factory --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --no-server-header
+Restart=on-failure
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/var/lib/nasdaq-scanner /run/nasdaq-scanner
+
+[Install]
+WantedBy=multi-user.target

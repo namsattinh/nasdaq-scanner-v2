@@ -1,0 +1,19 @@
+# Never commit secrets, databases or real market data
+.env
+*.env
+!.env.example
+*.db
+*.db-*
+*.sqlite*
+*.pem
+*.key
+id_*
+*.tar.gz
+*.sha256
+data/
+backups/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

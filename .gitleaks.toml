@@ -1,0 +1,6 @@
+title = "nasdaq-scanner-v2"
+[extend]
+useDefault = true
+[allowlist]
+description = "synthetic test token"
+regexes = ['''test-token-not-a-secret''']

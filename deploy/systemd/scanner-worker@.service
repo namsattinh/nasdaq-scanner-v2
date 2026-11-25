@@ -1,0 +1,22 @@
+[Unit]
+Description=NASDAQ Scanner V2 worker %i (oneshot; skipped unless enabled in DB)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=scanner
+Group=scanner
+WorkingDirectory=/opt/nasdaq-scanner/current
+EnvironmentFile=/etc/nasdaq-scanner/scanner.env
+ExecStart=/opt/nasdaq-scanner/current/.venv/bin/python -m scanner.cli %i
+TimeoutStartSec=3h
+MemoryMax=1G
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/var/lib/nasdaq-scanner /run/nasdaq-scanner

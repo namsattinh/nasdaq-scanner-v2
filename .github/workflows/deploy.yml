@@ -1,0 +1,87 @@
+name: Deploy
+# Manual, owner-approved production deploy/rollback. Disabled until repo variable DEPLOY_ENABLED == 'true'.
+# GitHub Free private repos: no environments/required reviewers -> repository secrets + typed approval phrase
+# + immutable release SHA256 + master-only. The VM enforces verb whitelist, archive checks, market-hours guard.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy or rollback"
+        required: true
+        type: choice
+        options: [deploy, rollback]
+      version:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+      sha256:
+        description: "Expected SHA256 of the release tarball (deploy only)"
+        required: false
+      confirm:
+        description: "Type: I APPROVE <action> <version>"
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Validate inputs and approval phrase
+        env:
+          ACTION: ${{ inputs.action }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.sha256 }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version"; exit 1; }
+          [[ "$CONFIRM" == "I APPROVE $ACTION $VERSION" ]] || { echo "approval phrase mismatch"; exit 1; }
+          if [[ "$ACTION" == deploy ]]; then [[ "$SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "sha256 required"; exit 1; }; fi
+      - name: Download and verify release asset
+        if: inputs.action == 'deploy'
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "nasdaq-scanner-${VERSION}.tar.gz"
+          echo "${SHA}  nasdaq-scanner-${VERSION}.tar.gz" | sha256sum -c -
+      - name: Configure pinned SSH (deploy identity)
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
+      - name: Deploy or rollback via forced command
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          ACTION: ${{ inputs.action }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.sha256 }}
+        run: |
+          SSH="ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o BatchMode=yes"
+          if [[ "$ACTION" == deploy ]]; then
+            $SSH "deployer@${HOST}" "deploy ${VERSION} ${SHA}" < "nasdaq-scanner-${VERSION}.tar.gz"
+          else
+            $SSH "deployer@${HOST}" "rollback ${VERSION}"
+          fi
+      - name: Prove arbitrary commands are denied
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          SSH="ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o BatchMode=yes"
+          if $SSH "deployer@${HOST}" "id" 2>/dev/null; then echo "forced command NOT enforced"; exit 1; fi
+          echo "arbitrary command denied as expected"
+      - name: Post-check (public health only)
+        env:
+          URL: ${{ vars.PUBLIC_URL }}
+        run: |
+          [ -z "$URL" ] || curl -fsS --max-time 10 "$URL/healthz"
+      - name: Cleanup key
+        if: always()
+        run: rm -f ~/.ssh/deploy

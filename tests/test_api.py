@@ -1,0 +1,88 @@
+import dataclasses
+import hashlib
+
+import pytest
+from fastapi.testclient import TestClient
+
+from scanner.api import create_app
+from scanner.db import iso, utcnow
+from tests.conftest import seed_symbols
+
+TOKEN = "test-token-not-a-secret"
+H = {"Authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.fixture
+def client(settings, conn):
+    s = dataclasses.replace(settings, api_token_sha256=hashlib.sha256(TOKEN.encode()).hexdigest())
+    seed_symbols(conn, ["AAA", "BBB"])
+    return TestClient(create_app(s))
+
+
+def test_health_minimal_and_public(client):
+    r = client.get("/healthz")
+    assert r.status_code == 200 and r.json() == {"status": "ok"}
+
+
+def test_docs_disabled(client):
+    for p in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(p).status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/api/status", "/api/candidates", "/api/intraday", "/api/alerts",
+                                  "/api/watchlist", "/api/symbols/AAA/bars"])
+def test_auth_required(client, path):
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get(path, headers=H).status_code == 200
+
+
+def test_fail_closed_without_token_config(settings, conn):
+    c = TestClient(create_app(settings))
+    assert c.get("/api/status", headers=H).status_code == 503
+
+
+def test_status_labels_delayed_feed(client):
+    st = client.get("/api/status", headers=H).json()
+    assert st["feed"] == "sip" and st["realtime"] is False and st["feed_delay_minutes"] == 20
+    assert all(not w["enabled"] for w in st["workers"].values())
+
+
+def test_watchlist_crud(client):
+    assert client.post("/api/watchlist", json={"symbol": "aaa", "note": "n"}, headers=H).status_code == 200
+    assert [w["symbol"] for w in client.get("/api/watchlist", headers=H).json()["watchlist"]] == ["AAA"]
+    assert client.post("/api/watchlist", json={"symbol": "BAD!"}, headers=H).status_code == 422
+    client.delete("/api/watchlist/AAA", headers=H)
+    assert client.get("/api/watchlist", headers=H).json()["watchlist"] == []
+
+
+def test_alert_suppress_filters_not_deletes(client, conn):
+    conn.execute("INSERT INTO alerts(created_at,symbol,kind,session_date,bar_ts,feed,details_json,dedupe_key) "
+                 "VALUES(?,?,?,?,?,?,?,?)", (iso(utcnow()), "AAA", "intraday_volume", "2025-11-26", "t", "sip", "{}", "k"))
+    aid = client.get("/api/alerts", headers=H).json()["alerts"][0]["id"]
+    assert client.post(f"/api/alerts/{aid}/suppress", json={"suppressed": True}, headers=H).status_code == 200
+    assert client.get("/api/alerts", headers=H).json()["alerts"] == []
+    assert len(client.get("/api/alerts?include_suppressed=true", headers=H).json()["alerts"]) == 1
+    assert conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == 1
+    assert client.post("/api/alerts/999/suppress", json={}, headers=H).status_code == 404
+
+
+def test_invalid_symbol_rejected(client):
+    assert client.get("/api/symbols/a;drop/bars", headers=H).status_code == 422
+
+
+def test_security_headers_and_index(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "NASDAQ Scanner V2" in r.text
+    assert "default-src 'self'" in r.headers["content-security-policy"]
+
+
+def test_websocket_auth(client):
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text('{"token": "wrong"}')
+        with pytest.raises(Exception):
+            ws.receive_json()
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text('{"token": "%s"}' % TOKEN)
+        msg = ws.receive_json()
+        assert msg["type"] == "snapshot" and msg["status"]["realtime"] is False

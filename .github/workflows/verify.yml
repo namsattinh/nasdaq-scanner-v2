@@ -1,0 +1,39 @@
+name: Verify production (read-only)
+# Scheduled monitoring: twice per US trading day + manual. A failed run makes GitHub e-mail the owner.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 15 * * 1-5"   # ~10:17-11:17 ET, during session
+    - cron: "47 23 * * 1-5"   # ~18:47-19:47 ET, after daily scan
+permissions:
+  contents: read
+concurrency:
+  group: verify
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read-only checks via verifier identity
+        env:
+          KEY: ${{ secrets.VERIFY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          URL: ${{ vars.PUBLIC_URL }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/verify && chmod 600 ~/.ssh/verify
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          SSH="ssh -i $HOME/.ssh/verify -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes verifier@${HOST}"
+          trap 'rm -f ~/.ssh/verify' EXIT
+          $SSH health
+          $SSH release
+          $SSH status
+          if $SSH "cat /etc/passwd" 2>/dev/null; then echo "verifier not restricted"; exit 1; fi
+          if [ -n "$URL" ]; then
+            curl -fsS --max-time 10 "$URL/healthz"
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/status"); test "$code" = 401
+          fi
+          $SSH check   # freshness / worker failures / backup age; non-zero exit fails the run

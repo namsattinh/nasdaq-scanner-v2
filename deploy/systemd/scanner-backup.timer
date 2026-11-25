@@ -1,0 +1,11 @@
+[Unit]
+Description=NASDAQ Scanner V2 backup schedule
+
+[Timer]
+OnCalendar=Mon..Fri 19:20 America/New_York
+Unit=scanner-worker@backup.service
+Persistent=false
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

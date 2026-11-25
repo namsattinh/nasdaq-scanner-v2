@@ -1,0 +1,10 @@
+# Caddy reverse proxy with automatic HTTPS (Let's Encrypt). SCANNER_DOMAIN is set in
+# /etc/default/caddy (e.g. <public-ip-with-dashes>.sslip.io or an owned domain).
+{$SCANNER_DOMAIN} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:8000
+}

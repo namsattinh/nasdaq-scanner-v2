@@ -1,0 +1,45 @@
+# Development roadmap (living)
+
+Legend: [x] done · [ ] todo · (A) needs owner approval/auth
+
+## M0 Audit
+- [x] All 7 blueprint files present and read; no old repository used
+- [x] Design has no local/Windows dependency
+- [x] Zero-cost research done (`docs/FREE_TIER_LIMITS.md`); official pages blocked in sandbox
+- [ ] (A) Owner console checks: OCI Free Tier + A1 availability, GitHub $0 spending, Alpaca Basic, Alpaca licence
+
+## M1 Scanner MVP
+- [x] Schema v1, migrations, WAL, idempotent upserts
+- [x] Universe + classification + delisting archive
+- [x] Collector (checkpoints, overlap, caps, mixed batch, backoff, auth/429)
+- [x] Daily scan, eligibility, intraday top-10 metrics, alerts (dedupe, suppress, quality)
+- [x] API (auth, minimal health, WS 30 s), dashboard, watchlist
+- [x] Backup / restore-to-scratch, synthetic seeder
+- [x] `selftest` command (Alpaca SIP daily+5Min, Nasdaq directory, calendar) — runs automatically in setup
+- [ ] Live validation results recorded here after first run
+
+## M2 CI / release
+- [x] Workflows written; pinned actions and hash-pinned deps; gitleaks
+- [x] First CI run green on GitHub (run 45552214998)
+- [x] Final validation: 105 tests, ShellCheck, pip-audit, gitleaks, browser e2e
+- [x] (A) Merge into `master` (approved 2026-11-25)
+- [ ] (A) First release `v0.1.0`
+
+## M3 Cloud (W2–W5)
+- [x] Single resumable Cloud Shell script (`deploy/oci/cloudshell_setup.sh`)
+- [ ] (A) Owner runs it: VM + HTTPS + secrets + GitHub secrets + release + deploy + selftest + activation
+- [ ] W3 Verify workflow green on schedule; arbitrary commands denied
+- [ ] W4 local backup + restore-check drill on VM; off-VM bucket only after licence/limits verified
+- [ ] W5 prove rollback from browser (deploy v0.1.1 then roll back to v0.1.0)
+
+## M4 Production activation (each step separately approved)
+- [ ] universe → validate counts → daily (backfill 365 d) → intraday → backup
+- [ ] Live-session acceptance: feed freshness, labels, alerts, worker health
+
+## M5 Proposals (not legacy)
+- [ ] Alert dedupe across bars (cooldown) and quality scoring
+- [ ] Backtesting with point-in-time universe (use `symbol_archive`, no survivorship/look-ahead)
+- [ ] Historical signal evaluation report (forward returns of candidates)
+- [ ] UI: sorting, CSV export, dark/light toggle, mobile layout polish
+- [ ] Monitoring: stale-data alert via e-mail (OCI Notifications free tier) or GitHub issue
+- [ ] Periodic automated restore drill; free-VM benchmark (memory/CPU of backfill)
