@@ -9,7 +9,8 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [x] (A) Owner console checks: OCI Promo/not PAYG, GitHub $0 budgets, Alpaca Basic (2026-11-25)
 - [ ] (A) Alpaca Market Data Agreement: storage for personal use permitted? → `licence-confirm`
 - [x] Decision: run V2 on the existing E2.1.Micro VM (owner, 2026-11-26); low-memory profile + CI memory budget
-- [ ] (A) Owner uploads old key to Cloud Shell and runs the one-paste block
+- [x] (A) Owner ran the one-paste block: v0.1.0 deployed, HTTPS live, workers enabled (2026-11-26)
+- [ ] Re-run block: host-script resync + v0.1.1 + Bastion recovery test (then optional REVOKE)
 
 ## M1 Scanner MVP
 - [x] Schema v1, migrations, WAL, idempotent upserts

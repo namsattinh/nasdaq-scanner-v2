@@ -87,6 +87,20 @@ Hard limits (never waived by this directive):
   - V2's API moved to 127.0.0.1:8731 to avoid old-project port clashes.
   - There is ONE consolidated `DEPLOY` approval before any OCI/VM change.
 
+## PRODUCTION LIVE (2026-11-26 ~12:40 NZDT)
+- The owner ran `cloudshell_setup.sh`. Release v0.1.0 was built, and Deploy succeeded over the GitHub forced command.
+- Dashboard https://nst-nasdaq-scanner.duckdns.org: `/healthz` ok, `/api/status` returns 401 without a token.
+- The valid old Caddy certificate for the domain was reused (copied). The VM already had a 2 GB `/swapfile`, so no new swap was made.
+- The owner confirmed the Alpaca licence in the script (`LICENCE OK`) and approved `ENABLE`.
+  - The universe, daily, intraday and backup timers are active.
+  - The first daily run collected 3,160 symbols and 756,544 bars in about 2 minutes with 0 failures, and found 53 candidates for session 2026-11-25.
+- VM after the backfill: 520 MB RAM available, 52 MB swap used, 0 OOM kills, load 0.3, 39 GB disk free.
+- Open items:
+  - Verify was red only because the new backup worker had not run yet. Fixed in v0.1.1 with a 4-day grace period after enabling.
+  - Bastion recovery test failed (`kex closed`). Fixed by allowing any client CIDR plus retries, but it still needs a re-run. The old SSH key stays until Bastion is verified.
+  - Installer bug: `previous=current` was written on the first deploy. Fixed (`readlink -e`).
+  - Re-running the Cloud Shell block applies the host-script changes and deploys v0.1.1.
+
 ## Blockers / owner actions
 1. Upload `ssh-key-2026-11-22.key` to Cloud Shell (one time).
 2. Run the one-paste block in OCI Cloud Shell (`docs/RUNBOOK.md` §1).

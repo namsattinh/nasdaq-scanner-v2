@@ -137,6 +137,7 @@ chmod 0440 /etc/sudoers.d/nasdaq-scanner-v2
 visudo -cf /etc/sudoers.d/nasdaq-scanner-v2 >/dev/null
 for pair in "nsv2deploy:/usr/local/sbin/nsv2-deploy:$deploy_pub" "nsv2verify:/usr/local/sbin/nsv2-verify:$verify_pub"; do
   u="${pair%%:*}"; rest="${pair#*:}"; cmd="${rest%%:*}"; key="${rest#*:}"
+  if [[ "$key" == "-" ]]; then log "keeping existing authorized key for $u"; continue; fi
   install -d -m 0700 -o "$u" -g "$u" "/home/$u/.ssh"
   echo "command=\"$cmd\",restrict $key" > "/home/$u/.ssh/authorized_keys"
   chown "$u:$u" "/home/$u/.ssh/authorized_keys"; chmod 0600 "/home/$u/.ssh/authorized_keys"

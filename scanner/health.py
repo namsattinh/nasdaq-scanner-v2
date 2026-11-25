@@ -83,7 +83,9 @@ def health_check(conn, settings, now=None) -> dict:
             problems.append(f"worker {w}: last 3 runs failed")
     if worker_enabled(conn, "backup"):
         b = conn.execute("SELECT MAX(created_at) FROM backups").fetchone()[0]
-        if b is None or parse_iso(b) < now - timedelta(days=4):
+        enabled_at = conn.execute("SELECT updated_at FROM kv WHERE key='worker.backup.enabled'").fetchone()
+        grace = enabled_at is not None and parse_iso(enabled_at[0]) > now - timedelta(days=4)
+        if (b is None and not grace) or (b is not None and parse_iso(b) < now - timedelta(days=4)):
             problems.append(f"backup stale: last={b}")
     from .db import kv_get, kv_set
     stats = system_stats(settings.db_path)
