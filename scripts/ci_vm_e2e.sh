@@ -47,7 +47,7 @@ pass "arbitrary commands denied for both identities; read-only health OK"
 # --- synthetic data, second deploy (backup + migration rehearsal), rollback ---
 sudo nsv2-admin seed-synthetic >/dev/null
 $S -i "$W/deploy" nsv2deploy@localhost "deploy v0.0.2 $SHA2" < dist/nasdaq-scanner-v0.0.2.tar.gz
-ls /var/lib/nasdaq-scanner-v2/backups/*.db.gz >/dev/null || fail "no pre-deploy backup"
+sudo sh -c "ls /var/lib/nasdaq-scanner-v2/backups/*.db.gz" >/dev/null || fail "no pre-deploy backup"
 pass "deploy v0.0.2 with pre-deploy backup and migration rehearsal"
 $S -i "$W/deploy" nsv2deploy@localhost "rollback v0.0.1" >/dev/null
 [[ "$(basename "$(readlink /opt/nasdaq-scanner-v2/current)")" == v0.0.1 ]] || fail "rollback target"
