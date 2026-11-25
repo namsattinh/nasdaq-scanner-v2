@@ -48,5 +48,6 @@ _Last updated: 2026-11-26 NZDT (Pacific/Auckland)_
 3. Later: decide on the Alpaca licence and off-VM backup.
 
 ## Evidence
-- Local: `python -m pytest` → 110 passed. ShellCheck 0.11.0 (warning level) clean. pip-audit clean. gitleaks v8.30.1 clean.
+- 2026-11-26 GitHub Actions run 45584063513 `memory-budget` (real cgroups, no swap, 3,500 symbols): backfill 45 MB, daily 48, intraday 62, backup 39, API 75 MB; offline install from release wheels OK.
+- Local: `python -m pytest` → 115 passed. ShellCheck 0.11.0 (warning level) clean. pip-audit clean. gitleaks v8.30.1 clean.
 - GitHub Actions CI run 45552214998 was green (first push). Later runs: see the Actions tab.

@@ -50,7 +50,7 @@ jobs:
       - name: Tests
         run: python -m pytest -q
       - name: ShellCheck deploy scripts
-        run: shellcheck -S warning deploy/vm/scanner-* deploy/vm/setup_host.sh deploy/oci/*.sh deploy/release/*.sh
+        run: shellcheck -S warning deploy/vm/nsv2-* deploy/vm/setup_host.sh deploy/oci/*.sh deploy/release/*.sh
       - name: Reproducible release build check
         run: |
           a=$(bash deploy/release/build_release.sh v0.0.0 | tail -1)
