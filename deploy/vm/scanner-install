@@ -36,7 +36,7 @@ status() {
   echo "api=$(systemctl is-active scanner-api.service || true)"
   for t in universe daily intraday backup; do echo "timer.$t=$(systemctl is-active scanner-$t.timer || true)"; done
   if [[ -n "${cur}" && -x "$cur/.venv/bin/python" ]]; then
-    as_scanner "$cur/.venv/bin/python" -m scanner.cli status 2>/dev/null \
+    (cd "$cur" && as_scanner "$cur/.venv/bin/python" -m scanner.cli status 2>/dev/null) \
       | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps({k:d[k] for k in ("version","schema_version","integrity_ok","counts","workers","last_backup")}))' || echo "status unavailable"
   fi
 }
@@ -79,7 +79,7 @@ deploy() {
     (cd "$new" && as_scanner "$py" -m scanner.cli backup --force) || die "pre-deploy backup failed"
     # 2) rehearse migration on a scratch copy
     local scratch="$DATA/rehearsal.db"; rm -f "$scratch" "$scratch-wal" "$scratch-shm"
-    as_scanner /usr/bin/python3 -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()" "$DATA/scanner.db" "$scratch"
+    (cd / && as_scanner /usr/bin/python3 -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()" "$DATA/scanner.db" "$scratch")
     (cd "$new" && as_scanner "$py" -m scanner.cli --db "$scratch" migrate) || die "migration rehearsal failed"
     rm -f "$scratch" "$scratch-wal" "$scratch-shm"
     log "rehearsal OK"
