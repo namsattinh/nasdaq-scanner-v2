@@ -2,14 +2,36 @@
 
 Read first: `PROJECT_HANDOVER.md` (current state), `DEVELOPMENT_ROADMAP.md` (next work), then the 7 blueprint files (`START_HERE.md`, `PROMPT.md`, `ARCHITECTURE.md`, `SCANNER_SPEC.md`, `DATA_AND_OPERATIONS.md`, `ROADMAP.md`, `CLEANUP.md`). The owner has retired the old project: **do no old-project cleanup work.**
 
+## Autonomous operating directive (owner, 2026-11-26 NZDT) — applies to ALL current and future sessions
+The owner pre-approves, without asking again:
+- architecture/design changes; writing, fixing and optimising code; branches, commits, pushes and PRs;
+- running tests and security checks; monitoring CI/CD; analysing and fixing CI failures;
+- **merging Claude's PRs into `master` when ALL required CI checks are green**, then verifying CI on `master` and fixing it if needed;
+- updating docs/roadmap/handover; preparing deployment, monitoring, backup and recovery scripts;
+- choosing technical solutions and moving on to the next task without waiting for confirmation.
+Do not stop just to report progress or ask to continue. While waiting for CI, use PR subscriptions / scheduled check-ins (`send_later`).
+Report only when a major phase is done, the system is ready to deploy, or the owner must act.
+
+Ask the owner ONLY for: account login/authentication; entering secrets into a secure prompt; UI actions Claude cannot perform;
+risky production changes or a first production deploy not yet approved; irreversible actions or risk of data loss;
+unverified legal/licensing questions; blockers Claude genuinely cannot resolve. Batch such requests into one message.
+
+Hard limits (never waived by this directive):
+- $0 additional infrastructure cost; never upgrade to PAYG; never create a new VM; never terminate or resize the existing VM;
+  keep public IP 159.13.63.133; optimise for 1 OCPU / 1 GB RAM.
+- Never delete old data or the old project without permission. Never reveal private keys, API keys or secrets.
+- Never revoke the old SSH key before the new access AND a recovery path are verified.
+- Never collect Alpaca data before the licence is verified. No automated trading.
+- Never reduce Scanner accuracy to save resources. No long-term dependency on Windows.
+
 ## Hard rules
 - Zero cost: Oracle Always Free only (never PAYG), GitHub Free, Alpaca Basic. If a step could cost money, stop and ask.
 - Browser-only operations; no dependency on Windows, local files or Remote Control.
 - Never commit secrets, keys, `.env`, databases or real market data. Tests use synthetic fixtures only (`feed='synthetic'`).
-- No production deploy, provisioning, backup upload, worker activation, merge or deletion without explicit owner approval.
+- No production deploy, provisioning, backup upload, worker activation or deletion without explicit owner approval. PR merges on green CI are pre-approved (see directive above).
 - No trading functionality.
 - Communicate with the owner in **Vietnamese**; owner times in Pacific/Auckland, market times America/New_York, technical UTC.
-- Work on the assigned `claude/...` branch; commit with clear messages; don't open PRs unless asked.
+- Work on the assigned `claude/...` branch; commit with clear messages; open PRs to `master` and merge them when CI is green (pre-approved).
 
 ## Production target (owner decision 2026-11-26)
 The existing Always Free VM `nasdaq-scanner-vm`: VM.Standard.E2.1.Micro, x86-64, **1 GB RAM**, Ubuntu, Sydney, 159.13.63.133. No new VMs. Everything V2 uses the `nsv2` namespace (`/opt|/var/lib|/etc/nasdaq-scanner-v2`, units `nsv2-*`, users `nsv2`, `nsv2deploy`, `nsv2verify`, `nsv2caddy`). Never touch the old project's files.

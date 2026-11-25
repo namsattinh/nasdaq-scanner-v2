@@ -95,3 +95,12 @@ def test_no_collection_without_licence():
     activate = src.index('nsv2-admin activate')
     guard = src.rindex("if [[", 0, activate)
     assert 'LICENCE_DONE:-}" == yes' in src[guard:activate]
+
+
+def test_resume_safe_ci_keys_and_ports():
+    src = SCRIPT.read_text()
+    gh = src[src.index("6/8 GitHub Actions"):src.index('VERSION="v')]
+    # public keys synced to the VM before private keys go to GitHub; state saved before local keys are shredded
+    assert gh.index("authorized_keys") < gh.index("gh secret set DEPLOY_SSH_KEY")
+    assert gh.index("save GH_DONE yes") < gh.index("shred -u")
+    assert "for p in 22 80 443" in src

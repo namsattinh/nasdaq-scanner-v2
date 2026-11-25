@@ -122,7 +122,7 @@ say "4/8 Network, recovery path and V2 host setup"
 SL="$(oci network subnet get --subnet-id "$SUBNET" --query 'data."security-list-ids"[0]' --raw-output)"
 RULES="$(oci network security-list get --security-list-id "$SL" --query 'data."ingress-security-rules"')"
 NEED=()
-for p in 80 443; do
+for p in 22 80 443; do   # 22: GitHub-hosted runners (changing IPs) deploy over key-only forced-command SSH
   jq -e --argjson p "$p" 'any(.[]; (.protocol=="6" or .protocol=="all") and (.source=="0.0.0.0/0") and
      ((."tcp-options"==null) or ((."tcp-options"."destination-port-range".min // 0) <= $p and (."tcp-options"."destination-port-range".max // 65535) >= $p)))' \
      <<<"$RULES" >/dev/null || NEED+=("$p")
@@ -130,7 +130,8 @@ done
 PLUG="$(jq -c '."agent-config"."plugins-config" // []' <<<"$J")"
 BASTION_ON="$(jq -r 'any(.[]; .name=="Bastion" and ."desired-state"=="ENABLED")' <<<"$PLUG")"
 if [[ "${HOST_SETUP_DONE:-}" != yes ]]; then
-  info "Will: open TCP ${NEED[*]:-(already open)} in the security list (free), enable the Bastion agent plugin (free recovery path),"
+  info "Will: open TCP ${NEED[*]:-(nothing, already open)} to the internet in the security list (free; 22 is needed by"
+  info "      GitHub Actions deploys and accepts only keys), enable the Bastion agent plugin (free recovery path),"
   info "create a 1 GiB swap file if missing, install V2 under /opt/nasdaq-scanner-v2 (separate users/paths/units)."
   ask "Approve preparing this VM" "PREPARE"
   if [[ ${#NEED[@]} -gt 0 ]]; then
@@ -188,6 +189,13 @@ fi
 # ---------------------------------------------------------------- 6. GitHub + release + deploy
 say "6/8 GitHub Actions connectivity, release and deploy"
 if [[ "${GH_DONE:-}" != yes ]]; then
+  # Resume-safe: (re)create the CI keys if missing and ALWAYS sync their public halves to the VM's
+  # forced-command accounts before uploading the private halves to GitHub, so they can never diverge.
+  for k in deploy verify; do [[ -f "$ST_DIR/${k}_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -C "nsv2-$k" -f "$ST_DIR/${k}_ed25519"; done
+  for k in deploy verify; do
+    printf 'command="/usr/local/sbin/nsv2-%s",restrict %s\n' "$k" "$(cat "$ST_DIR/${k}_ed25519.pub")" \
+      | vm "sudo tee /home/nsv2${k}/.ssh/authorized_keys >/dev/null"
+  done
   KNOWN="$(vm "cat /etc/ssh/ssh_host_ed25519_key.pub" | awk -v h="$VM_IP" '{print h" "$1" "$2}')"
   gh secret set DEPLOY_HOST --repo "$REPO" --body "$VM_IP"
   gh secret set DEPLOY_KNOWN_HOSTS --repo "$REPO" --body "$KNOWN"
@@ -195,8 +203,8 @@ if [[ "${GH_DONE:-}" != yes ]]; then
   gh secret set VERIFY_SSH_KEY --repo "$REPO" < "$ST_DIR/verify_ed25519"
   gh variable set PUBLIC_URL --repo "$REPO" --body "https://$DOMAIN"
   gh variable set DEPLOY_ENABLED --repo "$REPO" --body "true"
+  save GH_DONE yes   # recorded BEFORE the local copies are removed (an interruption can't desync keys)
   shred -u "$ST_DIR/deploy_ed25519" "$ST_DIR/verify_ed25519" 2>/dev/null || true   # private CI keys now only in GitHub
-  save GH_DONE yes
 fi
 VERSION="v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/scanner/__init__.py")"
 if ! gh release view "$VERSION" --repo "$REPO" >/dev/null 2>&1; then

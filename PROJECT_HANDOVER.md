@@ -2,6 +2,28 @@
 
 _Last updated: 2026-11-26 NZDT (Pacific/Auckland)_
 
+## Autonomous operating directive (owner, 2026-11-26 NZDT) — applies to ALL current and future sessions
+The owner pre-approves, without asking again:
+- architecture/design changes; writing, fixing and optimising code; branches, commits, pushes and PRs;
+- running tests and security checks; monitoring CI/CD; analysing and fixing CI failures;
+- **merging Claude's PRs into `master` when ALL required CI checks are green**, then verifying CI on `master` and fixing it if needed;
+- updating docs/roadmap/handover; preparing deployment, monitoring, backup and recovery scripts;
+- choosing technical solutions and moving on to the next task without waiting for confirmation.
+Do not stop just to report progress or ask to continue. While waiting for CI, use PR subscriptions / scheduled check-ins (`send_later`).
+Report only when a major phase is done, the system is ready to deploy, or the owner must act.
+
+Ask the owner ONLY for: account login/authentication; entering secrets into a secure prompt; UI actions Claude cannot perform;
+risky production changes or a first production deploy not yet approved; irreversible actions or risk of data loss;
+unverified legal/licensing questions; blockers Claude genuinely cannot resolve. Batch such requests into one message.
+
+Hard limits (never waived by this directive):
+- $0 additional infrastructure cost; never upgrade to PAYG; never create a new VM; never terminate or resize the existing VM;
+  keep public IP 159.13.63.133; optimise for 1 OCPU / 1 GB RAM.
+- Never delete old data or the old project without permission. Never reveal private keys, API keys or secrets.
+- Never revoke the old SSH key before the new access AND a recovery path are verified.
+- Never collect Alpaca data before the licence is verified. No automated trading.
+- Never reduce Scanner accuracy to save resources. No long-term dependency on Windows.
+
 ## Status
 - **M1 Scanner MVP: complete in development.** There are 105 automated tests: unit, hand-computed formula values, calendar edge cases, crash recovery, idempotency, a data-safety static scan, and a CLI end-to-end pipeline. Browser e2e also passed: auth rejection, candidates, watchlist add, alert suppress/unsuppress, mobile layout, WebSocket.
 - **M2 CI/release: green on GitHub.** That covers pytest, ShellCheck, the reproducible build and gitleaks. pip-audit found no known vulnerabilities. The Release, Deploy and Verify workflows run from `master`; the owner approved the merge on 2026-11-25.
