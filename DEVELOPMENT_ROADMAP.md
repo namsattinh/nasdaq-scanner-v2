@@ -31,7 +31,9 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 ## M3 Cloud (W2–W5)
 - [x] Single resumable Cloud Shell script (`deploy/oci/cloudshell_setup.sh`)
 - [ ] (A) Owner runs it: VM + HTTPS + secrets + GitHub secrets + release + deploy + selftest + activation
-- [ ] W3 Verify workflow green on schedule; arbitrary commands denied
+- [x] CI rehearsal of the VM (vm-e2e) + Ubuntu 20.04/22.04/24.04 compatibility under 1 GB
+- [ ] W3 Verify workflow green on schedule; arbitrary commands denied (on the real VM)
+- [ ] Bastion recovery tested for real (cloudshell step 9) before revoking the old key
 - [ ] W4 local backup + restore-check drill on VM; off-VM bucket only after licence/limits verified
 - [ ] W5 prove rollback from browser (deploy v0.1.1 then roll back to v0.1.0)
 

@@ -42,6 +42,19 @@ _Last updated: 2026-11-26 NZDT (Pacific/Auckland)_
 - Monitoring adds RAM, swap, load, disk and OOM-kill counters to status and health-check.
 - The A1 provisioning code was removed from `cloudshell_setup.sh` (`tests/test_cloudshell_gate.py` asserts no launch/terminate/delete).
 
+## 2026-11-26 pre-merge hardening (PR #2, merge approved by owner)
+- `nsv2.slice` caps all V2 services at 600 MB, so roughly 400 MB of the 1 GB VM stays for the OS, sshd and the Oracle agent.
+- New CI jobs:
+  - `vm-e2e`: runs the real `setup_host.sh` on a systemd runner; deploys twice over SSH forced commands, then rolls back; checks Caddy HTTPS, the worker units and the licence gate; runs the full-scale benchmark inside the slice while the API is under load; asserts zero OOM kills and no private key text in logs or files.
+  - `os-compat`: Ubuntu 20.04, 22.04 and 24.04 containers limited to 1 GB.
+- Release archives are rejected if any file contains private-key material.
+- `cloudshell_setup.sh` changes:
+  - OS gate: only CI-tested Ubuntu releases are accepted.
+  - The uploaded old key is shredded right after the new admin key is verified.
+  - The old key can only be revoked after a real OCI Bastion managed-SSH login succeeds. Until then Bastion is "not verified" and the old key stays as the recovery path.
+  - If the licence is not confirmed, the script continues to verification without collecting any Alpaca data.
+- Open item: a single non-2xx response appeared once in the `memory-budget` API phase and has not been reproduced since. membench now records the failing path, status and body if it happens again.
+
 ## Blockers / owner actions
 1. Upload `ssh-key-2026-11-22.key` to Cloud Shell (one time).
 2. Run the one-paste block in OCI Cloud Shell (`docs/RUNBOOK.md` §1).
