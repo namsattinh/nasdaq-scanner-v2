@@ -225,3 +225,20 @@ def test_app_latest_release_metadata(client):
     raw = (Path("scanner/app_release.json")).read_text().lower()
     assert "token\"" not in raw and "password" not in raw and "secret" not in raw
     _json.loads(raw)
+
+
+def test_ranking_missing_score_is_not_zero_and_legacy_rows_flagged(client, conn):
+    """Rows from an old scan without a score are ordered by RVOL and flagged; a real 0.0 score ranks above None."""
+    import json as _json
+    conn.execute("INSERT INTO scan_runs(run_id,kind,session_date,started_at,finished_at,status,feed,realtime,data_through,stats_json) "
+                 "VALUES('daily-2025-11-26','daily','2025-11-26','t','t','ok','sip',0,'t','{}')")
+    for sym, rvol, metrics in (("AAA", 2.0, {}), ("BBB", 5.0, {}),
+                               ("CCC", 1.0, {"score": {"score": 0.0, "components": {}, "coverage": 1.0}})):
+        conn.execute("INSERT INTO scan_results(run_id,symbol,rank,is_candidate,eligible,price,volume,rvol,change_pct,avg20_volume,metrics_json) "
+                     "VALUES('daily-2025-11-26',?,NULL,0,1,10,1000,?,0.01,200000,?)", (sym, rvol, _json.dumps(metrics)))
+    out = client.get("/api/ranking", headers=H).json()
+    assert [r["symbol"] for r in out["rows"]] == ["CCC", "BBB", "AAA"]
+    assert out["rows"][0]["score_rank"] == 1 and out["rows"][1]["score_rank"] is None and out["scored"] == 1
+    conn.execute("DELETE FROM scan_results WHERE symbol='CCC'")
+    out = client.get("/api/ranking", headers=H).json()
+    assert out["scored"] == 0 and "NO SCORES" in out["note"] and out["rows"][0]["symbol"] == "BBB"

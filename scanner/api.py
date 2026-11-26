@@ -213,11 +213,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return {"run": None, "rows": [], "total": 0}
         rows = [_result(r) for r in conn.execute("SELECT * FROM scan_results WHERE run_id=? AND eligible=1",
                                                  (run["run_id"],))]
-        rows.sort(key=lambda r: (-(((r["metrics"].get("score") or {}).get("score")) or -1), r["symbol"]))
-        for i, r in enumerate(rows, 1):
-            r["score_rank"] = i
-        return {"run": _run(run), "total": len(rows), "rows": rows[offset:offset + limit],
-                "note": "score = heuristic rank 0-100 from documented components; not a probability of success"}
+        def _score(r):
+            v = (r["metrics"].get("score") or {}).get("score")
+            return v if isinstance(v, (int, float)) else None     # 0.0 is a real score; None = not computed
+
+        # Rows WITH a score first (score desc), then rows without one (RVOL desc). A missing score is never 0.
+        rows.sort(key=lambda r: (_score(r) is None, -(_score(r) or 0.0), -(r.get("rvol") or 0.0), r["symbol"]))
+        scored = 0
+        for r in rows:
+            if _score(r) is not None:
+                scored += 1
+                r["score_rank"] = scored
+            else:
+                r["score_rank"] = None
+        note = "score = heuristic rank 0-100 from documented components; not a probability of success"
+        if rows and scored == 0:
+            note += ("; NO SCORES in this run: it was computed by a backend version older than the score "
+                     "(v0.5.0). Rows are ordered by RVOL. The next daily scan recomputes them.")
+        return {"run": _run(run), "total": len(rows), "scored": scored, "rows": rows[offset:offset + limit],
+                "note": note}
 
     @app.get("/api/symbols", dependencies=auth)
     def search(q: str = Query(..., min_length=1, max_length=40), limit: int = Query(20, ge=1, le=50),
@@ -304,6 +318,42 @@ def _cached_counts(conn, db_path: str) -> dict:
     return dict(counts)
 
 
+def research_summary(conn) -> dict | None:
+    row = conn.execute("SELECT created_at, engine_version, status, seconds, report_json FROM backtest_runs "
+                       "ORDER BY id DESC LIMIT 1").fetchone()
+    if row is None:
+        return None
+    try:
+        rep = json.loads(row["report_json"])
+    except ValueError:
+        return {"started_at": row["created_at"], "status": "unreadable"}
+    cov = rep.get("coverage") or {}
+    val = rep.get("validation") or {}
+    tests = val.get("tests") or {}
+    verdicts: dict = {}
+    for t in tests.values():
+        verdicts[t["verdict"]] = verdicts.get(t["verdict"], 0) + 1
+    best = sorted((t for t in tests.values() if t.get("q_value_bh") is not None), key=lambda t: t["q_value_bh"])[:6]
+    sig = (rep.get("signal_evaluation") or {}).get("by_signal") or {}
+    def s5(name):
+        x = (sig.get(name) or {}).get("5") or {}
+        return {k: x.get(k) for k in ("n", "win_rate", "mean_net", "median_net", "mean_ci95", "profit_factor")}
+    wf = ((rep.get("score_analysis") or {}).get("walk_forward") or {})
+    msg = {
+        "engine": row["engine_version"], "seconds": row["seconds"],
+        "sessions": [cov.get("first_signal_session"), cov.get("last_signal_session"), cov.get("signal_sessions")],
+        "events": cov.get("events"), "excluded_split": cov.get("excluded_corporate_action"),
+        "extreme_gap_kept": cov.get("extreme_gap_kept"),
+        "all_eligible_5d": ((rep.get("signal_evaluation") or {}).get("all_eligible") or {}).get("5", {}).get("mean_net"),
+        "candidate_up_5d": s5("candidate_up"), "daily_candidate_5d": s5("daily_candidate"),
+        "score_ic_5d": {p: (wf.get(p) or {}).get("5", {}).get("ic_score") for p in ("in_sample", "out_of_sample")},
+        "rolling_ic_5d": [f.get("ic_score_5d") for f in (val.get("rolling_walk_forward_score") or {}).get("folds", [])],
+        "verdicts": verdicts, "qqq": val.get("benchmark_qqq_available"),
+        "best_q": [[t["signal"], t["horizon"], t["mean_session_excess"], t["q_value_bh"], t["verdict"][:12]] for t in best],
+    }
+    return {"started_at": row["created_at"], "status": row["status"], "message": json.dumps(msg, separators=(",", ":"))}
+
+
 def build_status(conn, settings: Settings) -> dict:
     now = utcnow()
     workers = {}
@@ -312,6 +362,9 @@ def build_status(conn, settings: Settings) -> dict:
                             "ORDER BY id DESC LIMIT 1", (w,)).fetchone()
         workers[w] = {"enabled": kv_get(conn, f"worker.{w}.enabled", "false") == "true",
                       "last_run": dict(last) if last else None}
+    # Weekly research jobs (run inside the daily worker): compact, aggregate-only summary (no market data rows),
+    # so the read-only Verify workflow can report validation results without an API token.
+    workers["backtest"] = {"enabled": workers.get("daily", {}).get("enabled", False), "last_run": research_summary(conn)}
     latest = {}
     for tf in ("1Day", "5Min"):
         r = conn.execute("SELECT MAX(ts) FROM bars WHERE timeframe=?", (tf,)).fetchone()

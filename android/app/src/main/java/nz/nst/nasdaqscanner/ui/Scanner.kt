@@ -81,6 +81,10 @@ private fun DailyScanner(vm: AppViewModel) {
                     Text("Ranked by composite score 0–100: a documented ranking, NOT a probability. " +
                             "${rows?.size ?: 0} of ${st.data?.rows?.size ?: 0} shown.",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (st.data?.scored == 0 && !st.data?.rows.isNullOrEmpty())
+                        Text("No scores in this scan: it was computed before the score existed. Rows are ordered by RVOL; " +
+                                "the next daily scan recomputes them. A dash means \"not computed\", never zero.",
+                            style = MaterialTheme.typography.labelSmall, color = LocalMarketColors.current.warn)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(f.candidatesOnly, { vm.filter.value = f.copy(candidatesOnly = !f.candidatesOnly) }, { Text("Candidates") })
                         Spacer(Modifier.width(6.dp))

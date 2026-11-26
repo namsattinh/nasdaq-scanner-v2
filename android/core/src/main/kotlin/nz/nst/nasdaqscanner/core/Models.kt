@@ -130,6 +130,8 @@ data class RankingResponse(
     val total: Int = 0,
     val rows: List<ResultRow> = emptyList(),
     val note: String = "",
+    /** Rows that have a computed score (backend ≥ 0.11.0); null on older backends. 0 = run predates the score. */
+    val scored: Int? = null,
 )
 
 @Serializable

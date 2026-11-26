@@ -98,10 +98,15 @@ def worker_run(conn: sqlite3.Connection, settings, name: str, force: bool = Fals
                      (iso(utcnow()), str(info)[:1000], run_id))
 
 
+BENCHMARK_SYMBOLS = ("QQQ",)      # market benchmark (Nasdaq-listed ETF; same SIP feed/licence scope as the stocks)
+
+
 def daily_symbols(conn: sqlite3.Connection) -> list[str]:
     rows = conn.execute(
         """SELECT symbol FROM symbols WHERE active=1 AND is_common=1
-           UNION SELECT w.symbol FROM watchlist w JOIN symbols s ON s.symbol=w.symbol WHERE s.active=1""")
+           UNION SELECT w.symbol FROM watchlist w JOIN symbols s ON s.symbol=w.symbol WHERE s.active=1
+           UNION SELECT symbol FROM symbols WHERE active=1 AND symbol IN (%s)""" % ",".join("?" * len(BENCHMARK_SYMBOLS)),
+        BENCHMARK_SYMBOLS)
     return sorted(r[0] for r in rows)
 
 

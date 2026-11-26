@@ -180,6 +180,24 @@ Hard limits (never waived by this directive):
 - The backtest strategy is long-only on up-move candidates (engine v2).
 - The audit docs describe the v0.9.0 state; these fixes close audit items P0 #4 (flag part), #5 and #6 (instrumentation).
 
+## Decision-support upgrade, R1 (v0.11.0 / Android 0.5.1): P0 validation and scanner fixes
+- **Ranking**: a missing score is no longer equal to 0. The production run of 25 Nov predates the score; the next daily scan recomputes it.
+- **VWAP**: one rule for backend and app.
+- **Intraday CMF/MFI**: computed within the session only.
+- **Overextension**: needs a multi-day stretch.
+- **`daily_features`**: point-in-time snapshot (migration 0003, additive).
+- **Backtest engine v3**:
+  - Newey-West session-clustered tests, BH-FDR verdicts, out-of-sample signs;
+  - excess vs QQQ (QQQ collected as benchmark);
+  - cost and spread sensitivity, rolling walk-forward;
+  - split detection with a dollar-volume check.
+- **Status**: `scanner.cli status` → `workers.backtest` carries a compact summary readable via Verify.
+- **Next**:
+  - R2: directional/risk scores (experimental), early-setup flags, state machine;
+  - R3: Android UI redesign;
+  - R4: intraday discovery study;
+  - R5: market-context sources (licence check first).
+
 ## Blockers / owner actions
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
 - If a scheduled Verify email turns red, open the run log, or re-run the Cloud Shell block (it is resumable and idempotent).

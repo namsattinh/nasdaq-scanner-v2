@@ -196,9 +196,60 @@ def test_strategy_is_long_only_on_up_move_candidates(conn, cal, settings):
     assert rep["signal_evaluation"]["by_signal"]["daily_candidate"]["1"]["n"] == 1     # still evaluated
     picks = [p for row in rep["strategy"].get("equity_curve", []) for p in row["picks"]]
     assert "DROP" not in picks
-    assert rep["engine_version"] == "2"
+    assert rep["engine_version"] == "3"
 
 
 def test_overextension_flag_names():
     m = {"candidate": True, "change_pct": 0.12, "signals": {"overextended_up": True}}
     assert "overextended_up" in signal_flags(m)
+
+
+def test_bh_and_newey_west_basics():
+    from scanner.backtest import _bh, _nw_t
+    q = _bh({"a": 0.01, "b": 0.04, "c": 0.5})
+    assert q["a"] == pytest.approx(0.03) and q["b"] == pytest.approx(0.06) and q["c"] == pytest.approx(0.5)
+    assert _nw_t([0.01] * 5, 0) is None                                   # < 10 observations
+    xs = [0.01 + (0.001 if i % 2 else -0.001) for i in range(40)]
+    t0, t4 = _nw_t(xs, 0), _nw_t(xs, 4)
+    assert t0 > 0 and t4 > 0
+
+
+def test_split_vs_genuine_crash_uses_dollar_volume():
+    from scanner.backtest import _classify_jump
+    avg_dv = 10.0 * 100_000                                               # $1M per day before
+    split = {"open": 5.0, "close": 5.0, "volume": 200_000}                 # 2:1 split: price /2, volume x2 -> $1M
+    crash = {"open": 5.0, "close": 4.8, "volume": 3_000_000}               # -50 % on 15x dollar volume
+    spike = {"open": 16.0, "close": 16.5, "volume": 2_000_000}             # +60 %, not a split ratio
+    assert _classify_jump(10.0, split, avg_dv) == "split"
+    assert _classify_jump(10.0, crash, avg_dv) == "extreme_gap"
+    assert _classify_jump(10.0, spike, avg_dv) == "extreme_gap"
+    assert _classify_jump(10.0, {"open": 10.3, "close": 10.3, "volume": 1}, avg_dv) is None
+    assert _classify_jump(10.0, crash, None) == "split"                   # no volume context -> conservative
+
+
+def test_validation_section_verdicts_and_qqq(conn, cal, settings):
+    days = _universe(cal, settings, conn)
+    _, qqq = _bars(cal, [100 + 0.1 * i for i in range(45)], [1_000_000] * 45)
+    conn.execute("INSERT INTO symbols(symbol,name,is_etf,is_common,classification,active,first_seen,last_seen,updated_at) "
+                 "VALUES('QQQ','Invesco QQQ',1,0,'etf',1,'t','t','t')")
+    Collector(conn, FakeAlpaca({("QQQ", "1Day"): qqq}), cal, settings).collect("1Day", ["QQQ"], NOW)
+    rep = run_backtest(conn, cal, settings, BacktestConfig(cost_bps=0, slippage_bps=0))
+    v = rep["validation"]
+    assert v["benchmark_qqq_available"] is True and "Newey-West" in v["method"]
+    t = v["tests"]["daily_candidate|5"]
+    assert t["verdict"] == "INSUFFICIENT EVIDENCE" and t["excess_vs_qqq"] is not None
+    assert "candidate_up|1" in v["tests"]
+    assert set(v["cost_sensitivity_5d"]["all_eligible"]) == {"0bps", "20bps", "50bps", "100bps", "200bps"}
+    assert len(v["rolling_walk_forward_score"]["folds"]) == 4
+    json.dumps(rep)
+
+
+def test_status_carries_compact_backtest_summary(conn, cal, settings):
+    from scanner.api import build_status
+    from scanner.workers import refresh_backtest
+    _universe(cal, settings, conn)
+    assert build_status(conn, settings)["workers"]["backtest"]["last_run"] is None
+    refresh_backtest(conn, cal, settings, force=True)
+    lr = build_status(conn, settings)["workers"]["backtest"]["last_run"]
+    msg = json.loads(lr["message"])
+    assert lr["status"] == "ok" and msg["engine"] == "3" and "verdicts" in msg and len(lr["message"]) < 1500
