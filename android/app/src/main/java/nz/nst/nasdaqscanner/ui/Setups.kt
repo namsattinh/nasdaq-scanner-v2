@@ -101,9 +101,8 @@ fun SetupRowItem(r: SetupRow, vm: AppViewModel) {
     Row(Modifier.fillMaxWidth().clickable { vm.openDetail(r.symbol) }.padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
                 Text(r.symbol, fontWeight = FontWeight.Bold, maxLines = 1)
-                Spacer(Modifier.width(6.dp))
                 StateBadge(r.state)
             }
             val why = r.detail?.state?.supporting?.firstOrNull() ?: r.detail?.state?.risks?.firstOrNull()

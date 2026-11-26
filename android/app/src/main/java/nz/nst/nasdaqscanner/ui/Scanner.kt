@@ -141,9 +141,8 @@ fun StockRow(r: ResultRow, intraday: Boolean, vm: AppViewModel) {
             // Level 1: identity + research state (left), price + change (right), score badge.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(r.symbol, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        Spacer(Modifier.width(6.dp))
                         StateBadge(m.setup?.state?.state)
                     }
                     Text(((if (intraday) r.rank else r.scoreRank ?: r.rank)?.let { "#$it" } ?: "unranked") +

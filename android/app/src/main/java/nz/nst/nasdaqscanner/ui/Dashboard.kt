@@ -66,15 +66,13 @@ fun DashboardScreen(vm: AppViewModel) {
             item { MarketCard(vm, now, lastOk) }
             item {
                 Compact {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Signals: EXPERIMENTAL · NOT VALIDATED", style = MaterialTheme.typography.labelMedium,
-                            color = LocalMarketColors.current.warn, modifier = Modifier.weight(1f), maxLines = 2)
-                        TextButton(onClick = { vm.open(Route.Backtest) }) { Text("Evidence", maxLines = 1) }
-                    }
+                    Text("Signals: EXPERIMENTAL · NOT VALIDATED", style = MaterialTheme.typography.labelMedium,
+                        color = LocalMarketColors.current.warn)
                     Text("States and scores are research aids from delayed data, not buy/sell instructions or probabilities.",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val counts = setups.data?.counts.orEmpty()
                     if (counts.isNotEmpty()) { Spacer(Modifier.height(4.dp)); StateCountChips(counts) }
+                    TextButton(onClick = { vm.open(Route.Backtest) }) { Text("See the evidence (backtesting)") }
                     if (setups.data?.sessionDate == null && !setups.loading)
                         Text("Research states appear after the next daily scan on server ≥ 0.12.0.", style = MaterialTheme.typography.labelSmall)
                 }
@@ -155,17 +153,17 @@ private fun MarketCard(vm: AppViewModel, now: Instant, lastOk: Instant?) {
     Compact {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ConnectionDot(conn); Spacer(Modifier.width(6.dp))
-            Text(state, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1,
+            Text(state, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
                 color = if (mk?.state == "open") LocalMarketColors.current.up else MaterialTheme.colorScheme.onSurface)
-            Text(HM.format(now.atZone(ZoneId.of("America/New_York"))) + " ET", style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
+        Text("Now " + HM.format(now.atZone(ZoneId.of("America/New_York"))) + " ET", style = MaterialTheme.typography.labelSmall)
         if (mk?.earlyClose == true) Text("Early close today (13:00 ET)", color = LocalMarketColors.current.warn, style = MaterialTheme.typography.labelSmall)
         if (mk?.state != "open") Text("Next open: ${Fmt.bothZones(mk?.nextOpenUtc, NZ)}", style = MaterialTheme.typography.labelSmall)
         // Market-data time and the delay are shown separately from the app's refresh time (never conflated).
         val through = m?.data?.latestIntradayDataThrough ?: m?.data?.latestDailyDataThrough
         val delayMin = through?.let { runCatching { Duration.between(Instant.parse(it), now).toMinutes() }.getOrNull() }
         Text("Market data through ${Fmt.bothZones(through, NZ)}" +
-                (if (mk?.state == "open" && delayMin != null) " (${delayMin} min behind)" else ""),
+                (if (mk?.state == "open" && delayMin != null && delayMin >= 0) " ($delayMin min behind)" else ""),
             style = MaterialTheme.typography.labelSmall)
         Text("SIP delayed ≥${m?.data?.feedDelayMinutes ?: 20} min, not realtime · app refreshed ${agoText(lastOk)}",
             style = MaterialTheme.typography.labelSmall, color = LocalMarketColors.current.warn)

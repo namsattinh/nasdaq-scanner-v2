@@ -101,9 +101,10 @@ fun WatchlistScreen(vm: AppViewModel) {
                     Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.foundation.layout.FlowRow(
+                                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
                                     Text(w.symbol, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                                    Spacer(Modifier.width(6.dp)); StateBadge(su?.state)
+                                    StateBadge(su?.state)
                                 }
                                 Text(w.name ?: "", style = MaterialTheme.typography.labelSmall, maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
