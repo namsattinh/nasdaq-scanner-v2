@@ -165,14 +165,17 @@ def _run_worker(name: str, conn, s) -> dict:
         from .workers import run_intraday
         return run_intraday(conn, _client(s), s)
     if name == "backup":
-        from .backup import create_backup, record_backup, upload_oci
+        from .backup import create_backup, record_backup, restore_drill, upload_oci
+        from .db import kv_set
         meta = create_backup(s.db_path, s.backup_dir, s.backup_keep_local)
         remote = None
         if s.backup_upload_enabled and s.backup_bucket:
             remote = upload_oci(meta["file"], s.backup_bucket)
         record_backup(conn, meta, uploaded=remote is not None, remote=remote)
+        drill = restore_drill(meta, s.backup_dir)
+        kv_set(conn, "backup.restore_drill", json.dumps(drill))
         meta.pop("counts", None)
-        return {**meta, "uploaded": remote is not None}
+        return {**meta, "uploaded": remote is not None, "restore_drill": drill}
     raise ValueError(name)
 
 

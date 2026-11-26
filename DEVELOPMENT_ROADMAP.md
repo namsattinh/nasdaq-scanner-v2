@@ -20,7 +20,7 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [x] API (auth, minimal health, WS 30 s), dashboard, watchlist
 - [x] Backup / restore-to-scratch, synthetic seeder
 - [x] `selftest` command (Alpaca SIP daily+5Min, Nasdaq directory, calendar) — runs automatically in setup
-- [ ] Live validation results recorded here after first run
+- [x] Live validation (first real run, session 2026-11-25, Verify run 45725069673): universe 5,609 listed / 3,160 common stocks; daily 3,160 requested, 3,160 ok, 0 failed, 756,544 bars in 2 min 6 s; 3,032 with a bar, 1,835 eligible, 53 candidates, 15 without an RVOL baseline (returned None, not 0); backup 33 MB gz, integrity ok, 22 s; VM 502 MB RAM free, 0 OOM
 
 ## M2 CI / release
 - [x] Workflows written; pinned actions and hash-pinned deps; gitleaks
@@ -35,18 +35,21 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [x] CI rehearsal of the VM (vm-e2e) + Ubuntu 20.04/22.04/24.04 compatibility under 1 GB
 - [x] W3 Verify workflow green on the real VM (run 45725069673)
 - [x] Bastion recovery tested for real (cloudshell step 9), then old key revoked
-- [ ] W4 local backup + restore-check drill on VM; off-VM bucket only after licence/limits verified
+- [x] W4 local backup running on the VM (first backup 2026-11-25 23:55 UTC, integrity ok)
+- [ ] W4 automatic restore drill after every backup (built in v0.2.0; live once v0.2.0 is deployed)
+- [ ] Off-VM backup bucket: only after free limits are verified (owner decision)
 - [ ] W5 prove rollback from browser (deploy v0.1.1 then roll back to v0.1.0)
 
 ## M4 Production activation (each step separately approved)
 - [x] universe → daily (3,160 symbols, 0 failures) → intraday → backup enabled
-- [ ] Live-session acceptance: feed freshness, labels, alerts, worker health
+- [ ] Live-session acceptance: feed freshness, labels, alerts, worker health (first trading session after go-live: Fri 2026-11-27, early close 13:00 ET; Thu 26 is Thanksgiving)
 
 ## M5 Proposals (not legacy) — DEFERRED until the MVP is stable on the 1 GB VM
 Resource-heavy items (backtesting over full history, signal evaluation, larger intraday universe) must pass `scripts/membench.py` budgets first; consider running them on GitHub Actions with synthetic data only.
 - [ ] Alert dedupe across bars (cooldown) and quality scoring
 - [ ] Backtesting with point-in-time universe (use `symbol_archive`, no survivorship/look-ahead)
 - [ ] Historical signal evaluation report (forward returns of candidates)
-- [ ] UI: sorting, CSV export, dark/light toggle, mobile layout polish
-- [ ] Monitoring: stale-data alert via e-mail (OCI Notifications free tier) or GitHub issue
-- [ ] Periodic automated restore drill; free-VM benchmark (memory/CPU of backfill)
+- [x] UI: sortable columns, CSV export (formula-injection safe), auto/light/dark theme, phone layout (v0.2.0)
+- [x] Monitoring: scheduled Verify fails on stale data / worker failures / backup age / failed restore drill / low memory or OOM, and GitHub e-mails the owner (no extra service)
+- [x] Periodic automated restore drill (every backup, v0.2.0; covered by the CI memory budget)
+- [x] Free-VM benchmark: real backfill of 3,160 symbols took 2 min 6 s with 502 MB RAM still free

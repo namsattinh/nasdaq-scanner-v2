@@ -10,6 +10,7 @@
 <header>
   <h1>NASDAQ Scanner V2</h1>
   <div id="feedbadge" class="badge">not connected</div>
+  <button id="theme" type="button">Theme: auto</button>
   <button id="logout" class="hidden">Log out</button>
 </header>
 <section id="login">
@@ -31,11 +32,13 @@
   <section id="tab-candidates" class="tab">
     <div class="toolbar"><label>Session (ET) <input id="cand-date" type="date"></label>
       <label><input id="cand-elig" type="checkbox"> include eligible non-candidates</label>
-      <button id="cand-load">Load</button></div>
+      <button id="cand-load">Load</button>
+      <button type="button" data-csv="cand-table" data-name="candidates">Export CSV</button></div>
     <p id="cand-meta" class="muted"></p>
     <div class="scroll"><table id="cand-table"></table></div>
   </section>
   <section id="tab-intraday" class="tab hidden">
+    <div class="toolbar"><button type="button" data-csv="intra-table" data-name="intraday">Export CSV</button></div>
     <p id="intra-meta" class="muted"></p>
     <div class="scroll"><table id="intra-table"></table></div>
   </section>
@@ -46,16 +49,17 @@
       <label>Quality <select id="al-q"><option value="">all</option><option>normal</option><option>low_price</option><option>low_liquidity</option></select></label>
       <label><input id="al-sup" type="checkbox"> show suppressed</label>
       <button id="al-load">Filter</button>
+      <button type="button" data-csv="al-table" data-name="alerts">Export CSV</button>
     </div>
     <div class="scroll"><table id="al-table"></table></div>
   </section>
   <section id="tab-watchlist" class="tab hidden">
-    <form id="wl-form" class="toolbar"><input id="wl-sym" placeholder="SYMBOL" size="6" required><input id="wl-note" placeholder="note"><button>Add</button></form>
+    <form id="wl-form" class="toolbar"><input id="wl-sym" placeholder="SYMBOL" size="6" required><input id="wl-note" placeholder="note"><button>Add</button><button type="button" data-csv="wl-table" data-name="watchlist">Export CSV</button></form>
     <div class="scroll"><table id="wl-table"></table></div>
   </section>
   <section id="tab-symbol" class="tab hidden">
     <form id="sym-form" class="toolbar"><input id="sym-in" placeholder="SYMBOL" size="6" required>
-      <select id="sym-tf"><option>1Day</option><option>5Min</option></select><button>Show</button></form>
+      <select id="sym-tf"><option>1Day</option><option>5Min</option></select><button>Show</button><button type="button" data-csv="sym-table" data-name="bars">Export CSV</button></form>
     <p id="sym-meta" class="muted"></p>
     <svg id="chart" viewBox="0 0 800 300" preserveAspectRatio="none" role="img" aria-label="price and volume chart"></svg>
     <div class="scroll"><table id="sym-table"></table></div>

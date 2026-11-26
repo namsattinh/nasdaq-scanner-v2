@@ -31,7 +31,7 @@ PHASES = {
     "backfill": (150, "256M"),   # first-run daily backfill of the whole universe (batches of 25)
     "daily": (150, "256M"),      # daily scan over the full universe (streamed per symbol)
     "intraday": (150, "256M"),   # 5-min collect + scan for top-10
-    "backup": (100, "256M"),     # SQLite online backup + gzip
+    "backup": (100, "256M"),     # SQLite online backup + gzip + restore drill
     "api": (120, "160M"),        # uvicorn + FastAPI serving dashboard queries
 }
 SESSION = date(2025, 11, 26)
@@ -128,9 +128,13 @@ def phase(name: str, workdir: Path, symbols: int) -> dict:
         out = run_intraday_scan(conn, cal, st, now)
         info = {"bars": res.bars_written, "with_data": out["with_data"]}
     elif name == "backup":
-        from scanner.backup import create_backup
+        from scanner.backup import create_backup, restore_drill
         meta = create_backup(st.db_path, st.backup_dir, keep_local=1)
-        info = {"size_mb": round(meta["size_bytes"] / 2**20, 1), "integrity_ok": meta["integrity_ok"]}
+        drill = restore_drill(meta, st.backup_dir)   # the backup worker always runs the drill too
+        if not drill["ok"]:
+            raise RuntimeError(f"restore drill failed: {drill}")
+        info = {"size_mb": round(meta["size_bytes"] / 2**20, 1), "integrity_ok": meta["integrity_ok"],
+                "restore_drill_ok": drill["ok"]}
     elif name == "api":
         info = _api_phase(st)
     conn.close()

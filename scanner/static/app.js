@@ -20,10 +20,34 @@
     return r.json();
   }
 
+  // Sortable tables (click a header) + CSV export of what is shown. Sort/CSV use raw values (c.s / c.k),
+  // falling back to the displayed text; columns with an empty header (buttons) are excluded.
+  const state = new WeakMap();
+  const rawVal = (c, r) => { if (c.s) return c.s(r); if (c.k) return r[c.k]; const v = c.f ? c.f(r) : ""; return v instanceof Node ? v.textContent : v; };
+  function cmp(a, b) {
+    const na = a === null || a === undefined || a === "", nb = b === null || b === undefined || b === "";
+    if (na || nb) return na && nb ? 0 : na ? 1 : -1;          // missing values (None) always last
+    if (typeof a === "number" && typeof b === "number") return a - b;
+    return String(a).localeCompare(String(b), undefined, { numeric: true });
+  }
   function table(el, cols, rows) {
+    const st = state.get(el) || {}; st.cols = cols; st.rows = rows; state.set(el, st);
+    if (st.sortCol !== undefined && cols[st.sortCol] && cols[st.sortCol].h) {
+      const c = cols[st.sortCol];
+      rows = rows.map((r, i) => [r, i]).sort((x, y) => { const d = cmp(rawVal(c, x[0]), rawVal(c, y[0])); return (d === 0 ? x[1] - y[1] : (st.desc && !isMissing(rawVal(c, x[0])) && !isMissing(rawVal(c, y[0])) ? -d : d)); }).map(x => x[0]);
+    }
     el.textContent = "";
     const thead = el.createTHead().insertRow();
-    cols.forEach(c => { const th = document.createElement("th"); th.textContent = c.h; if (c.l) th.className = "l"; thead.appendChild(th); });
+    cols.forEach((c, i) => {
+      const th = document.createElement("th"); th.textContent = c.h; if (c.l) th.className = "l";
+      if (c.h) {
+        th.classList.add("sortable"); th.tabIndex = 0; th.title = "Sort";
+        if (st.sortCol === i) { th.textContent += st.desc ? " ▼" : " ▲"; th.setAttribute("aria-sort", st.desc ? "descending" : "ascending"); }
+        const go = () => { st.desc = st.sortCol === i ? !st.desc : true; st.sortCol = i; table(el, st.cols, st.rows); };
+        th.addEventListener("click", go); th.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+      }
+      thead.appendChild(th);
+    });
     const tb = el.createTBody();
     if (!rows.length) { const td = tb.insertRow().insertCell(); td.colSpan = cols.length; td.className = "l muted"; td.textContent = "No data."; return; }
     rows.forEach(r => {
@@ -31,11 +55,25 @@
       cols.forEach(c => {
         const td = tr.insertCell();
         const v = c.f ? c.f(r) : r[c.k];
-        if (v instanceof Node) td.appendChild(v); else td.textContent = v;
+        if (v instanceof Node) td.appendChild(v); else td.textContent = v ?? "—";
         if (c.l) td.className = "l";
         if (c.c) td.classList.add(c.c(r) || "x");
       });
     });
+  }
+  const isMissing = (v) => v === null || v === undefined || v === "";
+  function exportCsv(el, name) {
+    const st = state.get(el); if (!st) return;
+    const cols = st.cols.filter(c => c.h);
+    const q = (v) => {
+      v = isMissing(v) ? "" : String(v);
+      if (typeof v === "string" && /^[=+@\t\r]/.test(v)) v = "'" + v;   // spreadsheet formula injection guard
+      return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const lines = [cols.map(c => q(c.h)).join(",")].concat(st.rows.map(r => cols.map(c => q(rawVal(c, r))).join(",")));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lines.join("\r\n") + "\r\n"], { type: "text/csv" }));
+    a.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   const symLink = (s) => { const a = document.createElement("a"); a.textContent = s; a.addEventListener("click", () => showSymbol(s)); return a; };
@@ -47,10 +85,10 @@
     const data = await api("/api/candidates?" + q);
     $("cand-meta").textContent = data.run ? `Session ${data.run.session_date} (ET) · feed ${data.run.feed} · realtime=${data.run.realtime} · data through ${both(data.run.data_through)} · ${data.run.stats.candidates} candidates / ${data.run.stats.eligible} eligible` : "No scan yet.";
     table($("cand-table"), [
-      { h: "#", f: r => r.rank ?? "" }, { h: "Symbol", l: 1, f: r => symLink(r.symbol) },
-      { h: "Price", f: r => fmtNum(r.price) }, { h: "Change", f: r => fmtPct(r.change_pct), c: r => cls(r.change_pct) },
-      { h: "Volume", f: r => fmtInt(r.volume) }, { h: "RVOL", f: r => fmtNum(r.rvol) }, { h: "Avg20 vol", f: r => fmtInt(Math.round(r.avg20_volume)) },
-      { h: "Close-loc (proxy)", f: r => fmtNum(r.metrics.close_location) }, { h: "CMF20", f: r => fmtNum(r.metrics.cmf20) }, { h: "MFI14", f: r => fmtNum(r.metrics.mfi14, 1) },
+      { h: "#", f: r => r.rank ?? "", s: r => r.rank }, { h: "Symbol", l: 1, f: r => symLink(r.symbol), s: r => r.symbol },
+      { h: "Price", f: r => fmtNum(r.price), s: r => r.price }, { h: "Change", f: r => fmtPct(r.change_pct), c: r => cls(r.change_pct), s: r => r.change_pct },
+      { h: "Volume", f: r => fmtInt(r.volume), s: r => r.volume }, { h: "RVOL", f: r => fmtNum(r.rvol), s: r => r.rvol }, { h: "Avg20 vol", f: r => r.avg20_volume == null ? "—" : fmtInt(Math.round(r.avg20_volume)), s: r => r.avg20_volume },
+      { h: "Close-loc (proxy)", f: r => fmtNum(r.metrics.close_location), s: r => r.metrics.close_location }, { h: "CMF20", f: r => fmtNum(r.metrics.cmf20), s: r => r.metrics.cmf20 }, { h: "MFI14", f: r => fmtNum(r.metrics.mfi14, 1), s: r => r.metrics.mfi14 },
       { h: "Candidate", f: r => r.is_candidate ? "yes" : "eligible" },
       { h: "", f: r => btn("+watch", () => addWatch(r.symbol, "")) },
     ], data.rows);
@@ -60,11 +98,11 @@
     const data = await api("/api/intraday");
     $("intra-meta").textContent = data.run ? `Data through ${both(data.run.data_through)} · feed ${data.run.feed} · realtime=false · tracking ${data.tracked.length}` : `Tracking ${data.tracked.length} symbols; no intraday scan yet.`;
     table($("intra-table"), [
-      { h: "#", k: "rank" }, { h: "Symbol", l: 1, f: r => symLink(r.symbol) }, { h: "Bar (ET/NZ)", l: 1, f: r => both(r.metrics.bar_ts) },
-      { h: "Price", f: r => fmtNum(r.price) }, { h: "5m vol", f: r => fmtInt(r.volume) },
-      { h: "Slot RVOL", f: r => fmtNum(r.metrics.rvol_slot) }, { h: "Spike", f: r => fmtNum(r.metrics.spike) },
-      { h: "Mom 15m", f: r => fmtPct(r.metrics.momentum_15m), c: r => cls(r.metrics.momentum_15m) },
-      { h: "Close-loc (proxy)", f: r => fmtNum(r.metrics.close_location) }, { h: "CMF20", f: r => fmtNum(r.metrics.cmf20) }, { h: "MFI14", f: r => fmtNum(r.metrics.mfi14, 1) },
+      { h: "#", k: "rank" }, { h: "Symbol", l: 1, f: r => symLink(r.symbol), s: r => r.symbol }, { h: "Bar (ET/NZ)", l: 1, f: r => both(r.metrics.bar_ts), s: r => r.metrics.bar_ts },
+      { h: "Price", f: r => fmtNum(r.price), s: r => r.price }, { h: "5m vol", f: r => fmtInt(r.volume), s: r => r.volume },
+      { h: "Slot RVOL", f: r => fmtNum(r.metrics.rvol_slot), s: r => r.metrics.rvol_slot }, { h: "Spike", f: r => fmtNum(r.metrics.spike), s: r => r.metrics.spike },
+      { h: "Mom 15m", f: r => fmtPct(r.metrics.momentum_15m), c: r => cls(r.metrics.momentum_15m), s: r => r.metrics.momentum_15m },
+      { h: "Close-loc (proxy)", f: r => fmtNum(r.metrics.close_location), s: r => r.metrics.close_location }, { h: "CMF20", f: r => fmtNum(r.metrics.cmf20), s: r => r.metrics.cmf20 }, { h: "MFI14", f: r => fmtNum(r.metrics.mfi14, 1), s: r => r.metrics.mfi14 },
       { h: "Eligible", f: r => r.eligible ? "yes" : "no" },
     ], data.rows);
   }
@@ -77,8 +115,8 @@
     if ($("al-sup").checked) q.set("include_suppressed", "true");
     const data = await api("/api/alerts?" + q);
     table($("al-table"), [
-      { h: "Created", l: 1, f: r => both(r.created_at) }, { h: "Symbol", l: 1, f: r => symLink(r.symbol) }, { h: "Kind", l: 1, k: "kind" },
-      { h: "Session", k: "session_date" }, { h: "Score", f: r => fmtNum(r.score) }, { h: "Quality", k: "quality" }, { h: "Feed", f: r => r.feed + (r.realtime ? "" : " (delayed)") },
+      { h: "Created", l: 1, f: r => both(r.created_at), s: r => r.created_at }, { h: "Symbol", l: 1, f: r => symLink(r.symbol), s: r => r.symbol }, { h: "Kind", l: 1, k: "kind" },
+      { h: "Session", k: "session_date" }, { h: "Score", f: r => fmtNum(r.score), s: r => r.score }, { h: "Quality", k: "quality" }, { h: "Feed", f: r => r.feed + (r.realtime ? "" : " (delayed)") },
       { h: "", f: r => btn(r.suppressed ? "unsuppress" : "suppress", async () => { await api(`/api/alerts/${r.id}/suppress`, { method: "POST", body: JSON.stringify({ suppressed: !r.suppressed }) }); loadAlerts(); }) },
     ], data.alerts);
   }
@@ -87,8 +125,8 @@
   async function loadWatchlist() {
     const data = await api("/api/watchlist");
     table($("wl-table"), [
-      { h: "Symbol", l: 1, f: r => symLink(r.symbol) }, { h: "Name", l: 1, f: r => r.name || "" }, { h: "Last close", f: r => fmtNum(r.last_close) },
-      { h: "Session", f: r => r.last_session || "—" }, { h: "Note", l: 1, k: "note" }, { h: "Added", f: r => both(r.added_at) },
+      { h: "Symbol", l: 1, f: r => symLink(r.symbol), s: r => r.symbol }, { h: "Name", l: 1, f: r => r.name || "" }, { h: "Last close", f: r => fmtNum(r.last_close), s: r => r.last_close },
+      { h: "Session", f: r => r.last_session || "—" }, { h: "Note", l: 1, k: "note" }, { h: "Added", f: r => both(r.added_at), s: r => r.added_at },
       { h: "", f: r => btn("remove", async () => { await api("/api/watchlist/" + r.symbol, { method: "DELETE" }); loadWatchlist(); }) },
     ], data.watchlist);
   }
@@ -157,6 +195,13 @@
   $("al-load").addEventListener("click", loadAlerts);
   $("wl-form").addEventListener("submit", (e) => { e.preventDefault(); addWatch($("wl-sym").value.toUpperCase(), $("wl-note").value); $("wl-sym").value = ""; $("wl-note").value = ""; });
   $("sym-form").addEventListener("submit", (e) => { e.preventDefault(); showSymbol($("sym-in").value.toUpperCase()); });
+  document.querySelectorAll("button[data-csv]").forEach(b => b.addEventListener("click", () => exportCsv($(b.dataset.csv), b.dataset.name)));
+  // Theme: auto (follows the device) -> light -> dark. Remembered per browser when storage is available.
+  const THEME_KEY = "scanner.theme";
+  const applyTheme = (t) => { if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; $("theme").textContent = "Theme: " + t; };
+  let theme = "auto"; try { theme = localStorage.getItem(THEME_KEY) || "auto"; } catch (e) { /* storage blocked */ }
+  applyTheme(theme);
+  $("theme").addEventListener("click", () => { theme = { auto: "light", light: "dark", dark: "auto" }[theme] || "auto"; applyTheme(theme); try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* ignore */ } });
   $("tzname").textContent = displayTz;
   if (token) start();
 })();

@@ -122,3 +122,16 @@ def test_concurrent_requests_no_cross_thread_sqlite_errors(settings, conn):
     [t.join() for t in ts]
     srv.should_exit = True
     assert bad == []
+
+
+def test_dashboard_ui_controls_present():
+    """Sorting/CSV/theme controls: every Export CSV button points at a table that exists."""
+    import re
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / "scanner" / "static" / "index.html").read_text()
+    js = (Path(__file__).resolve().parents[1] / "scanner" / "static" / "app.js").read_text()
+    targets = re.findall(r'data-csv="([^"]+)"', html)
+    assert set(targets) == {"cand-table", "intra-table", "al-table", "wl-table", "sym-table"}
+    assert all(f'id="{t}"' in html for t in targets)
+    assert 'id="theme"' in html and "localStorage" in js and "exportCsv" in js
+    assert "formula injection" in js            # CSV cells starting with = + @ are neutralised

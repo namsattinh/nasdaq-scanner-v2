@@ -102,6 +102,11 @@ Hard limits (never waived by this directive):
   - The old Windows key `ssh-key-2026-11-22.key` was REVOKED after Bastion was verified, and admin login was re-verified with the Cloud Shell RSA key. Windows is no longer needed.
 - Current state: v0.1.1 live; workers active; scheduled Verify runs read-only health checks.
 
+## v0.2.0 (built, waiting for deploy approval)
+- Automatic restore drill after every backup. A failed drill fails `health-check` and Verify.
+- Dashboard: sortable columns, CSV export, auto/light/dark theme, phone layout.
+- No schema change (code-only, rollback-compatible); no formula change.
+
 ## Blockers / owner actions
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
 - If a scheduled Verify email turns red, open the run log, or re-run the Cloud Shell block (it is resumable and idempotent).
