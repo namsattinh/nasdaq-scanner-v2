@@ -39,7 +39,8 @@ jobs:
           ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log"
       - name: Compiler/lint errors (short)
         if: failure()
-        run: grep -E '^e: |What went wrong|Lint found|Error: ' -A3 "$RUNNER_TEMP/gradle.log" | head -80 || true
+        run: |
+          grep -E '^e: |What went wrong|Lint found|Error: ' -A3 "$RUNNER_TEMP/gradle.log" | head -80 || true
       - name: Security checks on the APK (no vendor keys, HTTPS-only config, no debuggable release flags)
         working-directory: android
         run: |
