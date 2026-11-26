@@ -307,3 +307,15 @@ def test_versions_consistent():
     init = (ROOT / "scanner" / "__init__.py").read_text()
     pyproj = (ROOT / "pyproject.toml").read_text()
     assert _re.search(r'__version__ = "([^"]+)"', init).group(1) == _re.search(r'^version = "([^"]+)"', pyproj, _re.M).group(1)
+
+
+def test_offsite_backup_script_safety():
+    src = (ROOT / "deploy" / "oci" / "offsite_backup_setup.sh").read_text()
+    assert "--public-access-type NoPublicAccess" in src and "NoPublicAccess ]]" in src   # private, re-checked
+    assert "--access-type AnyObjectWrite" in src                                          # write-only credential
+    assert 'printf \'%s\\n\' "$URL" | vm' in src                                          # URL only via stdin
+    assert 'save PAR_URL' not in src and 'echo "$URL"' not in src and 'info "$URL' not in src
+    assert "unset URL" in src
+    assert "bucket delete" not in src and "object delete" not in src and "rm " not in src  # never deletes data
+    assert r'inclusionPrefixes\":[\"db/\"]' in src                                           # retention only for V2 copies
+    assert "USED < 15 * 1024 * 1048576" in src                                             # free-limit guard

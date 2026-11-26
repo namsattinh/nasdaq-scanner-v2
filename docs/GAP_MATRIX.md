@@ -23,7 +23,7 @@ Legend:
 | Low memory | 1 GB: batches, streaming, one heavy job, cgroup limits, OOM watch | `nsv2.slice` 600M, membench CI | ✅ VM 530 MB free, 0 OOM; CI budgets green |
 | Monitoring | RAM/CPU load/swap/disk/OOM, freshness, worker failures, backup age, restore drill | `health.py`, scheduled `verify.yml` (e-mails on failure) | ✅ |
 | Backup / recovery | daily local backup, integrity, SHA256, retention 7, automatic restore drill | `backup.py` | ✅ first production drill passed |
-| Off-VM backup | private Always Free bucket | `upload_oci` (disabled) | ⏳ optional; needs one owner Cloud Shell step |
+| Off-VM backup | private Always Free bucket | `upload_par` (write-only PAR, MD5, no overwrite), `deploy/oci/offsite_backup_setup.sh` | ⏳ code live in v0.4.0; owner runs the block once |
 | CI/CD | tests, gitleaks, ShellCheck, reproducible build, memory budget, VM e2e, Ubuntu 20.04/22.04/24.04 at 1 GB | `.github/workflows/ci.yml` | ✅ |
 | Releases / deploy / rollback | immutable releases, forced-command SSH, market-hours guard, pre-deploy backup | `release.yml`, `deploy.yml`, `deploy/vm/*` | ✅ rollback drill v0.2.0→v0.1.1→v0.2.0 on production |
 | Security | least privilege, no secrets in chat or git, recovery path before revoking old key | forced commands, sudoers, Bastion | ✅ old key revoked after Bastion was verified |

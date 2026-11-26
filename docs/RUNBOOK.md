@@ -53,7 +53,15 @@ Scanner rules can be changed with the `SCAN_*` / `ELIG_*` variables in the same 
 
 ## 4. Backup and restore
 - A local daily backup runs at 19:20 ET to `/var/lib/nasdaq-scanner-v2/backups`. It is a consistent snapshot with an integrity check and SHA256, and the last 7 are kept.
-- Off-VM upload to Object Storage is **off** until you check the Alpaca licence and approve (`BACKUP_UPLOAD_ENABLED`, `BACKUP_BUCKET`).
+- **Off-VM copies (v0.4.0):** each daily backup is also uploaded to the private Always Free bucket `nsv2-backups`.
+  - Upload: an HTTPS PUT through a write-only pre-authenticated request, with an MD5 check. Uploads never overwrite.
+  - Retention: copies older than 30 days expire automatically. Expected size: about 1 GB of the 20 GB free.
+  - A failed upload makes `health-check` and Verify fail. The local backup is still kept.
+  - One-time setup, also used to renew the credential once a year: paste in OCI Cloud Shell:
+    ```bash
+    git -C ~/nasdaq-scanner-v2 pull -q && bash ~/nasdaq-scanner-v2/deploy/oci/offsite_backup_setup.sh
+    ```
+  - Restore from the bucket: OCI Console → Storage → Buckets → `nsv2-backups` → `db/` → download the `.db.gz` and its `.sha256`. Then restore it to a scratch path with `restore-check` (below). Replacing the live DB is a separate owner decision.
 - Automatic restore drill (v0.2.0): right after each backup, the worker restores it into a scratch file, checks integrity, schema version and every table's row count against the snapshot, then deletes the scratch file. The result is stored in kv `backup.restore_drill`. A failed drill makes `health-check` (and so the scheduled Verify run) fail.
 - Manual restore drill (scratch copy, never over the live DB): `sudo nsv2-admin restore-check <file.db.gz> <sha256> /var/lib/nasdaq-scanner-v2/restore-test.db`.
 

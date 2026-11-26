@@ -88,6 +88,11 @@ def health_check(conn, settings, now=None) -> dict:
         grace = enabled_at is not None and parse_iso(enabled_at[0]) > now - timedelta(days=4)
         if (b is None and not grace) or (b is not None and parse_iso(b) < now - timedelta(days=4)):
             problems.append(f"backup stale: last={b}")
+        if settings.backup_par_url:
+            latest = conn.execute("SELECT created_at, uploaded FROM backups ORDER BY id DESC LIMIT 1").fetchone()
+            if latest is not None and not latest[1]:
+                err = conn.execute("SELECT value FROM kv WHERE key='backup.offsite_error'").fetchone()
+                problems.append(f"off-VM upload failed for backup {latest[0]}: {(err[0] if err else '') or 'unknown'}")
         drill = conn.execute("SELECT value FROM kv WHERE key='backup.restore_drill'").fetchone()
         if drill is not None:
             d = json.loads(drill[0])
