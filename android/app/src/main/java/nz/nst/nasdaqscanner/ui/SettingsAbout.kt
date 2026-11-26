@@ -137,7 +137,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 MetricLine("Backend version", market.data?.version ?: Fmt.NA)
                 MetricLine("Updates", "Release C (check for updates)")
                 LinkRow("Release notes") { vm.open(Route.ReleaseNotes) }
-                LinkRow("Signal analytics (backtest)") { vm.open(Route.Analytics) }
+                LinkRow("Backtesting (signal performance & strategy)") { vm.open(Route.Backtest) }
+                LinkRow("Signal analytics (weekly evaluation)") { vm.open(Route.Analytics) }
                 LinkRow("About NASDAQ Scanner") { vm.open(Route.About) }
             }
         }

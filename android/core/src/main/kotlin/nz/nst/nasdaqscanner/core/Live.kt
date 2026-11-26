@@ -97,6 +97,13 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.3.0", "2026-11-26", listOf(
+            "Backtesting screen: results of the weekly server-side backtest (holding 1/2/3/5/10/20 sessions)",
+            "Win rate, average/median net return, 95% confidence interval, profit factor, MFE/MAE, benchmark",
+            "Breakdowns by signal, score, price, RVOL, volume, liquidity, volatility, market regime and signal combinations",
+            "Strategy equity curve vs benchmark, return distribution, composite-score walk-forward check",
+            "Small samples (n < 30) are marked and must not be interpreted",
+        )),
         Entry("0.2.0", "2026-11-26", listOf(
             "Professional design: dark mode by default, blue = up / red = down with ▲▼ arrows, aligned numbers",
             "New logo, adaptive icon and splash screen",

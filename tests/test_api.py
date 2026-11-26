@@ -74,7 +74,7 @@ def test_invalid_symbol_rejected(client):
 
 def test_security_headers_and_index(client):
     r = client.get("/")
-    assert r.status_code == 200 and "NASDAQ Scanner V2" in r.text
+    assert r.status_code == 200 and "NASDAQ Scanner" in r.text and "Intelligent Market Analysis" in r.text
     assert "default-src 'self'" in r.headers["content-security-policy"]
 
 
@@ -132,7 +132,7 @@ def test_dashboard_ui_controls_present():
     html = (Path(__file__).resolve().parents[1] / "scanner" / "static" / "index.html").read_text()
     js = (Path(__file__).resolve().parents[1] / "scanner" / "static" / "app.js").read_text()
     targets = re.findall(r'data-csv="([^"]+)"', html)
-    assert set(targets) == {"cand-table", "intra-table", "al-table", "wl-table", "sym-table", "ev-table"}
+    assert set(targets) == {"cand-table", "intra-table", "al-table", "wl-table", "sym-table", "ev-table", "bt-table"}
     assert all(f'id="{t}"' in html for t in targets)
     assert 'id="theme"' in html and "localStorage" in js and "exportCsv" in js
     assert "formula injection" in js            # CSV cells starting with = + @ are neutralised

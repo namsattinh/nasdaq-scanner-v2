@@ -62,7 +62,7 @@ class RefreshPolicyTest {
     }
 
     @Test fun releaseNotesNewestFirst() {
-        assertEquals("0.2.0", ReleaseNotes.ALL.first().version)
+        assertEquals("0.3.0", ReleaseNotes.ALL.first().version)
     }
 }
 
@@ -78,5 +78,22 @@ class EtagTest {
         assertEquals("\"v1\"", s.takeRequest().getHeader("If-None-Match"))
         assertEquals(1, api.notModifiedCount)
         s.shutdown()
+    }
+}
+
+class BacktestModelTest {
+    @Test fun parsesRealBackendReport() {
+        // Fixture produced by the Python engine on SYNTHETIC data (scanner.cli backtest on seed-synthetic).
+        val text = javaClass.getResource("/backtest_synthetic.json")!!.readText()
+        val r = ScannerJson.decodeFromString(BacktestResponse.serializer(), text)
+        val rep = r.report!!
+        assertEquals("ok", r.run!!.status)
+        assertEquals(listOf(1, 2, 3, 5, 10, 20), rep.holdingPeriods)
+        assertTrue(rep.signalEvaluation.bySignal.isNotEmpty())
+        assertTrue(rep.signalEvaluation.allEligible["5"]!!.n > 0)
+        assertTrue(rep.signalEvaluation.distribution5d.counts.isNotEmpty())
+        assertTrue(rep.scoreAnalysis.walkForward.containsKey("out_of_sample"))
+        assertTrue(rep.limitations.first().contains("not a guarantee"))
+        assertEquals(5, rep.config.hold)
     }
 }

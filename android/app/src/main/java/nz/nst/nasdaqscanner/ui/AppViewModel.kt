@@ -51,6 +51,7 @@ enum class ScannerMode { DAILY, INTRADAY }
 sealed interface Route {
     data class Detail(val symbol: String) : Route
     data object Analytics : Route
+    data object Backtest : Route
     data object About : Route
     data object ReleaseNotes : Route
 }
@@ -106,6 +107,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val showSuppressed = MutableStateFlow(false)
     val watchlist = MutableStateFlow(Load<List<WatchItem>>())
     val evaluation = MutableStateFlow(Load<EvaluationResponse>())
+    val backtest = MutableStateFlow(Load<nz.nst.nasdaqscanner.core.BacktestResponse>())
     val filter = MutableStateFlow(ScanFilter())
     val detail = MutableStateFlow<DetailState?>(null)
     val searchResults = MutableStateFlow(Load<List<SymbolMeta>>())
@@ -141,7 +143,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun logout(reason: String? = null) {
         tokens.clear(); api.clearCache(); _loggedIn.value = false; loginError.value = reason
         market.value = Load(); ranking.value = Load(); intraday.value = Load(); alerts.value = Load()
-        watchlist.value = Load(); evaluation.value = Load(); searchResults.value = Load()
+        watchlist.value = Load(); evaluation.value = Load(); searchResults.value = Load(); backtest.value = Load()
         detail.value = null; routes.value = emptyList(); dailyFlash.reset(); intradayFlash.reset()
         connection.value = if (reason != null) Connection.UNAUTHORIZED else Connection.UNKNOWN
     }
@@ -216,6 +218,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAlerts() = load("alerts", alerts, { api.alerts(includeSuppressed = showSuppressed.value) }) { it.alerts }
     fun refreshWatchlist() = load("watchlist", watchlist, { api.watchlist() }) { it.watchlist }
     fun refreshEvaluation() = load("evaluation", evaluation, { api.evaluation() }) { it }
+    fun refreshBacktest() = load("backtest", backtest, { api.backtest() }) { it }
 
     private fun stale(at: Instant?, minutes: Long) = at == null || Duration.between(at, Instant.now()).toMinutes() >= minutes
 
@@ -226,6 +229,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         when {
             top is Route.Detail -> Unit
             top is Route.Analytics -> refreshEvaluation()
+            top is Route.Backtest -> if (stale(backtest.value.updatedAt, 10)) refreshBacktest()
             top != null -> Unit
             else -> when (tab.value) {
                 Tab.DASHBOARD -> {
@@ -262,7 +266,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ================================================================= navigation
     fun selectTab(t: Tab) { tab.value = t; routes.value = emptyList(); refreshVisible() }
     fun setScannerMode(m: ScannerMode) { scannerMode.value = m; refreshVisible() }
-    fun open(r: Route) { routes.value = routes.value + r; if (r is Route.Analytics) refreshEvaluation() }
+    fun open(r: Route) {
+        routes.value = routes.value + r
+        if (r is Route.Analytics) refreshEvaluation()
+        if (r is Route.Backtest) refreshBacktest()
+    }
     fun back(): Boolean {
         if (routes.value.isEmpty()) return false
         val popped = routes.value.last()

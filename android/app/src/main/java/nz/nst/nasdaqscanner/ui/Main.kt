@@ -131,6 +131,7 @@ fun MainScreen(vm: AppViewModel) {
                         Text(when (top) {
                             is Route.Detail -> top.symbol
                             Route.Analytics -> "Signal Analytics"
+                            Route.Backtest -> "Backtesting"
                             Route.About -> "About"
                             Route.ReleaseNotes -> "Release Notes"
                             null -> if (tab == Tab.DASHBOARD) "NASDAQ Scanner" else tab.label
@@ -163,6 +164,7 @@ fun MainScreen(vm: AppViewModel) {
             when (top) {
                 is Route.Detail -> DetailScreen(vm)
                 Route.Analytics -> AnalyticsScreen(vm)
+                Route.Backtest -> BacktestScreen(vm)
                 Route.About -> AboutScreen(vm)
                 Route.ReleaseNotes -> ReleaseNotesScreen()
                 null -> when (tab) {
