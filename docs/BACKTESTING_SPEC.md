@@ -56,3 +56,5 @@ Code: `scanner/backtest.py`. Tests: `tests/test_backtest.py`. Scheduling: `worke
 - **Storage**: results go to the `backtest_runs` table (additive migration 0002); the last 10 runs are kept.
 - **Apps** only read stored results; nothing is computed on request.
 - **Budget**: the membench `daily` phase includes the evaluation and the backtest at 3,500 symbols × 365 days.
+
+Measured: 3,500 symbols × 365 days → daily phase peak 80 MB (budget 150 MB), backtest 182 s on the CI/dev machine. The VM is slower (burstable 1/8 OCPU), so expect several minutes, once a week.

@@ -30,6 +30,7 @@ Status legend:
 | Breakdowns: signal, pairs, score, price, RVOL, volume, liquidity, volatility, regime | ✅ | report sections |
 | Score analysis: IC, walk-forward, correlation, redundancy, no automatic weight change | ✅ | `score_analysis` |
 | Weekly run, checkpoint/resume, versioned storage, API | ✅ | `refresh_backtest`, migration 0002, `/api/backtest` |
+| Memory at 3,500 symbols × 365 days | ✅ | The daily phase (scan + evaluation + backtest) peaks at **80 MB** of the 150 MB budget; the backtest takes 182 s locally. A first version peaked at 278 MB and was fixed (compact arrays, binary checkpoint) before merge. |
 | Backtest dashboards (web + Android), advanced charts (zoom, pan, crosshair) | ⏳ | next PR |
 
 ## Release C
