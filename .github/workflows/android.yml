@@ -37,6 +37,14 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+      - name: Upload UI renders (Robolectric layout matrix; synthetic data, not phone screenshots)
+        if: always()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8c75cf882 # v4.4.3
+        with:
+          name: ui-layout-matrix
+          path: android/app/build/outputs/roborazzi/
+          retention-days: 14
+          if-no-files-found: warn
       - name: Compiler/lint errors (short)
         if: failure()
         run: |
