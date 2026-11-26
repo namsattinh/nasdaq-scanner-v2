@@ -19,7 +19,7 @@ Status legend:
 | Auto refresh 30 s, countdown, backoff, no overlap, ETag 304, background pause | ✅ logic / 🟡 UI | RefreshPolicy and EtagTest; backend 304 test |
 | Settings groups, About (real build facts, Johnny_Vu), release notes | 🟡 | `ui/SettingsAbout.kt` |
 | Saved filter presets, expandable rows, quick watch / chart | 🟡 | `ui/Scanner.kt` |
-| Real-device test | ⏳ | the owner installs the APK |
+| Real-device test | ⏳ | android-v0.2.0 / v0.3.0 published; owner to install |
 
 ## Release B (backtesting)
 | Item | Status | Evidence |
@@ -31,7 +31,8 @@ Status legend:
 | Score analysis: IC, walk-forward, correlation, redundancy, no automatic weight change | ✅ | `score_analysis` |
 | Weekly run, checkpoint/resume, versioned storage, API | ✅ | `refresh_backtest`, migration 0002, `/api/backtest` |
 | Memory at 3,500 symbols × 365 days | ✅ | The daily phase (scan + evaluation + backtest) peaks at **80 MB** of the 150 MB budget; the backtest takes 182 s locally. A first version peaked at 278 MB and was fixed (compact arrays, binary checkpoint) before merge. |
-| Backtest dashboards (web + Android), advanced charts (zoom, pan, crosshair) | ⏳ | next PR |
+| Backtest dashboards: web (Backtesting tab) + Android 0.3.0 (Backtesting screen) | ✅ web (Chromium 1280 / 390 px) / 🟡 Android device | PR #18 |
+| Advanced charts (zoom, pan, crosshair, OHLC tooltip) | ⏳ | next |
 
 ## Release C
 | Item | Status | Notes |

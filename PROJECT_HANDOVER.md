@@ -140,6 +140,17 @@ Hard limits (never waived by this directive):
   2. Release B (backtesting engine, dashboards, charts);
   3. Release C (alerts, monitoring, update check).
 
+## Phase 5 progress (2026-11-26 NZDT)
+- **Release A** is live:
+  - backend v0.6.0 (ETag/304, market day type);
+  - `android-v0.2.0`: professional UI, Smart Value Flash, 30 s auto refresh, Settings, About.
+- **Release B**:
+  - backtest engine v0.7.0 (`scanner/backtest.py`), weekly, memory 80 MB at full scale;
+  - web Backtesting/About tabs and Android 0.3.0 Backtesting screen; backend v0.8.0 carries the web UI.
+- **Next**:
+  - Release C: alerts, monitoring, update check;
+  - advanced charts (zoom, pan, crosshair).
+
 ## Blockers / owner actions
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
 - If a scheduled Verify email turns red, open the run log, or re-run the Cloud Shell block (it is resumable and idempotent).
