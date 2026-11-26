@@ -151,6 +151,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "not found")
         return {"id": alert_id, "suppressed": body.suppressed}
 
+    @app.get("/api/evaluation", dependencies=auth)
+    def evaluation(conn=Depends(ro)):
+        row = conn.execute("SELECT value, updated_at FROM kv WHERE key='evaluation.latest'").fetchone()
+        if row is None:
+            return {"report": None, "note": "no evaluation yet; it runs after each daily scan"}
+        return {"report": json.loads(row[0]), "stored_at": row[1]}
+
     @app.get("/api/watchlist", dependencies=auth)
     def watchlist(conn=Depends(ro)):
         rows = conn.execute(

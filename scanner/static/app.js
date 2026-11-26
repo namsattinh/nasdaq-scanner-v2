@@ -131,6 +131,25 @@
     ], data.watchlist);
   }
 
+  async function loadEvaluation() {
+    const data = await api("/api/evaluation");
+    const rep = data.report;
+    if (!rep || rep.error) { $("ev-meta").textContent = rep ? rep.error : data.note; table($("ev-table"), [], []); return; }
+    const r = rep.signal_range;
+    $("ev-meta").textContent = `Signals ${r.start} → ${r.end} (${r.sessions} sessions, ET) · ${rep.symbols_scanned} symbols · entry next open, exit close after h sessions · updated ${both(rep.generated_at)}`;
+    const rows = [];
+    const groups = [["Candidates (all)", rep.candidates.all], ["Candidates up-move", rep.candidates.up], ["Candidates down-move", rep.candidates.down], ["Baseline: all eligible", rep.baseline_eligible]];
+    groups.forEach(([g, byH]) => rep.horizons_sessions.forEach(h => rows.push({ group: g, h, ...byH[String(h)] })));
+    table($("ev-table"), [
+      { h: "Group", l: 1, k: "group" }, { h: "Horizon (sessions)", k: "h" }, { h: "Signals", f: r => fmtInt(r.n), s: r => r.n },
+      { h: "Mean return", f: r => fmtPct(r.mean), c: r => cls(r.mean), s: r => r.mean },
+      { h: "Median", f: r => fmtPct(r.median), c: r => cls(r.median), s: r => r.median },
+      { h: "Hit rate (>0)", f: r => fmtPct(r.hit_rate), s: r => r.hit_rate }, { h: "Stdev", f: r => fmtPct(r.stdev), s: r => r.stdev },
+    ], rows);
+    const ul = $("ev-limits"); ul.textContent = "";
+    (rep.limitations || []).forEach(t => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+  }
+
   function drawChart(bars) {
     const svg = $("chart"); svg.textContent = "";
     if (!bars.length) return;
@@ -172,7 +191,7 @@
     ws.onclose = (e) => { if (token && e.code !== 4401) setTimeout(connectWs, 30000); };
   }
 
-  const loaders = { candidates: loadCandidates, intraday: loadIntraday, alerts: loadAlerts, watchlist: loadWatchlist, status: loadStatus, symbol: () => {} };
+  const loaders = { candidates: loadCandidates, intraday: loadIntraday, alerts: loadAlerts, watchlist: loadWatchlist, evaluation: loadEvaluation, status: loadStatus, symbol: () => {} };
   let active = "candidates";
   function switchTab(name) {
     active = name;

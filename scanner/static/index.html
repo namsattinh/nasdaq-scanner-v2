@@ -26,6 +26,7 @@
   <button data-tab="alerts">Alerts</button>
   <button data-tab="watchlist">Watchlist</button>
   <button data-tab="symbol">Symbol</button>
+  <button data-tab="evaluation">Evaluation</button>
   <button data-tab="status">Status</button>
 </nav>
 <main id="main" class="hidden">
@@ -63,6 +64,13 @@
     <p id="sym-meta" class="muted"></p>
     <svg id="chart" viewBox="0 0 800 300" preserveAspectRatio="none" role="img" aria-label="price and volume chart"></svg>
     <div class="scroll"><table id="sym-table"></table></div>
+  </section>
+  <section id="tab-evaluation" class="tab hidden">
+    <div class="toolbar"><button type="button" data-csv="ev-table" data-name="evaluation">Export CSV</button></div>
+    <p id="ev-meta" class="muted"></p>
+    <div class="scroll"><table id="ev-table"></table></div>
+    <p class="muted">Past results only, before costs and slippage. Not a trading recommendation.</p>
+    <ul id="ev-limits" class="muted"></ul>
   </section>
   <section id="tab-status" class="tab hidden"><pre id="status-pre"></pre></section>
 </main>

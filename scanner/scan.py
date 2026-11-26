@@ -55,27 +55,37 @@ def daily_metrics(conn: sqlite3.Connection, cal: MarketCalendar, d: date, th) ->
         for r in group:
             bars[r["session_date"]] = r
             is_common = bool(r["is_common"])
-        cur = bars.get(d.isoformat())
-        if cur is None:
-            continue
-        prior_rows = [bars[s] for s in window[:-1] if s in bars]
-        complete = len(prior_rows) == th.baseline_sessions  # missing session => baseline unavailable
-        prior_vol = [r["volume"] for r in prior_rows] if complete else []
-        prev = bars.get(window[-2])
-        seq = [_to_bar(r) for r in prior_rows] + [_to_bar(cur)]
-        m = {
-            "symbol": sym, "is_common": is_common, "session_date": d.isoformat(),
-            "price": cur["close"], "volume": cur["volume"],
-            "rvol": ind.daily_rvol(cur["volume"], prior_vol, th.baseline_sessions),
-            "avg20_volume": ind.avg_volume(prior_vol, th.baseline_sessions),
-            "change_pct": ind.pct_change(cur["close"], prev["close"] if prev else None),
-            "close_location": ind.close_location(cur["high"], cur["low"], cur["close"]),
-            "cmf20": ind.cmf(seq, 20) if complete else None,
-            "mfi14": ind.mfi(seq, 14),
-            "feed": cur["feed"],
-        }
-        out.append(m)
+        m = metrics_for_session(sym, is_common, bars, window, th)
+        if m is not None:
+            out.append(m)
     return out
+
+
+def metrics_for_session(sym: str, is_common: bool, bars: dict, window: list[str], th,
+                        with_flow: bool = True) -> dict | None:
+    """Daily metrics of one symbol for session window[-1], using ONLY bars inside `window`
+    (the session itself + its baseline sessions): no look-ahead. Shared by the live scan and evaluation."""
+    cur = bars.get(window[-1])
+    if cur is None:
+        return None
+    prior_rows = [bars[s] for s in window[:-1] if s in bars]
+    complete = len(prior_rows) == th.baseline_sessions  # missing session => baseline unavailable
+    prior_vol = [r["volume"] for r in prior_rows] if complete else []
+    prev = bars.get(window[-2])
+    m = {
+        "symbol": sym, "is_common": is_common, "session_date": window[-1],
+        "price": cur["close"], "volume": cur["volume"],
+        "rvol": ind.daily_rvol(cur["volume"], prior_vol, th.baseline_sessions),
+        "avg20_volume": ind.avg_volume(prior_vol, th.baseline_sessions),
+        "change_pct": ind.pct_change(cur["close"], prev["close"] if prev else None),
+        "close_location": ind.close_location(cur["high"], cur["low"], cur["close"]),
+        "feed": cur["feed"],
+    }
+    if with_flow:
+        seq = [_to_bar(r) for r in prior_rows] + [_to_bar(cur)]
+        m["cmf20"] = ind.cmf(seq, 20) if complete else None
+        m["mfi14"] = ind.mfi(seq, 14)
+    return m
 
 
 def run_daily_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, now: datetime,
@@ -137,15 +147,30 @@ def alert_quality(price: float | None, volume: int | None) -> str:
 
 
 def insert_alert(conn, now: datetime, symbol: str, kind: str, session_date: str, bar_ts: str,
-                 score: float | None, feed: str, details: dict, realtime: bool = False) -> bool:
+                 score: float | None, feed: str, details: dict, realtime: bool = False,
+                 suppressed: bool = False) -> bool:
     """Idempotent (dedupe_key unique). Returns True if newly inserted. Alerts are never deleted."""
     key = f"{kind}|{symbol}|{bar_ts}"
     cur = conn.execute(
-        """INSERT OR IGNORE INTO alerts(created_at,symbol,kind,session_date,bar_ts,score,feed,realtime,quality,details_json,dedupe_key)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+        """INSERT OR IGNORE INTO alerts(created_at,symbol,kind,session_date,bar_ts,score,feed,realtime,quality,suppressed,details_json,dedupe_key)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
         (iso(now), symbol, kind, session_date, bar_ts, score, feed, int(realtime),
-         alert_quality(details.get("price"), details.get("volume")), json.dumps(details, sort_keys=True), key))
+         alert_quality(details.get("price"), details.get("volume")), int(suppressed),
+         json.dumps(details, sort_keys=True), key))
     return cur.rowcount == 1
+
+
+def in_cooldown(conn, symbol: str, kind: str, session_date: str, bar_ts: str, minutes: int) -> str | None:
+    """bar_ts of the last SHOWN (not suppressed) alert of this kind/symbol/session within `minutes`
+    before bar_ts, else None. Only earlier bars count, so re-runs of the same bar stay idempotent."""
+    if minutes <= 0:
+        return None
+    since = iso(parse_iso(bar_ts) - timedelta(minutes=minutes))
+    row = conn.execute(
+        """SELECT bar_ts FROM alerts WHERE symbol=? AND kind=? AND session_date=? AND suppressed=0
+           AND bar_ts>=? AND bar_ts<? ORDER BY bar_ts DESC LIMIT 1""",
+        (symbol, kind, session_date, since, bar_ts)).fetchone()
+    return row[0] if row else None
 
 
 def intraday_metrics_for(conn, cal: MarketCalendar, settings, symbol: str, end: datetime) -> dict | None:
@@ -216,10 +241,13 @@ def run_intraday_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, n
                  m["momentum_15m"], m["avg20_volume"], json.dumps(m, default=str)))
             if (m["eligible"] and m["rvol_slot"] is not None and m["rvol_slot"] >= settings.intraday_rvol_alert
                     and (m["spike"] is None or m["spike"] >= settings.intraday_spike_alert)):
+                details = {k: m[k] for k in ("price", "volume", "rvol_slot", "spike", "momentum_15m", "close_location")}
+                prev = in_cooldown(conn, m["symbol"], "intraday_volume", m["session_date"], m["bar_ts"],
+                                   settings.intraday_alert_cooldown_min)
+                if prev:
+                    details["suppressed_reason"] = f"cooldown: repeat within {settings.intraday_alert_cooldown_min} min of {prev}"
                 new_alerts += insert_alert(conn, now, m["symbol"], "intraday_volume", m["session_date"], m["bar_ts"],
-                                           m["rvol_slot"], m["feed"],
-                                           {k: m[k] for k in ("price", "volume", "rvol_slot", "spike", "momentum_15m",
-                                                              "close_location")})
+                                           m["rvol_slot"], m["feed"], details, suppressed=bool(prev))
     return {"run_id": run_id, "tracked": len(tracked), "with_data": len(results), "new_alerts": new_alerts}
 
 

@@ -72,6 +72,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("selftest", help="live checks: Alpaca SIP entitlement, Nasdaq directory, calendar (read-only)")
     sub.add_parser("health-check", help="freshness/worker/backup checks; exit 1 if unhealthy")
     sub.add_parser("seed-synthetic", help="demo/scratch only: deterministic synthetic data (feed=synthetic)")
+    sp = sub.add_parser("evaluate", help="point-in-time evaluation of the daily candidate rule (read-only on bars)")
+    sp.add_argument("--start", help="first signal session YYYY-MM-DD (default: whole history)")
+    sp.add_argument("--end", help="last signal session YYYY-MM-DD")
+    sp.add_argument("--wait-lock", type=float, default=0, metavar="SECONDS")
     args = p.parse_args(argv)
 
     s = get_settings()
@@ -136,6 +140,22 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "seed-synthetic":
             from .synthetic import seed
             print(json.dumps(seed(conn, s), default=str))
+            return 0
+        if args.cmd == "evaluate":
+            from datetime import date as _date
+            from .workers import HEAVY_LOCK, load_calendar, single_instance
+            from .evaluate import evaluate
+            try:
+                with single_instance(s.lock_dir, HEAVY_LOCK, args.wait_lock):
+                    rep = evaluate(conn, load_calendar(conn), s,
+                                   _date.fromisoformat(args.start) if args.start else None,
+                                   _date.fromisoformat(args.end) if args.end else None)
+            except AlreadyRunning as e:
+                print(json.dumps({"skipped": str(e)}))
+                return 75
+            if not (args.start or args.end):
+                kv_set(conn, "evaluation.latest", json.dumps(rep))   # only the full-history report is published
+            print(json.dumps(rep, indent=2))
             return 0
         if args.cmd == "calendar-check":
             from .workers import sync_calendar_overrides

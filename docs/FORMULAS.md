@@ -30,6 +30,14 @@ price 1–100 USD, completed daily volume ≥ 500,000, RVOL ≥ 1.5, |move| ≥ 
 - **CMF20, MFI14, A/D**: standard Chaikin/MFI formulas. Zero-range bars contribute 0 money-flow multiplier (standard convention); zero total volume → None.
 - Alert `intraday_volume`: eligible AND slot RVOL ≥ 3.0 AND (spike ≥ 2.0 or spike unavailable). Thresholds via env.
 - Alert quality label: `low_price` (<$2), `low_liquidity` (bar volume < 5,000), else `normal`. Alerts are filtered/suppressed, **never deleted**.
+- Alert cooldown (v0.3.0): an `intraday_volume` alert for a symbol whose last *shown* alert in the same session is less than `INTRADAY_ALERT_COOLDOWN_MIN` (default 30) minutes earlier (by bar time) is still stored, but auto-suppressed with `details.suppressed_reason`. The scanner metrics and thresholds are unchanged. Set the value to 0 to disable.
+- Signal evaluation (v0.3.0, `scanner/evaluate.py`): point-in-time re-application of the daily candidate rule over the stored history, using only bars ≤ the signal session.
+  - Entry = next session open; exit = close h ∈ {1, 5, 10} sessions after the signal; return = exit/entry − 1.
+  - A missing bar or an incomplete horizon gives `None`, never 0.
+  - Groups: all candidates, up-move, down-move. Baseline: all eligible symbol-sessions (mean, hit rate, stdev; no median, to keep memory bounded).
+  - Includes archived/delisted symbols that have bars.
+  - Limitations: residual survivorship, today's classification, no costs or slippage.
+  - Runs after every daily scan; also `scanner evaluate`.
 
 ## Feed
 - Alpaca Basic, **SIP historical only**, `completed_end = now − 20 min`. No IEX fallback anywhere (client rejects any other feed). Every run/alert stores `feed` and `realtime=false`.
@@ -47,4 +55,4 @@ price 1–100 USD, completed daily volume ≥ 500,000, RVOL ≥ 1.5, |move| ≥ 
 Rule-based NYSE/Nasdaq holidays (incl. Juneteenth from 2022, Good Friday, Saturday-New-Year rule), early closes (Jul 3, day after Thanksgiving, Dec 24), ad-hoc closures list, DST via `zoneinfo`. `scanner.cli calendar-check` stores Alpaca calendar differences as overrides, which take precedence.
 
 ## Configuration
-All thresholds above can be overridden with env variables in `/etc/nasdaq-scanner-v2/scanner.env`: `SCAN_PRICE_MIN`, `SCAN_PRICE_MAX`, `SCAN_VOLUME_MIN`, `SCAN_RVOL_MIN`, `SCAN_ABS_MOVE_MIN`, `SCAN_AVG20_VOLUME_MIN`, `SCAN_BASELINE_SESSIONS`, `ELIG_PRICE_MIN`, `ELIG_AVG20_VOLUME_MIN`, `INCLUDE_ADR`, `INTRADAY_RVOL_ALERT`, `INTRADAY_SPIKE_ALERT`. The defaults are the owner-approved MVP rules (2026-11-25).
+All thresholds above can be overridden with env variables in `/etc/nasdaq-scanner-v2/scanner.env`: `SCAN_PRICE_MIN`, `SCAN_PRICE_MAX`, `SCAN_VOLUME_MIN`, `SCAN_RVOL_MIN`, `SCAN_ABS_MOVE_MIN`, `SCAN_AVG20_VOLUME_MIN`, `SCAN_BASELINE_SESSIONS`, `ELIG_PRICE_MIN`, `ELIG_AVG20_VOLUME_MIN`, `INCLUDE_ADR`, `INTRADAY_RVOL_ALERT`, `INTRADAY_SPIKE_ALERT`, `INTRADAY_ALERT_COOLDOWN_MIN`. The defaults are the owner-approved MVP rules (2026-11-25).

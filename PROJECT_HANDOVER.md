@@ -109,6 +109,13 @@ Hard limits (never waived by this directive):
 - W5 rollback drill on production passed: v0.2.0 → v0.1.1 → v0.2.0 through the Deploy workflow, with data kept.
 - The owner granted Claude full deploy authority (2026-11-26), so deploys and rollbacks no longer need a separate approval. The hard limits still apply.
 
+## v0.3.0
+- Point-in-time signal evaluation (backtest of the daily candidate rule):
+  - Runs after each daily scan, plus `scanner evaluate`.
+  - Shown in the dashboard tab "Evaluation" and served at `/api/evaluation`.
+- Intraday alert cooldown: repeats are stored auto-suppressed, never deleted.
+- No schema change; scanner metrics and thresholds unchanged.
+
 ## Blockers / owner actions
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
 - If a scheduled Verify email turns red, open the run log, or re-run the Cloud Shell block (it is resumable and idempotent).

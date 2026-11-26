@@ -81,6 +81,8 @@ def test_run_daily_end_to_end(settings, conn, cal):
              ("FLAT", "1Day"): synth_daily(cal, "FLAT", date(2025, 11, 26), 30)}
     out = run_daily(conn, FakeAlpaca(store), settings, datetime(2025, 11, 26, 22, 0, tzinfo=UTC))
     assert out["ok"] == 2 and out["scan"]["candidates"] == 1 and out["scan"]["top"] == ["HOT"]
+    assert out["evaluation"]["ok"] is True          # evaluation refreshed after the daily scan
+    assert conn.execute("SELECT 1 FROM kv WHERE key='evaluation.latest'").fetchone()
 
 
 def test_cli_disabled_worker_skips(settings, monkeypatch, capsys):
