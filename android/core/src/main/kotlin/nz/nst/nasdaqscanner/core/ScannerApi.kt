@@ -104,9 +104,22 @@ class ScannerApi(
 
     private suspend inline fun <reified T> get(path: String, query: Map<String, String> = emptyMap()): ApiResult<T> {
         val token = tokenProvider() ?: return ApiResult.Unauthorized
-        return execute(Request.Builder().url(url(path, query)).header("Authorization", "Bearer $token").get().build(),
-            serializer())
+        val u = url(path, query)
+        val b = Request.Builder().url(u).header("Authorization", "Bearer $token").get()
+        etags[u.toString()]?.let { b.header("If-None-Match", it.first) }     // conditional GET: 304 if unchanged
+        return execute(b.build(), serializer())
     }
+
+    /** url -> (ETag, body) of the last 200 response; bounded so memory stays small. */
+    private val etags = object : LinkedHashMap<String, Pair<String, String>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, String>>?) = size > 40
+    }
+
+    /** Number of 304 responses served from the local copy (for diagnostics/tests). */
+    @Volatile var notModifiedCount: Int = 0
+        private set
+
+    fun clearCache() = synchronized(etags) { etags.clear() }
 
     private suspend fun send(method: String, path: String, jsonBody: String?): ApiResult<Unit> {
         val token = tokenProvider() ?: return ApiResult.Unauthorized
@@ -123,18 +136,19 @@ class ScannerApi(
     private suspend fun <T> execute(req: Request, ser: KSerializer<T>): ApiResult<T> = withContext(Dispatchers.IO) {
         try {
             http.newCall(req).execute().use { resp ->
+                val key = req.url.toString()
                 when {
                     resp.code == 401 || resp.code == 403 -> ApiResult.Unauthorized
+                    resp.code == 304 && synchronized(etags) { etags[key] } != null -> {
+                        notModifiedCount++
+                        decode(ser, synchronized(etags) { etags[key]!!.second }, 304)
+                    }
                     !resp.isSuccessful -> ApiResult.Failure(resp.code, "Server error ${resp.code}")
                     else -> {
                         val text = resp.body?.string() ?: ""
-                        try {
-                            ApiResult.Success(ScannerJson.decodeFromString(ser, text))
-                        } catch (e: kotlinx.serialization.SerializationException) {
-                            ApiResult.Failure(resp.code, "Unexpected response from server")
-                        } catch (e: IllegalArgumentException) {
-                            ApiResult.Failure(resp.code, "Unexpected response from server")
-                        }
+                        val tag = resp.header("ETag")
+                        if (tag != null && req.method == "GET") synchronized(etags) { etags[key] = tag to text }
+                        decode(ser, text, resp.code)
                     }
                 }
             }
@@ -142,6 +156,14 @@ class ScannerApi(
             // Message is the exception class only: never the URL, headers or token.
             ApiResult.Offline(e.javaClass.simpleName)
         }
+    }
+
+    private fun <T> decode(ser: KSerializer<T>, text: String, code: Int): ApiResult<T> = try {
+        ApiResult.Success(ScannerJson.decodeFromString(ser, text))
+    } catch (e: kotlinx.serialization.SerializationException) {
+        ApiResult.Failure(code, "Unexpected response from server")
+    } catch (e: IllegalArgumentException) {
+        ApiResult.Failure(code, "Unexpected response from server")
     }
 
     companion object {

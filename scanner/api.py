@@ -19,7 +19,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -56,10 +56,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         resp = await call_next(request)
+        etag_ok = (request.method == "GET" and request.url.path.startswith("/api/") and resp.status_code == 200
+                   and resp.headers.get("content-type", "").startswith("application/json"))
+        if etag_ok:
+            # Conditional GET: phones polling every 30 s get "304 Not Modified" (no body) while data is unchanged.
+            body = b"".join([chunk async for chunk in resp.body_iterator])
+            tag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+            if request.headers.get("if-none-match") == tag:
+                resp = Response(status_code=304)
+            else:
+                resp = Response(content=body, status_code=200, media_type="application/json")
+            resp.headers["ETag"] = tag
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "no-referrer"
-        resp.headers["Cache-Control"] = "no-store"
+        # Private data: never stored by shared caches; clients must revalidate (ETag) before reuse.
+        resp.headers["Cache-Control"] = "private, no-cache" if etag_ok else "no-store"
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'")
         return resp
@@ -318,6 +330,10 @@ def build_market(conn, settings: Settings) -> dict:
     else:
         state = "closed"
     nxt = s if (s is not None and now < s.open_utc) else cal.session(cal.next_trading_day(today))
+    if s is None:
+        day_type = "weekend" if today.weekday() >= 5 else "holiday"
+    else:
+        day_type = "early_close" if s.early_close else "trading"
     daily = conn.execute("SELECT session_date, data_through FROM scan_runs WHERE kind='daily' "
                          "ORDER BY session_date DESC LIMIT 1").fetchone()
     intr = conn.execute("SELECT data_through FROM scan_runs WHERE kind='intraday' "
@@ -325,7 +341,7 @@ def build_market(conn, settings: Settings) -> dict:
     lag = int((now - parse_iso(intr[0])) / timedelta(minutes=1)) if intr and intr[0] else None
     return {
         "server_time_utc": iso(now), "version": __version__,
-        "market": {"state": state, "session_date": today.isoformat() if s else None,
+        "market": {"state": state, "day_type": day_type, "session_date": today.isoformat() if s else None,
                    "open_utc": iso(s.open_utc) if s else None, "close_utc": iso(s.close_utc) if s else None,
                    "early_close": bool(s.early_close) if s else False,
                    "next_open_utc": iso(nxt.open_utc) if nxt else None, "timezone": "America/New_York"},

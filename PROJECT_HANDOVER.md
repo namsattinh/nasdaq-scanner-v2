@@ -129,8 +129,16 @@ Hard limits (never waived by this directive):
 - v0.4.0 (off-VM backup code) is included. The owner's one Cloud Shell run creates the bucket and the write-only credential.
 
 ## Android app (Phase 3)
+- **2026-11-26 (owner confirmed): `android-v0.1.0` was downloaded from GitHub Releases, installed and runs on a real Android phone.** The signing key and the off-VM backup setup were run by the owner, and the release was published at 03:04 UTC.
 - Code in `android/` (Kotlin + Jetpack Compose). CI is `.github/workflows/android.yml`. Install steps are in RUNBOOK §7.
 - Signed releases need the one-time `deploy/oci/android_signing_setup.sh`. The owner runs it in the same Cloud Shell block as the off-VM backup setup. It starts the first release, `android-v0.1.0`.
+
+## Phase 5 (started 2026-11-26)
+- Requirements: `docs/PHASE_5_REQUIREMENTS.md`. Acceptance and status: `docs/PHASE_5_ACCEPTANCE.md`.
+- Order:
+  1. Release A (Android professional UI, flash, auto refresh, settings, about);
+  2. Release B (backtesting engine, dashboards, charts);
+  3. Release C (alerts, monitoring, update check).
 
 ## Blockers / owner actions
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
