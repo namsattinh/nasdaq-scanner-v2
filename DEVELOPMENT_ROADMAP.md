@@ -79,14 +79,14 @@ Native Kotlin + Jetpack Compose. It talks only to the existing backend at https:
 
 ## Phase 5 — Advanced backtesting (5A) + professional app and web (5B)
 Full requirements: `docs/PHASE_5_REQUIREMENTS.md`. Item-by-item status: `docs/PHASE_5_ACCEPTANCE.md`.
-- [ ] Release A (Android 0.2.0):
+- [x] Release A (Android 0.2.0, backend v0.6.0):
   - design system (dark default, blue up / red down), branding, icon, splash;
   - navigation: Dashboard / Scanner / Watchlist / Alerts / Settings;
   - Dashboard, Smart Value Flash, Auto Refresh 30 s, Settings page, About, release notes.
-- [ ] Release B:
+- [x] Release B (backtest engine v0.7.0, web v0.8.0, Android 0.3.0):
   - backtesting engine: holding periods 1/2/3/5/10/20, MFE/MAE, costs, CIs, benchmark, strategy vs signal;
   - signal analytics, backtest dashboards (web + app), advanced charts.
-- [ ] Release C: alerts (severity, read/unread, quiet hours, thresholds), background monitoring (free push evaluation), update check.
+- [x] Release C (backend v0.9.0, Android 0.4.0; real-device notification check pending): alerts (severity, read/unread, quiet hours, thresholds), background monitoring (free push evaluation), update check.
 
 ## Phase 6 — AI & machine learning
 - [ ] Only after Phase 5 has enough out-of-sample history. Models must be small enough for the 1 GB VM or run offline in CI. No predictions shown as probabilities without calibration. No automated trading.

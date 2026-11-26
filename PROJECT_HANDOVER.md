@@ -147,9 +147,13 @@ Hard limits (never waived by this directive):
 - **Release B**:
   - backtest engine v0.7.0 (`scanner/backtest.py`), weekly, memory 80 MB at full scale;
   - web Backtesting/About tabs and Android 0.3.0 Backtesting screen; backend v0.8.0 carries the web UI.
+- **Release C** is live:
+  - backend v0.9.0 (`/api/app/latest` from `scanner/app_release.json`);
+  - `android-v0.4.0`: alert center (severity, read/unread, filters, badge), optional background alert notifications (JobScheduler about every 15 min, no paid push or Firebase), quiet hours, cooldown, thresholds, sound/vibration channels, update check, interactive chart (zoom, pan, crosshair, SMA20, session VWAP).
 - **Next**:
-  - Release C: alerts, monitoring, update check;
-  - advanced charts (zoom, pan, crosshair).
+  - owner real-device check of 0.4.0 notifications;
+  - intraday verification in a real session;
+  - Phase 6 readiness once backtests have out-of-sample history.
 
 ## Blockers / owner actions
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).

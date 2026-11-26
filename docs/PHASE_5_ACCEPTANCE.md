@@ -32,11 +32,12 @@ Status legend:
 | Weekly run, checkpoint/resume, versioned storage, API | ✅ | `refresh_backtest`, migration 0002, `/api/backtest` |
 | Memory at 3,500 symbols × 365 days | ✅ | The daily phase (scan + evaluation + backtest) peaks at **80 MB** of the 150 MB budget; the backtest takes 182 s locally. A first version peaked at 278 MB and was fixed (compact arrays, binary checkpoint) before merge. |
 | Backtest dashboards: web (Backtesting tab) + Android 0.3.0 (Backtesting screen) | ✅ web (Chromium 1280 / 390 px) / 🟡 Android device | PR #18 |
-| Advanced charts (zoom, pan, crosshair, OHLC tooltip) | ⏳ | next |
+| Advanced charts (zoom, pan, crosshair, OHLC tooltip, SMA20, session VWAP) | ✅ code / 🟡 device | `CandleChart`, `Viewport` tests, android-v0.4.0 |
 
 ## Release C
 | Item | Status | Notes |
 |---|---|---|
-| Alert severity, read/unread, quiet hours, thresholds, sound/vibration, channels | ⏳ | |
-| Background push | ⏳ | FCM is free but needs a Firebase project (owner login) and a service-account key on the VM; to be evaluated. Fallback: foreground alerts. |
-| Update check via backend metadata | ⏳ | |
+| Alert severity, read/unread, quiet hours, thresholds, sound/vibration, channels | ✅ code / 🟡 device | `core/Alerts.kt` + AlertsTest, FORMULAS.md, 4 Android channels |
+| Background monitoring | ✅ (polling) / 🟡 device | JobScheduler about every 15 min, one ETag request per check; FCM not used: it needs a Firebase project, an owner login and a key on the VM, and polling meets the need at $0. Not realtime (documented in the app). |
+| Open the stock from a notification | ✅ code | `MainActivity.openFromNotification` |
+| Update check via backend metadata | ✅ | `/api/app/latest`, `Versions` tests; only this repo's release links are accepted |
