@@ -29,6 +29,7 @@ walk-forward score check. Checkpoint/resume every CHECKPOINT_EVERY symbols.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from array import array
@@ -96,7 +97,7 @@ class Stat:
 
     def merge_dict(self) -> dict:
         d = {k: getattr(self, k) for k in self.__slots__}
-        d["hist"] = list(self.hist) if self.hist is not None else None
+        d["hist"] = _b64(self.hist) if self.hist is not None else None
         return d
 
     @classmethod
@@ -105,7 +106,7 @@ class Stat:
         for k in cls.__slots__:
             setattr(st, k, d[k])
         if st.hist is not None:
-            st.hist = array("I", st.hist)
+            st.hist = _unb64("I", st.hist)
         return st
 
     def quantile(self, q: float) -> float | None:
@@ -397,13 +398,24 @@ def run_backtest(conn: sqlite3.Connection, cal: MarketCalendar, settings, cfg: B
     return report
 
 
+def _b64(a: array) -> str:
+    """Compact binary encoding for checkpoints (no per-element Python objects; NaN preserved)."""
+    return base64.b64encode(a.tobytes()).decode()
+
+
+def _unb64(code: str, s: str) -> array:
+    a = array(code)
+    a.frombytes(base64.b64decode(s))
+    return a
+
+
 def _save_checkpoint(path: str, key: str, st: _State) -> None:
     tmp = path + ".tmp"
     d = {"done_symbols": st.done_symbols, "session_market": st.session_market, "session_bench": st.session_bench,
          "candidate_events": st.candidate_events, "counts": st.counts, "symbols": st.symbols,
-         "sample_idx": list(st.sample_idx),
-         "sample_feat": {k: [None if v != v else v for v in a] for k, a in st.sample_feat.items()},
-         "sample_ret": {k: [None if v != v else v for v in a] for k, a in st.sample_ret.items()}}
+         "sample_idx": _b64(st.sample_idx),
+         "sample_feat": {k: _b64(a) for k, a in st.sample_feat.items()},
+         "sample_ret": {k: _b64(a) for k, a in st.sample_ret.items()}}
     for coll in ("groups", "pairs"):
         d[coll] = {g: {str(h): s.merge_dict() for h, s in hs.items()} for g, hs in getattr(st, coll).items()}
     Path(tmp).write_text(json.dumps({"key": key, "state": d}))
@@ -414,9 +426,9 @@ def _load_state(d: dict) -> _State:
     st = _State(done_symbols=d["done_symbols"], session_market=d["session_market"], session_bench=d["session_bench"],
                 candidate_events=[(e[0], e[1], e[2], tuple(e[3])) for e in d["candidate_events"]],
                 counts=d["counts"], symbols=d["symbols"])
-    st.sample_idx = array("H", d["sample_idx"])
-    st.sample_feat = {k: array("f", [NAN if v is None else v for v in a]) for k, a in d["sample_feat"].items()}
-    st.sample_ret = {k: array("f", [NAN if v is None else v for v in a]) for k, a in d["sample_ret"].items()}
+    st.sample_idx = _unb64("H", d["sample_idx"])
+    st.sample_feat = {k: _unb64("f", v) for k, v in d["sample_feat"].items()}
+    st.sample_ret = {k: _unb64("f", v) for k, v in d["sample_ret"].items()}
     for coll in ("groups", "pairs"):
         setattr(st, coll, {g: {int(h): Stat.from_dict(s) for h, s in hs.items()} for g, hs in d[coll].items()})
     return st
