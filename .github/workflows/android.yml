@@ -39,7 +39,7 @@ jobs:
           ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log"
       - name: Upload UI renders (Robolectric layout matrix; synthetic data, not phone screenshots)
         if: always()
-        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8c75cf882 # v4.4.3
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ui-layout-matrix
           path: android/app/build/outputs/roborazzi/
