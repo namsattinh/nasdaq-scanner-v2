@@ -15,7 +15,7 @@ def run(name, bars):
     m["candidate"] = m["eligible"] and is_candidate(m, th)
     s = m["signals"]; sc = m["score"]
     keep = {k: m[k] for k in ("price","volume","rvol","avg20_volume","change_pct","close_location","cmf20","mfi14","eligible","candidate")}
-    keep.update({k: s[k] for k in ("volume_z","volume_acceleration","roc5","price_acceleration","breakout_up","breakout_down","consolidating","consolidation_range_atr","trend_vs_sma20","atr14_pct","gap_pct","avg20_dollar_volume")})
+    keep.update({k: s[k] for k in ("volume_z","volume_acceleration","roc5","price_acceleration","breakout_up","breakout_down","consolidating","consolidation_range_atr","trend_vs_sma20","atr14_pct","gap_pct","avg20_dollar_volume","extension_atr","overextended_up")})
     keep["score"] = sc["score"]; keep["direction"] = sc["direction"]; keep["components"] = sc["components"]; keep["coverage"] = sc["coverage"]
     keep["flags"] = signal_flags(m)
     print(json.dumps({"scenario": name, **{k: (round(v,4) if isinstance(v,float) else v) for k,v in keep.items()}}))

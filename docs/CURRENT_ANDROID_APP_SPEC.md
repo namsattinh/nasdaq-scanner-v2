@@ -2,8 +2,9 @@
 
 *Toàn bộ màn hình, chức năng, settings, ảnh chụp và đánh giá UI/UX; so sánh Web; hệ thống cảnh báo.*
 
-> **Thời điểm audit:** 2026-11-26, khoảng 19:00–21:00 NZDT (06:00–08:00 UTC; thị trường Mỹ đóng cửa, 26/11 là ngày lễ Thanksgiving).
-> **Commit được audit:** `master` @ `e8b9915` (sau PR #21). Backend production **v0.9.0**, Android **0.4.0**.
+> **Thời điểm audit:** lần 1: 2026-11-26 19:00–21:00 NZDT (v0.9.0). **Cập nhật lần 2: 2026-11-27 ~00:00 NZDT (2026-11-26 ~11:00 UTC)**. Thị trường Mỹ đóng cửa; 26/11 là ngày lễ Thanksgiving.
+> **Commit được audit:** `master` @ `66f4ada` (sau PR #24). Backend production **v0.10.0**, Android **0.5.0** (chủ sở hữu xác nhận đã cài trên điện thoại thật, chạy tốt).
+> **Thay đổi từ lần 1 sang lần 2** (PR #23): intraday đánh giá mọi nến 5 phút; alert ghi độ trễ; cờ `overextended` (chỉ thông tin); chiến lược backtest chỉ mua mã tăng (engine v2). Các mục bị ảnh hưởng ghi chú "(cập nhật v0.10.0)".
 > **Người thực hiện:** Claude (AI agent đã xây dựng hệ thống). Vì người audit cũng là người xây dựng, mọi kết luận đều gắn với bằng chứng (file, hàm, GitHub Actions run, log). Những gì chưa đo được thì ghi rõ là ước tính hoặc chưa xác minh.
 > **Không có trong tài liệu:** secrets, API keys, private keys, tokens, mật khẩu, IP VM hoặc dữ liệu thị trường thô có bản quyền. Mọi ví dụ số liệu tính toán đều là **SYNTHETIC** (dữ liệu tổng hợp), có nhãn rõ ràng.
 
@@ -24,7 +25,7 @@
 
 ## 16. ANDROID APP — COMPLETE FUNCTION INVENTORY
 **App:**
-- package `nz.nst.nasdaqscanner`, phiên bản **0.4.0**, minSdk 26 (Android 8.0), targetSdk 35;
+- package `nz.nst.nasdaqscanner`, phiên bản **0.5.0**, minSdk 26 (Android 8.0), targetSdk 35;
 - APK ký bằng khoá riêng; chứng chỉ SHA-256 bắt đầu bằng `cab36a68…`, giống ở mọi bản;
 - phân phối qua GitHub Releases (`android-vX.Y.Z`).
 
@@ -38,15 +39,15 @@
 |---|---|---|---|---|---|---|---|
 | **Login** | Nhập token | Logo, tên, server URL, ghi chú bảo mật | Sign in (xác thực với server trước khi lưu) | — | `GET /api/market` | — | Token phải ≥ 16 ký tự; lưu AES-GCM trong Android Keystore |
 | **Dashboard** | Tổng quan | Trạng thái thị trường (OPEN/PRE-OPEN/CLOSED + lý do lễ/cuối tuần, đóng sớm), đồng hồ NZ và ET, phiên/lần mở kế tiếp, độ tươi dữ liệu (daily, 5-min, computed, fetched, last success), backend version; thống kê scan (scanned/eligible/candidates/intraday); 4 bảng leaders (score, RVOL, z-score, day change); breakout candidates; intraday top 10; alerts (3 mới nhất); watchlist; tóm tắt backtest | Mở scanner/alerts/watchlist/backtest; chạm mã để mở chi tiết; pull-to-refresh | — | market, ranking (500), intraday, alerts, watchlist, evaluation | Tự động 30 s (đổi được 15–300 s), đếm ngược, backoff ×2 tới 5′ khi lỗi; tạm dừng khi app ở nền | Leaders không tách tăng/giảm (bảng score có cả mã giảm) |
-| **Scanner** (Daily / Intraday) | Danh sách xếp hạng | Mã, giá, %, volume, RVOL / slot RVOL, spike, vol accel, pressure (ước lượng), momentum, score; hàng mở rộng xem thêm | Chế độ Daily/Intraday; sort (score, RVOL, change, \|change\|, volume, price, symbol); thêm watchlist nhanh; chart & details | Query, giá min/max, RVOL min, score min, dollar volume min, ATR% max, hướng (tăng/giảm/cả hai), chỉ candidate, breakout, unusual volume, gap, consolidation; lưu **preset** | `/api/ranking`, `/api/intraday` | 30 s | Daily ranking chỉ gồm các mã đã lưu (candidates + top 100 RVOL + top 200 score), không phải toàn bộ 1,835 mã eligible |
-| **Stock Detail** | Phân tích một mã | Candlestick + volume; **zoom (pinch, +/−), pan, crosshair** với OHLC/vol/SMA20/VWAP; SMA20; VWAP phiên (5-min); khung 1Day / 5Min; ~20 chỉ báo (§9); bảng điểm theo thành phần + coverage; alerts của mã | Watch/unwatch, đổi timeframe | — | `/api/symbols/{s}/bars` (daily 260, 5-min 390), `/api/alerts?symbol=` | khi mở | 5-min chỉ có cho ≤ 10 mã intraday |
+| **Scanner** (Daily / Intraday) | Danh sách xếp hạng | Mã, giá, %, volume, RVOL / slot RVOL, spike, vol accel, pressure (ước lượng), momentum, score; hàng mở rộng xem thêm; nhãn tín hiệu, gồm **"⚠ Stretched"** (0.5.0) | Chế độ Daily/Intraday; sort (score, RVOL, change, \|change\|, volume, price, symbol); thêm watchlist nhanh; chart & details | Query, giá min/max, RVOL min, score min, dollar volume min, ATR% max, hướng (tăng/giảm/cả hai), chỉ candidate, breakout, unusual volume, gap, consolidation; lưu **preset** | `/api/ranking`, `/api/intraday` | 30 s | Daily ranking chỉ gồm các mã đã lưu (candidates + top 100 RVOL + top 200 score), không phải toàn bộ 1,835 mã eligible |
+| **Stock Detail** | Phân tích một mã | Candlestick + volume; **zoom (pinch, +/−), pan, crosshair** với OHLC/vol/SMA20/VWAP; SMA20; VWAP phiên (5-min); khung 1Day / 5Min; ~20 chỉ báo (§9), gồm **Extension vs SMA20 (ATR)** có giải thích (0.5.0); bảng điểm theo thành phần + coverage; alerts của mã | Watch/unwatch, đổi timeframe | — | `/api/symbols/{s}/bars` (daily 260, 5-min 390), `/api/alerts?symbol=` | khi mở | 5-min chỉ có cho ≤ 10 mã intraday |
 | **Watchlist** | Theo dõi | Mã, giá đóng cửa gần nhất, ghi chú | Xoá; chạm mở chi tiết | — | GET/POST/DELETE `/api/watchlist` | 30 s | Dùng chung với web (lưu trên server) |
-| **Alerts (Alert Center)** | Trung tâm cảnh báo | Severity (Info/Warning/Critical, tính trên phone), loại, nhãn chất lượng, giờ NZ, slot RVOL / score, đã đọc/chưa đọc | Mark all read; chạm thì đọc + mở mã; Hide/Unhide (suppress trên server) | Severity, chỉ chưa đọc, hiện mục đã ẩn | `/api/alerts`, `POST /api/alerts/{id}/suppress` | 30 s | Read/unread lưu trên phone (không đồng bộ với web) |
+| **Alerts (Alert Center)** | Trung tâm cảnh báo | Severity (Info/Warning/Critical, tính trên phone), loại, nhãn chất lượng, giờ NZ, slot RVOL / score, đã đọc/chưa đọc; **độ trễ phát hiện** (0.5.0, khi server có ghi) | Mark all read; chạm thì đọc + mở mã; Hide/Unhide (suppress trên server) | Severity, chỉ chưa đọc, hiện mục đã ẩn | `/api/alerts`, `POST /api/alerts/{id}/suppress` | 30 s | Read/unread lưu trên phone (không đồng bộ với web) |
 | **Signal Analytics** | Kết quả evaluation hằng tuần | Bảng forward return theo horizon, baseline, score buckets | — | — | `/api/evaluation` | khi mở | Chưa có dữ liệu production |
 | **Backtesting** | Kết quả backtest | Bảng candidates theo hold; score band; breakdown theo chiều (signal, score, giá, RVOL, volume, thanh khoản, ATR, regime, combos); phân phối lợi nhuận; strategy vs benchmark; giới hạn; cảnh báo n < 30 | Chọn hold, chọn chiều phân tích | — | `/api/backtest` | 10 phút | Chưa có dữ liệu production |
 | **Settings** | Cấu hình | Theme (dark mặc định / light / theo máy); Smart Value Flash (bật/tắt, 300/600/1000 ms); reduce motion; auto refresh + chu kỳ; refresh now / clear cache; **Monitoring & alerts** (bật thông báo, severity tối thiểu, slot-RVOL tối thiểu, watchlist only, daily summary, cooldown 0/15/30/60/120′, quiet hours NZ, critical bypass, sound, vibration, check now, mở kênh Android); kết nối (backend, trạng thái, test connection, sign out); ứng dụng (phiên bản, update check, release notes, backtesting, analytics, about) | — | — | `/api/app/latest` | — | — |
 | **About** | Thông tin | Logo, "NASDAQ Scanner — Intelligent Market Analysis", **Designed & Developed by Johnny_Vu**, © năm, version/build/commit/ngày build thật, backend version, update status, nguồn dữ liệu, công nghệ, giới hạn dữ liệu, quyền riêng tư, miễn trừ trách nhiệm | Release notes; Open release page (khi có bản mới) | — | `/api/market`, `/api/app/latest` | — | — |
-| **Release notes** | Lịch sử phiên bản | 0.1.0 → 0.4.0 | — | — | (nhúng trong app) | — | — |
+| **Release notes** | Lịch sử phiên bản | 0.1.0 → 0.5.0 | — | — | (nhúng trong app) | — | — |
 | **Search** (dialog) | Tìm mã | symbol, tên, phân loại | Mở chi tiết | — | `/api/symbols?q=` | gõ (debounce) | — |
 | **Notifications** (nền) | Cảnh báo khi app đóng | Tiêu đề (mã, loại, slot RVOL), thời gian NZ, "delayed SIP" | Chạm thì mở mã | Theo settings | `/api/alerts?limit=100` | JobScheduler ~15′ (Android có thể trì hoãn) | 🟦 chưa kiểm chứng trên máy thật; không realtime |
 
@@ -61,7 +62,7 @@
 ### 16.3 Ảnh chụp màn hình
 - **Android:** ⬜ Không có ảnh chụp. Claude không build/chạy được app trong sandbox (Google Maven bị chặn; không có emulator), và chưa nhận ảnh từ điện thoại thật. **Không tạo ảnh minh hoạ giả.**
   - Đề nghị: chủ sở hữu chụp 6–8 màn hình (Dashboard, Scanner, Detail, Alerts, Settings, About) và gửi vào repo `docs/review/screenshots/android-*.png`.
-- **Web:** ✅ Ảnh thật của Web Dashboard v0.9.0 chụp bằng Chromium headless (Playwright), **dữ liệu SYNTHETIC** (`seed-synthetic`, mã SYNA…SYNH), lưu tại `docs/review/screenshots/web-*.png`:
+- **Web:** ✅ Ảnh thật của Web Dashboard (chụp ở v0.9.0; giao diện web không đổi ở v0.10.0) chụp bằng Chromium headless (Playwright), **dữ liệu SYNTHETIC** (`seed-synthetic`, mã SYNA…SYNH), lưu tại `docs/review/screenshots/web-*.png`:
   - desktop 1280×900: candidates, intraday, alerts, symbol, evaluation, backtest, about;
   - mobile 390×844: candidates, backtest.
 
@@ -164,10 +165,10 @@ Các tab: **Candidates** (bảng, sort, CSV export, chọn phiên, include eligi
 - *Thị trường đóng cửa?* Intraday worker bỏ qua ngoài phiên, nên không có alert. App hiển thị CLOSED + lý do.
 - *Bỏ sót?* **Có**:
   1. chỉ top 10 mã;
-  2. mỗi lần chạy chỉ xét **bar mới nhất** (2/3 số bar không được đánh giá, §8);
+  2. ~~mỗi lần chạy chỉ xét bar mới nhất~~: **đã sửa ở v0.10.0**, nay xét mọi bar mới;
   3. alert bị suppress do cooldown sẽ không thành thông báo.
 - *Gửi khi app đóng hoàn toàn?*
   - **Có**, nếu bật trong Settings và Android không chặn: JobScheduler chạy cả khi app không mở.
   - Nếu người dùng "Force stop" app, Android huỷ job cho tới khi app được mở lại.
   - 🟦 chưa kiểm chứng trên máy thật.
-- *Độ trễ đo được?* ⬜ chưa có dữ liệu thật.
+- *Độ trễ đo được?* ⬜ chưa có dữ liệu thật. Từ v0.10.0 mỗi alert ghi `detect_latency_s` và app hiển thị nó, nên sẽ đo được từ phiên 27/11.
