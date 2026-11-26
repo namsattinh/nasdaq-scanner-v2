@@ -95,7 +95,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun logout(reason: String? = null) {
         tokens.clear(); _loggedIn.value = false; _loginError.value = reason
-        listOf(market, ranking, intraday, alerts, watchlist, evaluation, searchResults).forEach { it.value = Load() }
+        market.value = Load(); ranking.value = Load(); intraday.value = Load(); alerts.value = Load()
+        watchlist.value = Load(); evaluation.value = Load(); searchResults.value = Load()
         detail.value = null
     }
 
