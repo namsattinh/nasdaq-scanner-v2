@@ -39,7 +39,7 @@ To re-run it or continue after a stop, run `bash ~/nasdaq-scanner-v2/deploy/oci/
 ## 2. Day-to-day (browser only)
 - Dashboard: `https://<your-domain>` with the token.
 - New release: Actions → **Release** → `vX.Y.Z`, which must match `scanner/__init__.py`. Then Actions → **Deploy** → `deploy`, the version, the SHA256 from the release, and confirm `I APPROVE deploy vX.Y.Z`. Run it outside market hours.
-- Rollback: Actions → Deploy → `rollback`, the previous version, and confirm `I APPROVE rollback vX.Y.Z`. This is code only and is refused if the schema is incompatible.
+- Rollback: Actions → Deploy → `rollback`, the previous version, and confirm `I APPROVE rollback vX.Y.Z`. This is code only and is refused if the schema is incompatible. `rollback` switches to ANY release already installed on the VM, older or newer, so going forward again after a rollback is also `rollback <newer version>`. `deploy` of an installed version is refused because releases are immutable.
 - Monitoring: Actions → **Verify production** runs twice per trading day. If a run fails, GitHub e-mails you.
 
 ## 3. Admin (Cloud Shell, admin key stored in `~/.nasdaq-scanner-v2`)
