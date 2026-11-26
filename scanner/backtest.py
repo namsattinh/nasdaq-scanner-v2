@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from array import array
 import math
 import os
 import sqlite3
@@ -50,6 +51,7 @@ SPLIT_RATIOS = (2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 50)
 HIST_MIN, HIST_MAX, HIST_STEP = -1.0, 2.0, 0.0025
 N_BINS = int(round((HIST_MAX - HIST_MIN) / HIST_STEP))
 SAMPLE_MOD = 10                        # keep events whose hash % 10 == 0 (10 % sample)
+NAN = float("nan")
 MIN_GROUP_N = 30                       # below this a group is reported with "insufficient_sample"
 CHECKPOINT_EVERY = 400
 
@@ -88,18 +90,22 @@ class Stat:
         elif net < 0:
             self.neg -= net
         if self.hist is None:
-            self.hist = [0] * N_BINS
+            self.hist = array("I", bytes(4 * N_BINS))           # 4 bytes per bin (compact)
         b = int((min(max(net, HIST_MIN), HIST_MAX - 1e-12) - HIST_MIN) / HIST_STEP)
         self.hist[b] += 1
 
     def merge_dict(self) -> dict:
-        return {k: getattr(self, k) for k in self.__slots__}
+        d = {k: getattr(self, k) for k in self.__slots__}
+        d["hist"] = list(self.hist) if self.hist is not None else None
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> "Stat":
         st = cls()
         for k in cls.__slots__:
             setattr(st, k, d[k])
+        if st.hist is not None:
+            st.hist = array("I", st.hist)
         return st
 
     def quantile(self, q: float) -> float | None:
@@ -271,8 +277,11 @@ class _State:
     pairs: dict = field(default_factory=dict)
     session_market: dict = field(default_factory=dict)  # session -> [sum change, count]
     session_bench: dict = field(default_factory=dict)   # session -> {h: [sum net, n]}
-    candidate_events: list = field(default_factory=list)  # (session, score, symbol, {h: net})
-    sample: list = field(default_factory=list)          # (session_idx, features, {h: net})
+    candidate_events: list = field(default_factory=list)  # (session, score, symbol, (net per HOLDING_PERIODS))
+    # 10 % sample stored column-wise in float arrays (NaN = unavailable): ~76 bytes/event instead of ~1 KB.
+    sample_idx: list = field(default_factory=lambda: array("H"))
+    sample_feat: dict = field(default_factory=lambda: {f: array("f") for f in SAMPLE_FEATURES})
+    sample_ret: dict = field(default_factory=lambda: {str(h): array("f") for h in HOLDING_PERIODS})
     counts: dict = field(default_factory=lambda: {"events": 0, "excluded_corporate_action": 0,
                                                   "missing_entry_bar": 0, "no_next_session": 0})
     symbols: int = 0
@@ -365,9 +374,14 @@ def run_backtest(conn: sqlite3.Connection, cal: MarketCalendar, settings, cfg: B
                     if lab is not None:
                         _add(st.groups, f"{dim}:{lab}", h, o)
             if m["candidate"]:
-                st.candidate_events.append((sess, sc, sym, {str(h): (o[0] if o else None) for h, o in out.items()}))
+                st.candidate_events.append((sess, sc, sym, tuple(out[h][0] if out[h] else None for h in HOLDING_PERIODS)))
             if int(hashlib.md5(f"{sym}{sess}".encode(), usedforsecurity=False).hexdigest(), 16) % SAMPLE_MOD == 0:
-                st.sample.append((i, feats, {str(h): (o[0] if o else None) for h, o in out.items()}))
+                st.sample_idx.append(i)
+                for f in SAMPLE_FEATURES:
+                    v = feats.get(f)
+                    st.sample_feat[f].append(NAN if v is None else v)
+                for h in HOLDING_PERIODS:
+                    st.sample_ret[str(h)].append(out[h][0] if out[h] else NAN)
         st.done_symbols.append(sym)
         since_ck += 1; processed_now += 1
         if checkpoint_path and since_ck >= CHECKPOINT_EVERY:
@@ -385,7 +399,11 @@ def run_backtest(conn: sqlite3.Connection, cal: MarketCalendar, settings, cfg: B
 
 def _save_checkpoint(path: str, key: str, st: _State) -> None:
     tmp = path + ".tmp"
-    d = asdict(st)
+    d = {"done_symbols": st.done_symbols, "session_market": st.session_market, "session_bench": st.session_bench,
+         "candidate_events": st.candidate_events, "counts": st.counts, "symbols": st.symbols,
+         "sample_idx": list(st.sample_idx),
+         "sample_feat": {k: [None if v != v else v for v in a] for k, a in st.sample_feat.items()},
+         "sample_ret": {k: [None if v != v else v for v in a] for k, a in st.sample_ret.items()}}
     for coll in ("groups", "pairs"):
         d[coll] = {g: {str(h): s.merge_dict() for h, s in hs.items()} for g, hs in getattr(st, coll).items()}
     Path(tmp).write_text(json.dumps({"key": key, "state": d}))
@@ -393,11 +411,14 @@ def _save_checkpoint(path: str, key: str, st: _State) -> None:
 
 
 def _load_state(d: dict) -> _State:
-    st = _State(**{k: v for k, v in d.items() if k not in ("groups", "pairs")})
+    st = _State(done_symbols=d["done_symbols"], session_market=d["session_market"], session_bench=d["session_bench"],
+                candidate_events=[(e[0], e[1], e[2], tuple(e[3])) for e in d["candidate_events"]],
+                counts=d["counts"], symbols=d["symbols"])
+    st.sample_idx = array("H", d["sample_idx"])
+    st.sample_feat = {k: array("f", [NAN if v is None else v for v in a]) for k, a in d["sample_feat"].items()}
+    st.sample_ret = {k: array("f", [NAN if v is None else v for v in a]) for k, a in d["sample_ret"].items()}
     for coll in ("groups", "pairs"):
         setattr(st, coll, {g: {int(h): Stat.from_dict(s) for h, s in hs.items()} for g, hs in d[coll].items()})
-    st.candidate_events = [tuple(e) for e in st.candidate_events]
-    st.sample = [tuple(e) for e in st.sample]
     return st
 
 
@@ -462,46 +483,49 @@ def _report(st: _State, cfg: BacktestConfig, sessions: list[str], sig_idx: list[
                 if max(s.n for s in hs.values()) >= min_n}
 
     regimes = _regimes(st, sessions)
+    idx, F, R = st.sample_idx, st.sample_feat, st.sample_ret
+    nS = len(idx)
+
+    def ok(v):
+        return v == v                                    # not NaN
+
     reg_groups: dict = {}
-    # Regime breakdown from the sample (session index kept per event).
-    for i, feats, rets in st.sample:
-        rg = regimes.get(sessions[i])
+    for j in range(nS):                                  # regime breakdown from the sample (session index kept)
+        rg = regimes.get(sessions[idx[j]])
         if not rg:
             continue
         for part in rg.split("|"):
             for h in H:
-                r = rets.get(h)
-                if r is not None:
+                r = R[h][j]
+                if ok(r):
                     _add(reg_groups, f"regime:{part}", int(h), (r, r + cfg.round_trip(), 0.0, 0.0))
+
+    def pairs(xs, ys, sel=None):
+        pts = [(xs[j], ys[j]) for j in range(nS) if ok(xs[j]) and ok(ys[j]) and (sel is None or sel(idx[j]))]
+        return [p[0] for p in pts], [p[1] for p in pts]
 
     # Information coefficient + walk-forward on the sample (chronological split).
     cut_i = sig_idx[int(len(sig_idx) * cfg.in_sample_fraction)] if sig_idx else 0
     ic, wf = {}, {}
     for name in SAMPLE_FEATURES:
-        ic[name] = {}
-        for h in ("1", "5", "10"):
-            pts = [(f[name], r[h]) for _, f, r in st.sample if f.get(name) is not None and r.get(h) is not None]
-            ic[name][h] = _spearman([p[0] for p in pts], [p[1] for p in pts])
+        ic[name] = {h: _spearman(*pairs(F[name], R[h])) for h in ("1", "5", "10")}
+    band_lo = {"0-20": 0, "20-40": 20, "40-60": 40, "60-80": 60, "80-100": 80}
     for part, sel in (("in_sample", lambda i: i < cut_i), ("out_of_sample", lambda i: i >= cut_i)):
         wf[part] = {}
         for h in ("1", "5", "10"):
-            pts = [(f["score"], r[h]) for i, f, r in st.sample if sel(i) and f.get("score") is not None and r.get(h) is not None]
+            xs, ys = pairs(F["score"], R[h], sel)
             bands = {}
             for lab_hi, lab in zip(SCORE_B[0], SCORE_B[1]):
-                lo_v = {"0-20": 0, "20-40": 20, "40-60": 40, "60-80": 60, "80-100": 80}[lab]
-                vals = [r for s_, r in pts if lo_v <= s_ < lab_hi]
+                vals = [y for x, y in zip(xs, ys) if band_lo[lab] <= x < lab_hi]
                 bands[lab] = {"n": len(vals), "mean_net": round(sum(vals) / len(vals), 6) if vals else None}
-            wf[part][h] = {"ic_score": _spearman([p[0] for p in pts], [p[1] for p in pts]), "bands": bands}
+            wf[part][h] = {"ic_score": _spearman(xs, ys), "bands": bands}
     # Feature correlation matrix (redundancy) on the sample.
     corr = {}
     for a, b in combinations(SAMPLE_FEATURES, 2):
-        pts = [(f[a], f[b]) for _, f, _ in st.sample if f.get(a) is not None and f.get(b) is not None]
-        c = _pearson([p[0] for p in pts], [p[1] for p in pts])
+        c = _pearson(*pairs(F[a], F[b]))
         if c is not None:
             corr[f"{a}~{b}"] = c
     redundant = sorted([k for k, v in corr.items() if abs(v) >= 0.8])
-    # Weight sensitivity: IC of the score with each component removed is not computable from stored scores
-    # alone, so report the per-component IC (above) and the score IC per split instead (documented).
 
     strategy = _strategy(st, cfg, sessions)
     all_elig = st.groups.get("all_eligible", _hset())
@@ -526,7 +550,7 @@ def _report(st: _State, cfg: BacktestConfig, sessions: list[str], sig_idx: list[
             "sessions_total": len(sessions), "signal_sessions": len(sig_idx),
             "first_signal_session": sessions[sig_idx[0]] if sig_idx else None,
             "last_signal_session": sessions[sig_idx[-1]] if sig_idx else None,
-            "symbols": st.symbols, **st.counts, "sample_events": len(st.sample),
+            "symbols": st.symbols, **st.counts, "sample_events": nS,
             "candidate_events": len(st.candidate_events),
         },
         "holding_periods": list(HOLDING_PERIODS),
@@ -567,10 +591,11 @@ def _report(st: _State, cfg: BacktestConfig, sessions: list[str], sig_idx: list[
 
 def _strategy(st: _State, cfg: BacktestConfig, sessions: list[str]) -> dict:
     h = str(cfg.hold)
+    k_h = HOLDING_PERIODS.index(cfg.hold)
     by_sess: dict[str, list] = {}
     for sess, sc, sym, rets in st.candidate_events:
-        if rets.get(h) is not None and sc is not None:
-            by_sess.setdefault(sess, []).append((sc, sym, rets[h]))
+        if rets[k_h] is not None and sc is not None:
+            by_sess.setdefault(sess, []).append((sc, sym, rets[k_h]))
     entries = [s for s in sessions if s in by_sess or s in st.session_bench]
     eq, bench, curve, rets_s, rets_b = 1.0, 1.0, [], [], []
     for k in range(0, len(entries), cfg.hold):                # non-overlapping: one cohort every `hold` sessions
