@@ -67,7 +67,7 @@ fun StateBadge(state: String?) {
     val c = stateColor(state)
     Surface(shape = RoundedCornerShape(6.dp), color = c.copy(alpha = 0.16f)) {
         Text(States.info(state)?.label ?: state, color = c, style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))   // wraps, never cut
     }
 }
 
