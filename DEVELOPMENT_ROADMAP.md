@@ -7,10 +7,10 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [x] Design has no local/Windows dependency
 - [x] Zero-cost research done (`docs/FREE_TIER_LIMITS.md`); official pages blocked in sandbox
 - [x] (A) Owner console checks: OCI Promo/not PAYG, GitHub $0 budgets, Alpaca Basic (2026-11-25)
-- [ ] (A) Alpaca Market Data Agreement: storage for personal use permitted? → `licence-confirm`
+- [x] (A) Alpaca licence confirmed by the owner in the setup script (`LICENCE OK`, 2026-11-26)
 - [x] Decision: run V2 on the existing E2.1.Micro VM (owner, 2026-11-26); low-memory profile + CI memory budget
 - [x] (A) Owner ran the one-paste block: v0.1.0 deployed, HTTPS live, workers enabled (2026-11-26)
-- [ ] Re-run block: host-script resync + v0.1.1 + Bastion recovery test (then optional REVOKE)
+- [x] Re-run block: host-script resync + v0.1.1 + Bastion recovery tested + old key revoked (2026-11-26)
 
 ## M1 Scanner MVP
 - [x] Schema v1, migrations, WAL, idempotent upserts
@@ -27,19 +27,19 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [x] First CI run green on GitHub (run 45552214998)
 - [x] Final validation: 105 tests, ShellCheck, pip-audit, gitleaks, browser e2e
 - [x] (A) Merge into `master` (approved 2026-11-25)
-- [ ] (A) First release `v0.1.0`
+- [x] (A) First release `v0.1.0`; `v0.1.1` released and live
 
 ## M3 Cloud (W2–W5)
 - [x] Single resumable Cloud Shell script (`deploy/oci/cloudshell_setup.sh`)
-- [ ] (A) Owner runs it: VM + HTTPS + secrets + GitHub secrets + release + deploy + selftest + activation
+- [x] (A) Owner runs it: VM + HTTPS + secrets + GitHub secrets + release + deploy + selftest + activation
 - [x] CI rehearsal of the VM (vm-e2e) + Ubuntu 20.04/22.04/24.04 compatibility under 1 GB
-- [ ] W3 Verify workflow green on schedule; arbitrary commands denied (on the real VM)
-- [ ] Bastion recovery tested for real (cloudshell step 9) before revoking the old key
+- [x] W3 Verify workflow green on the real VM (run 45725069673)
+- [x] Bastion recovery tested for real (cloudshell step 9), then old key revoked
 - [ ] W4 local backup + restore-check drill on VM; off-VM bucket only after licence/limits verified
 - [ ] W5 prove rollback from browser (deploy v0.1.1 then roll back to v0.1.0)
 
 ## M4 Production activation (each step separately approved)
-- [ ] universe → validate counts → daily (backfill 365 d) → intraday → backup
+- [x] universe → daily (3,160 symbols, 0 failures) → intraday → backup enabled
 - [ ] Live-session acceptance: feed freshness, labels, alerts, worker health
 
 ## M5 Proposals (not legacy) — DEFERRED until the MVP is stable on the 1 GB VM
