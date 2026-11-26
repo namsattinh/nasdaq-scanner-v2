@@ -199,6 +199,11 @@ Hard limits (never waived by this directive):
   - R5: market-context sources (licence check first).
 
 ## Blockers / owner actions
+- **2026-11-26 23:36 UTC: GitHub Actions jobs fail within 1–2 s with no log** (Android release run, the master push run and Verify).
+  - Most likely the private repo's monthly free minutes (2,000) are exhausted and the $0 budget blocks further jobs, so no money is spent. The owner must confirm under Settings → Billing → Usage.
+  - Effect: no CI, release, deploy or Verify until the quota resets. Production keeps running v0.10.0, because the VM timers do not depend on Actions.
+  - Pending once the quota is back: deploy v0.11.0 then v0.12.0 (releases exist or are merged), release Android 0.6.0 (merged #28), update `app_release.json`.
+  - Fix applied: `ci.yml` now runs on PRs plus master pushes only (no duplicate branch-push runs), and the 3-OS matrix runs on master/dispatch only. This cuts usage per PR by about 2–4×.
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
 - If a scheduled Verify email turns red, open the run log, or re-run the Cloud Shell block (it is resumable and idempotent).
 

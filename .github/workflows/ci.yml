@@ -1,7 +1,10 @@
 name: CI
+# GitHub Free minutes: PR branches are tested by the pull_request run only (a branch push used to run the full
+# CI a second time). master is tested on push (post-merge check). The 3-OS compatibility matrix runs on master
+# and on manual dispatch only; PRs run test, gitleaks, memory-budget and vm-e2e.
 on:
   push:
-    branches: ["**"]
+    branches: [master]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -122,7 +125,7 @@ jobs:
     # The real VM's Ubuntu release is not known in advance: prove the release works on all supported LTS
     # releases inside a container limited to 1 GB RAM (no extra swap).
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
