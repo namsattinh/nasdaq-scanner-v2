@@ -45,6 +45,16 @@ class MainActivity : ComponentActivity() {
                 if (!loggedIn) return@LaunchedEffect
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.runRefreshLoop() }
             }
+            // Status/navigation bar icons follow the APP theme (not the phone's), so they stay readable in dark mode.
+            val dark = when (theme) { "dark" -> true; "light" -> false; else -> androidx.compose.foundation.isSystemInDarkTheme() }
+            LaunchedEffect(dark) {
+                val transparent = android.graphics.Color.TRANSPARENT
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(transparent)
+                        else androidx.activity.SystemBarStyle.light(transparent, transparent),
+                    navigationBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(transparent)
+                        else androidx.activity.SystemBarStyle.light(transparent, transparent))
+            }
             ScannerTheme(theme) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { AppRoot(vm) }
             }

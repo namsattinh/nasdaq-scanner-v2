@@ -92,6 +92,8 @@ data class Metrics(
     val mfi14: Double? = null,
     val signals: Signals? = null,
     val score: ScoreInfo? = null,
+    /** Experimental research layer (backend ≥ 0.12.0); null on older scans. */
+    val setup: SetupBlock? = null,
     // intraday
     val barTs: String? = null,
     val slotEt: String? = null,

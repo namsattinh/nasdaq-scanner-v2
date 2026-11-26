@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import nz.nst.nasdaqscanner.core.Fmt
+import nz.nst.nasdaqscanner.core.States
 import nz.nst.nasdaqscanner.core.Signals
 
 @Composable
@@ -50,6 +51,14 @@ fun DetailScreen(vm: AppViewModel) {
             }
             BadgeRow(signalBadges(r))
         }
+        // Simple mode (default): the research state explained first. Advanced: every indicator below the chart.
+        val advanced by vm.detailAdvanced.collectAsState()
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(!advanced, { vm.setDetailAdvanced(false) }, { Text("Simple", maxLines = 1) })
+            Spacer(Modifier.width(6.dp))
+            FilterChip(advanced, { vm.setDetailAdvanced(true) }, { Text("Advanced", maxLines = 1) })
+        }
+        SetupCard(st.setup?.latest, st.row?.price ?: st.bars.data?.bars?.lastOrNull()?.close)
         Row(Modifier.padding(vertical = 6.dp)) {
             FilterChip(st.timeframe == "1Day", { vm.setDetailTimeframe("1Day") }, { Text("Daily") })
             Spacer(Modifier.width(6.dp))
@@ -66,7 +75,16 @@ fun DetailScreen(vm: AppViewModel) {
                 style = MaterialTheme.typography.labelSmall)
         }
         val r = st.row
-        if (r == null) {
+        if (!advanced) {
+            st.setup?.history?.takeIf { it.size > 1 }?.let { h ->
+                SectionTitle("State history (latest first)")
+                h.take(10).forEach { x -> Text("${x.sessionDate} · ${States.info(x.state)?.label ?: "no state"}",
+                    style = MaterialTheme.typography.bodySmall) }
+            }
+            Text("Switch to Advanced for every indicator and the composite-score breakdown.",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp))
+        } else if (r == null) {
             Text("Scanner metrics appear here when this stock is in the latest daily ranking or intraday top 10.",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         } else {

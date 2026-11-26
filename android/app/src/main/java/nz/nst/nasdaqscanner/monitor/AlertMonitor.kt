@@ -115,6 +115,7 @@ object AlertMonitor {
     fun title(a: Alert, sev: Severity): String = when (a.kind) {
         "intraday_volume" -> "${if (sev == Severity.CRITICAL) "⚠ " else ""}${a.symbol}: unusual volume (slot RVOL ${Fmt.ratio(AlertRules.rvolSlot(a))})"
         "daily_candidate" -> "${a.symbol}: daily scanner candidate"
+        "setup" -> "${a.symbol}: ${nz.nst.nasdaqscanner.core.States.info(AlertRules.setupState(a))?.label ?: "research state changed"}"
         else -> "${a.symbol}: ${a.kind.replace('_', ' ')}"
     }
 

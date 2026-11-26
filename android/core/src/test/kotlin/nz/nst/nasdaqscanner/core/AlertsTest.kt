@@ -25,6 +25,9 @@ class AlertsTest {
         assertEquals(Severity.WARNING, AlertRules.severity(alert(1, rvol = 9.0, quality = "low_price")))
         assertEquals(Severity.INFO, AlertRules.severity(alert(1, kind = "daily_candidate")))
         assertEquals(Severity.INFO, AlertRules.severity(alert(1, kind = "something_new")))
+        val setup = alert(1, kind = "setup", rvol = null, spike = null).copy(
+            details = JsonObject(mapOf("state" to JsonPrimitive("FAILED SETUP"))))
+        assertEquals(Severity.WARNING, AlertRules.severity(setup)); assertEquals("FAILED SETUP", AlertRules.setupState(setup))
         // Missing details fall back to the alert score for intraday RVOL; null stays WARNING (never "critical by default").
         assertEquals(Severity.WARNING, AlertRules.severity(alert(1, rvol = null, spike = null).copy(score = null)))
     }

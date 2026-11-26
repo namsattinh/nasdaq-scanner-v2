@@ -132,15 +132,17 @@ fun MainScreen(vm: AppViewModel) {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (top == null) { BrandLogo(28); Spacer(Modifier.width(8.dp)) }
+                        val bigFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
+                        if (top == null && !bigFont) { BrandLogo(28); Spacer(Modifier.width(8.dp)) }
                         Text(when (top) {
                             is Route.Detail -> top.symbol
                             Route.Analytics -> "Signal Analytics"
                             Route.Backtest -> "Backtesting"
                             Route.About -> "About"
                             Route.ReleaseNotes -> "Release Notes"
-                            null -> if (tab == Tab.DASHBOARD) "NASDAQ Scanner" else tab.label
-                        }, fontWeight = FontWeight.SemiBold)
+                            null -> tab.title
+                        }, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -153,9 +155,17 @@ fun MainScreen(vm: AppViewModel) {
             )
         },
         bottomBar = {
+            // Labels only when they fit: with a large font scale or a narrow screen the bar shows icons only
+            // (each icon keeps its content description for TalkBack). Font scaling itself is never disabled.
+            val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+            val showLabels = androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.3f && cfg.screenWidthDp >= 360
             NavigationBar {
                 Tab.entries.forEach { t ->
-                    NavigationBarItem(selected = tab == t && top == null, onClick = { vm.selectTab(t) }, label = { Text(t.label) },
+                    NavigationBarItem(selected = tab == t && top == null, onClick = { vm.selectTab(t) },
+                        label = if (showLabels) {
+                            { Text(t.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                        } else null,
+                        alwaysShowLabel = showLabels,
                         icon = {
                             val ic = when (t) {
                                 Tab.DASHBOARD -> Icons.Filled.Home; Tab.SCANNER -> Icons.AutoMirrored.Filled.List

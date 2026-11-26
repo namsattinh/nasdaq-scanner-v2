@@ -121,6 +121,9 @@ class Prefs(context: Context) {
     var lastMonitorResult: String
         get() = p.getString("monitor_last_result", "never") ?: "never"
         set(v) { p.edit().putString("monitor_last_result", v).apply() }
+    var detailAdvanced: Boolean
+        get() = p.getBoolean("detail_advanced", false)
+        set(v) { p.edit().putBoolean("detail_advanced", v).apply() }
     var watchlistCache: Set<String>
         get() = p.getStringSet("watch_cache", emptySet()) ?: emptySet()
         set(v) { p.edit().putStringSet("watch_cache", v).apply() }
