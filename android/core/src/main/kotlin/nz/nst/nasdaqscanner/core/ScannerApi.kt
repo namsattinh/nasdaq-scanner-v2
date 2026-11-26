@@ -1,0 +1,157 @@
+package nz.nst.nasdaqscanner.core
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNamingStrategy
+import kotlinx.serialization.serializer
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/** Result of an API call: the app renders Success, Unauthorized (back to login), Offline and Failure distinctly. */
+sealed interface ApiResult<out T> {
+    data class Success<T>(val value: T) : ApiResult<T>
+    data object Unauthorized : ApiResult<Nothing>
+    data class Offline(val reason: String) : ApiResult<Nothing>
+    data class Failure(val httpCode: Int?, val message: String) : ApiResult<Nothing>
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+val ScannerJson: Json = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    coerceInputValues = true
+    namingStrategy = JsonNamingStrategy.SnakeCase
+}
+
+/**
+ * Client for the NASDAQ Scanner V2 backend. Only this backend is contacted; no market-data vendor keys
+ * exist in the app. The bearer token is attached per request and is never logged or put in errors.
+ * Production base URLs must be HTTPS (enforced here and by the Android network security config).
+ */
+class ScannerApi(
+    baseUrl: String,
+    private val tokenProvider: () -> String?,
+    client: OkHttpClient? = null,
+    allowCleartextForTests: Boolean = false,
+) {
+    private val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl().also {
+        require(it.isHttps || allowCleartextForTests) { "backend URL must use HTTPS" }
+    }
+    private val http: OkHttpClient = client ?: OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    suspend fun market() = get<MarketResponse>("api/market")
+    suspend fun candidates(date: String? = null, includeEligible: Boolean = false) =
+        get<CandidatesResponse>("api/candidates", buildMap {
+            date?.let { put("date", it) }
+            if (includeEligible) put("include_eligible", "true")
+        })
+    suspend fun ranking(date: String? = null, limit: Int = 200, offset: Int = 0) =
+        get<RankingResponse>("api/ranking", buildMap {
+            date?.let { put("date", it) }
+            put("limit", limit.toString()); put("offset", offset.toString())
+        })
+    suspend fun intraday() = get<IntradayResponse>("api/intraday")
+    suspend fun bars(symbol: String, timeframe: String = "1Day", limit: Int = 120) =
+        get<BarsResponse>("api/symbols/${Symbols.normalize(symbol)}/bars",
+            mapOf("timeframe" to timeframe, "limit" to limit.toString()))
+    suspend fun search(query: String, limit: Int = 20) =
+        get<SearchResponse>("api/symbols", mapOf("q" to query.take(40), "limit" to limit.toString()))
+    suspend fun alerts(symbol: String? = null, kind: String? = null, includeSuppressed: Boolean = false, limit: Int = 200) =
+        get<AlertsResponse>("api/alerts", buildMap {
+            symbol?.let { put("symbol", Symbols.normalize(it)) }
+            kind?.let { put("kind", it) }
+            if (includeSuppressed) put("include_suppressed", "true")
+            put("limit", limit.toString())
+        })
+    suspend fun suppressAlert(id: Long, suppressed: Boolean): ApiResult<Unit> =
+        send("POST", "api/alerts/$id/suppress", ScannerJson.encodeToString(SuppressBody.serializer(), SuppressBody(suppressed)))
+    suspend fun watchlist() = get<WatchlistResponse>("api/watchlist")
+    suspend fun addWatch(symbol: String, note: String = ""): ApiResult<Unit> =
+        send("POST", "api/watchlist", ScannerJson.encodeToString(WatchBody.serializer(), WatchBody(Symbols.normalize(symbol), note.take(200))))
+    suspend fun removeWatch(symbol: String): ApiResult<Unit> =
+        send("DELETE", "api/watchlist/${Symbols.normalize(symbol)}", null)
+    suspend fun evaluation() = get<EvaluationResponse>("api/evaluation")
+
+    /** Checks a token without storing it: true only for HTTP 200 on an authenticated endpoint. */
+    suspend fun verifyToken(token: String): ApiResult<MarketResponse> =
+        execute(Request.Builder().url(url("api/market", emptyMap())).header("Authorization", "Bearer $token").get().build(),
+            serializer())
+
+    @Serializable private data class SuppressBody(val suppressed: Boolean)
+    @Serializable private data class WatchBody(val symbol: String, val note: String)
+
+    private fun url(path: String, query: Map<String, String>): HttpUrl {
+        val b = base.newBuilder()
+        path.split('/').filter { it.isNotEmpty() }.forEach { b.addPathSegment(it) }
+        query.forEach { (k, v) -> b.addQueryParameter(k, v) }
+        return b.build()
+    }
+
+    private suspend inline fun <reified T> get(path: String, query: Map<String, String> = emptyMap()): ApiResult<T> {
+        val token = tokenProvider() ?: return ApiResult.Unauthorized
+        return execute(Request.Builder().url(url(path, query)).header("Authorization", "Bearer $token").get().build(),
+            serializer())
+    }
+
+    private suspend fun send(method: String, path: String, jsonBody: String?): ApiResult<Unit> {
+        val token = tokenProvider() ?: return ApiResult.Unauthorized
+        val rb = jsonBody?.toRequestBody(JSON) ?: ByteArray(0).toRequestBody(null)
+        return when (val r = execute(Request.Builder().url(url(path, emptyMap())).header("Authorization", "Bearer $token")
+            .method(method, rb).build(), kotlinx.serialization.json.JsonElement.serializer())) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Unauthorized -> r
+            is ApiResult.Offline -> r
+            is ApiResult.Failure -> r
+        }
+    }
+
+    private suspend fun <T> execute(req: Request, ser: KSerializer<T>): ApiResult<T> = withContext(Dispatchers.IO) {
+        try {
+            http.newCall(req).execute().use { resp ->
+                when {
+                    resp.code == 401 || resp.code == 403 -> ApiResult.Unauthorized
+                    !resp.isSuccessful -> ApiResult.Failure(resp.code, "Server error ${resp.code}")
+                    else -> {
+                        val text = resp.body?.string() ?: ""
+                        try {
+                            ApiResult.Success(ScannerJson.decodeFromString(ser, text))
+                        } catch (e: kotlinx.serialization.SerializationException) {
+                            ApiResult.Failure(resp.code, "Unexpected response from server")
+                        } catch (e: IllegalArgumentException) {
+                            ApiResult.Failure(resp.code, "Unexpected response from server")
+                        }
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            // Message is the exception class only: never the URL, headers or token.
+            ApiResult.Offline(e.javaClass.simpleName)
+        }
+    }
+
+    companion object {
+        const val DEFAULT_BASE_URL = "https://nst-nasdaq-scanner.duckdns.org"
+        private val JSON = "application/json".toMediaType()
+    }
+}
+
+object Symbols {
+    private val RE = Regex("^[A-Z]{1,5}$")
+    fun normalize(s: String): String = s.trim().uppercase()
+    fun isValid(s: String): Boolean = RE.matches(normalize(s))
+}

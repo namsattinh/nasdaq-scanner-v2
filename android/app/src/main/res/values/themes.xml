@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NasdaqScanner" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/launch_background</item>
+    </style>
+    <color name="launch_background">#FFFFFFFF</color>
+    <color name="launch_background_dark">#FF111418</color>
+    <color name="ic_launcher_background">#FF0B3D66</color>
+</resources>

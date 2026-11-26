@@ -319,3 +319,17 @@ def test_offsite_backup_script_safety():
     assert "bucket delete" not in src and "object delete" not in src and "rm " not in src  # never deletes data
     assert r'inclusionPrefixes\":[\"db/\"]' in src                                           # retention only for V2 copies
     assert "USED < 15 * 1024 * 1048576" in src                                             # free-limit guard
+
+
+def test_android_signing_script_never_prints_or_replaces_keys():
+    src = (ROOT / "deploy" / "oci" / "android_signing_setup.sh").read_text()
+    for bad in ('echo "$ANDROID_KEYSTORE_PASSWORD', 'info "$ANDROID_KEY', 'echo "$SP', "set -x", "--body \"$"):
+        assert bad not in src
+    assert "-storepass:file" in src and "gh secret set ANDROID_KEYSTORE_B64" in src      # secrets via stdin/fd
+    assert "never replaces an existing key" in src and 'if [[ -f "$KS" && -f "$PW" ]]' in src
+    assert "--no-overwrite" in src and "umask 077" in src
+    wf = (ROOT / ".github" / "workflows" / "android.yml").read_text()
+    assert "secrets.ANDROID_KEYSTORE_B64" in wf and 'rm -f "$RUNNER_TEMP/release.jks"' in wf
+    assert "apksigner\" verify" in wf and "sha256sum" in wf
+    nsc = (ROOT / "android" / "app" / "src" / "main" / "res" / "xml" / "network_security_config.xml").read_text()
+    assert 'cleartextTrafficPermitted="false"' in nsc

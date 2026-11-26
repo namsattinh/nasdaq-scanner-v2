@@ -123,6 +123,15 @@ Hard limits (never waived by this directive):
   - Off-VM backup bucket: optional, owner decision.
 - Dashboard now labels buy/sell pressure explicitly as an estimate.
 
+## v0.5.0 (LIVE since 2026-11-26 ~14:25 NZDT; Deploy run 45735452285, Verify run 45735645545 green)
+- Advanced signals and the explainable composite score: `scanner/signals.py`, FORMULAS §Advanced signals.
+- New APIs: `/api/market`, `/api/ranking`, `/api/symbols?q=`. The weekly evaluation now includes score bands.
+- v0.4.0 (off-VM backup code) is included. The owner's one Cloud Shell run creates the bucket and the write-only credential.
+
+## Android app (Phase 3)
+- Code in `android/` (Kotlin + Jetpack Compose). CI is `.github/workflows/android.yml`. Install steps are in RUNBOOK §7.
+- Signed releases need the one-time `deploy/oci/android_signing_setup.sh`. The owner runs it in the same Cloud Shell block as the off-VM backup setup. It starts the first release, `android-v0.1.0`.
+
 ## Blockers / owner actions
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
 - If a scheduled Verify email turns red, open the run log, or re-run the Cloud Shell block (it is resumable and idempotent).

@@ -1,0 +1,88 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Version comes from the release tag (android-vX.Y.Z) via -PappVersionName; versionCode = X*10000+Y*100+Z.
+val appVersionName: String = (findProperty("appVersionName") as String?) ?: "0.1.0-dev"
+val appVersionCode: Int = appVersionName.substringBefore('-').split('.').let { p ->
+    if (p.size == 3 && p.all { it.toIntOrNull() != null }) p[0].toInt() * 10000 + p[1].toInt() * 100 + p[2].toInt() else 1
+}
+
+android {
+    namespace = "nz.nst.nasdaqscanner"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "nz.nst.nasdaqscanner"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = appVersionCode
+        versionName = appVersionName
+        buildConfigField("String", "BACKEND_URL", "\"https://nst-nasdaq-scanner.duckdns.org\"")
+    }
+    // Release signing only from CI secrets (never in git). Without them the release APK is unsigned
+    // and the release workflow refuses to publish it.
+    val ks = System.getenv("ANDROID_KEYSTORE_PATH")
+    signingConfigs {
+        if (!ks.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(ks)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            isDebuggable = false
+            if (!ks.isNullOrBlank()) signingConfig = signingConfigs.getByName("release")
+        }
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+        warningsAsErrors = false
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "OldTargetApi", "AndroidGradlePluginVersion")
+    }
+    packaging {
+        resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/previous-compilation-data.bin")
+    }
+}
+
+kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
+dependencies {
+    implementation(project(":core"))
+    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-process:2.8.7")
+    testImplementation("junit:junit:4.13.2")
+}
