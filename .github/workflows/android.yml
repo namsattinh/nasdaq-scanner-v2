@@ -1,0 +1,126 @@
+name: Android
+# Builds, tests and lints the NASDAQ Scanner Android app; on manual dispatch with a version it publishes a
+# SIGNED release APK (+ SHA256 + notes) to this private repo's GitHub Releases as tag android-vX.Y.Z.
+# Runs only when android/** or this file changes, to keep GitHub Free Actions minutes low.
+on:
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  push:
+    branches: [master]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version X.Y.Z (creates tag android-vX.Y.Z). Leave empty for a test build only."
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}-${{ inputs.version || 'build' }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - name: Toolchain (preinstalled JDK 17 + Android SDK on the runner)
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME/platforms" | tail -3
+      - name: Verify Gradle wrapper checksum is pinned
+        run: grep -q '^distributionSha256Sum=[0-9a-f]\{64\}$' android/gradle/wrapper/gradle-wrapper.properties
+      - name: Unit tests, lint, debug build
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Security checks on the APK (no vendor keys, HTTPS-only config, no debuggable release flags)
+        working-directory: android
+        run: |
+          apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          if unzip -p "$apk" 'classes*.dex' | grep -a -i -E 'ALPACA_(KEY|SECRET)|APCA-API' >/dev/null; then echo "vendor key strings in APK"; exit 1; fi
+          grep -q 'cleartextTrafficPermitted="false"' app/src/main/res/xml/network_security_config.xml
+          grep -q 'android:allowBackup="false"' app/src/main/AndroidManifest.xml
+          echo "APK size: $(du -h "$apk" | cut -f1)"
+      - name: Lint report summary
+        if: always()
+        working-directory: android
+        run: |
+          f=app/build/reports/lint-results-debug.txt
+          if [ -f "$f" ]; then tail -20 "$f"; fi
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.version != '' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - name: Validate version and immutability
+        env:
+          V: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must be X.Y.Z"; exit 1; }
+          if gh release view "android-v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "release exists (immutable)"; exit 1; fi
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - name: Signing key from secrets (never written to the repo)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then
+            echo "::error::Signing key not set up. Run deploy/oci/android_signing_setup.sh once in OCI Cloud Shell."; exit 1
+          fi
+          umask 077
+          printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          V: ${{ inputs.version }}
+        run: ./gradlew --no-daemon :core:test :app:lintRelease :app:assembleRelease -PappVersionName="$V"
+      - name: Verify signature, checksum
+        working-directory: android
+        env:
+          V: ${{ inputs.version }}
+        run: |
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -f "$apk" || { echo "release APK missing or unsigned"; ls -R app/build/outputs/apk; exit 1; }
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | grep -E 'Verified using|Signer #1 certificate SHA-256'
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$apk" "$RUNNER_TEMP/out/nasdaq-scanner-$V.apk"
+          (cd "$RUNNER_TEMP/out" && sha256sum "nasdaq-scanner-$V.apk" > "nasdaq-scanner-$V.apk.sha256" && cat ./*.sha256)
+          "$bt/apksigner" verify --print-certs "$apk" | grep 'SHA-256' | head -1 > "$RUNNER_TEMP/out/cert.txt"
+      - name: Publish GitHub Release
+        env:
+          V: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/out"
+          sha=$(cut -d' ' -f1 "nasdaq-scanner-$V.apk.sha256")
+          cert=$(sed 's/.*: //' cert.txt)
+          cat > notes.md <<EOF
+          NASDAQ Scanner for Android $V (commit $GITHUB_SHA).
+
+          Install: open this page on the phone, tap **nasdaq-scanner-$V.apk**, allow "install unknown apps" for
+          your browser if Android asks, then open the app and sign in with your dashboard token.
+
+          - APK SHA-256: \`$sha\`
+          - Signing certificate SHA-256: \`$cert\` (every update must show the same certificate)
+          - Data: delayed SIP from your own NASDAQ Scanner server; NOT realtime. No trading.
+          EOF
+          gh release create "android-v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "NASDAQ Scanner Android $V" --notes-file notes.md \
+            "nasdaq-scanner-$V.apk" "nasdaq-scanner-$V.apk.sha256"
+      - name: Remove key material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"

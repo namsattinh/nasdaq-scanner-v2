@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simple bar-chart mark (original artwork). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M34,64h8v14h-8z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M46,52h8v26h-8z" />
+    <path android:fillColor="#FF5FD38D" android:pathData="M58,40h8v38h-8z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M70,30h8v48h-8z" />
+</vector>
