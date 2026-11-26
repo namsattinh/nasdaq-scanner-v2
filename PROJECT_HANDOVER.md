@@ -95,16 +95,16 @@ Hard limits (never waived by this directive):
   - The universe, daily, intraday and backup timers are active.
   - The first daily run collected 3,160 symbols and 756,544 bars in about 2 minutes with 0 failures, and found 53 candidates for session 2026-11-25.
 - VM after the backfill: 520 MB RAM available, 52 MB swap used, 0 OOM kills, load 0.3, 39 GB disk free.
-- Open items:
-  - Verify was red only because the new backup worker had not run yet. Fixed in v0.1.1 with a 4-day grace period after enabling.
-  - Bastion recovery test failed (`kex closed`). Fixed by allowing any client CIDR plus retries, but it still needs a re-run. The old SSH key stays until Bastion is verified.
-  - Installer bug: `previous=current` was written on the first deploy. Fixed (`readlink -e`).
-  - Re-running the Cloud Shell block applies the host-script changes and deploys v0.1.1.
+- Re-run (2026-11-26, afternoon NZDT), all issues fixed in v0.1.1:
+  - Release v0.1.1 ✓, Deploy run 45724900131 ✓, Verify run 45725069673 ✓ (green), CI on `master` (69de3e8) ✓.
+  - Host scripts were resynced (HOST_HASH). The installer now records the previous release correctly.
+  - OCI Bastion managed-SSH login was TESTED and works. This is the verified recovery path.
+  - The old Windows key `ssh-key-2026-11-22.key` was REVOKED after Bastion was verified, and admin login was re-verified with the Cloud Shell RSA key. Windows is no longer needed.
+- Current state: v0.1.1 live; workers active; scheduled Verify runs read-only health checks.
 
 ## Blockers / owner actions
-1. Upload `ssh-key-2026-11-22.key` to Cloud Shell (one time).
-2. Run the one-paste block in OCI Cloud Shell (`docs/RUNBOOK.md` §1).
-3. Later: decide on the Alpaca licence and off-VM backup.
+- None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
+- If a scheduled Verify email turns red, open the run log, or re-run the Cloud Shell block (it is resumable and idempotent).
 
 ## Evidence
 - 2026-11-26 GitHub Actions run 45584063513 `memory-budget` (real cgroups, no swap, 3,500 symbols): backfill 45 MB, daily 48, intraday 62, backup 39, API 75 MB; offline install from release wheels OK.
