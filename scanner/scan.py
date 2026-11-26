@@ -7,6 +7,7 @@ from itertools import groupby
 from datetime import date, datetime, timedelta
 
 from . import indicators as ind
+from . import setups
 from . import signals as sig
 from .collector import completed_end
 from .db import iso, kv_get, kv_set, parse_iso, transaction
@@ -92,6 +93,8 @@ def metrics_for_session(sym: str, is_common: bool, bars: dict, window: list[str]
         seq = [_to_bar(r) for r in prior_rows] + [_to_bar(cur)]
         m["signals"] = sig.daily_signals(seq, complete)
         m["score"] = sig.score(m["rvol"], m["change_pct"], m["close_location"], m["signals"])
+        # Experimental research layer (R2): flags, separate bullish/bearish/risk scores, state (no previous state here).
+        m["setup"] = setups.analyse(seq, m)
     return m
 
 
@@ -107,6 +110,7 @@ def run_daily_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, now:
     for m in metrics:
         m["eligible"] = is_eligible(m["is_common"], m["price"], m["avg20_volume"], el)
         m["candidate"] = m["eligible"] and is_candidate(m, th)
+    _apply_previous_states(conn, cal, metrics, d)
     cands = sorted((m for m in metrics if m["candidate"]), key=rank_key)
     for i, m in enumerate(cands, 1):
         m["rank"] = i
@@ -136,12 +140,13 @@ def run_daily_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, now:
                    VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                 (run_id, m["symbol"], m.get("rank"), int(m["candidate"]), int(m["eligible"]), m["price"],
                  m["volume"], m["rvol"], m["change_pct"], m["avg20_volume"],
-                 json.dumps({k: m[k] for k in ("close_location", "cmf20", "mfi14", "signals", "score")})))
+                 json.dumps({k: m.get(k) for k in ("close_location", "cmf20", "mfi14", "signals", "score", "setup")})))
         for m in cands:
             insert_alert(conn, now, m["symbol"], "daily_candidate", d.isoformat(), iso(sess.close_utc),
                          m["rvol"], m["feed"], {"rank": m["rank"], "rvol": m["rvol"], "change_pct": m["change_pct"],
                                                 "price": m["price"], "volume": m["volume"]})
         stats["features_written"] = write_daily_features(conn, metrics, d.isoformat(), iso(now), iso(sess.close_utc))
+        stats["states"] = write_signal_states(conn, cal, metrics, d, now, sess.close_utc)
         # Intraday top-N (<=10) selection for the next session.
         conn.execute("DELETE FROM intraday_state")
         for m in cands[: settings.intraday_top_n]:
@@ -188,6 +193,58 @@ def write_daily_features(conn, metrics: list[dict], session_date: str, computed_
              sc.get("coverage"), int(bool(m.get("candidate"))), json.dumps(feats, separators=(",", ":"))))
         n += cur.rowcount
     return n
+
+
+def _apply_previous_states(conn, cal: MarketCalendar, metrics: list[dict], d: date) -> None:
+    """Re-decide each research state with the PREVIOUS session's stored state (needed for EXIT WATCH and age)."""
+    prev = cal.previous_sessions(d, 1)
+    if not prev:
+        return
+    rows = conn.execute("SELECT symbol, state, since, age FROM signal_states WHERE session_date=? AND setup_version=?",
+                        (prev[0].isoformat(), setups.SETUP_VERSION)).fetchall()
+    before = {r["symbol"]: r for r in rows}
+    for m in metrics:
+        su = m.get("setup")
+        if not su:
+            continue
+        p = before.get(m["symbol"])
+        su["state"] = setups.decide_state(m, su["flags"], su["scores"], p["state"] if p else None)
+        su["_prev"] = dict(p) if p else None
+
+
+def write_signal_states(conn, cal: MarketCalendar, metrics: list[dict], d: date, now: datetime, close_utc) -> dict:
+    """Insert-once research state per eligible symbol + a 'setup' alert on a transition INTO an alert state.
+    Returns counts per state."""
+    counts: dict = {}
+    for m in metrics:
+        su = m.get("setup")
+        if not m.get("eligible") or not su:
+            continue
+        stt = su["state"].get("state")
+        p = su.get("_prev")
+        same = p is not None and p["state"] == stt
+        since = p["since"] if same else d.isoformat()
+        age = (p["age"] or 0) + 1 if same else 1
+        sc = su["scores"]
+        detail = {"state": su["state"], "scores": sc,
+                  "flags": {k: v for k, v in su["flags"].items() if v not in (None, False)}}
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO signal_states(session_date,symbol,setup_version,state,since,age,bullish,bearish,risk,"
+            "strength,computed_at,detail_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (d.isoformat(), m["symbol"], setups.SETUP_VERSION, stt, since, age, sc.get("bullish"), sc.get("bearish"),
+             sc.get("risk"), sc.get("strength"), iso(now), json.dumps(detail, separators=(",", ":"), default=str)))
+        if stt:
+            counts[stt] = counts.get(stt, 0) + 1
+        su["state"]["since"], su["state"]["age"] = since, age
+        su.pop("_prev", None)
+        if cur.rowcount and stt in setups.ALERT_STATES and not same:
+            insert_alert(conn, now, m["symbol"], "setup", d.isoformat(), iso(close_utc), sc.get("bullish"), m["feed"],
+                         {"state": stt, "previous_state": p["state"] if p else None,
+                          "invalidation": su["state"].get("invalidation"),
+                          "invalidation_level": su["state"].get("invalidation_level"),
+                          "bullish": sc.get("bullish"), "bearish": sc.get("bearish"), "risk": sc.get("risk"),
+                          "price": m["price"], "note": "research state, not a trading instruction"})
+    return counts
 
 
 def alert_quality(price: float | None, volume: int | None) -> str:

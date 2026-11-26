@@ -49,7 +49,7 @@ def test_rerun_is_idempotent_and_alerts_deduped(conn, cal, settings):
     _load(conn, cal, settings, {("HOT", "1Day"): synth_daily(cal, "HOT", D, 30, last_vol=1_000_000, last_close=11)}, ["HOT"])
     run_daily_scan(conn, cal, settings, NOW)
     run_daily_scan(conn, cal, settings, NOW + timedelta(minutes=5))
-    assert conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM alerts WHERE kind='daily_candidate'").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM scan_results").fetchone()[0] == 1
 
 
@@ -200,3 +200,21 @@ def test_daily_features_snapshot_point_in_time(conn, cal, settings):
     again = run_daily_scan(conn, cal, settings, NOW)                       # re-scan: kept, not rewritten
     assert again["features_written"] == 0
     assert conn.execute("SELECT computed_at FROM daily_features WHERE symbol='HOT'").fetchone()[0] == first_at
+
+
+def test_signal_states_written_with_age_and_transition_alert(conn, cal, settings):
+    """R2: one research state per eligible symbol-session, insert-once, age carried over, alert only on transition."""
+    import json
+    seed_symbols(conn, ["HOT"])
+    _load(conn, cal, settings, {("HOT", "1Day"): synth_daily(cal, "HOT", D, 30, last_vol=1_000_000, last_close=11)}, ["HOT"])
+    out = run_daily_scan(conn, cal, settings, NOW)
+    row = conn.execute("SELECT state, since, age, detail_json FROM signal_states WHERE symbol='HOT'").fetchone()
+    assert row is not None and row[2] == 1 and isinstance(out["states"], dict)
+    detail = json.loads(row[3])
+    assert "supporting" in detail["state"] and detail["scores"]["version"] == "x1"
+    stored = json.loads(conn.execute("SELECT metrics_json FROM scan_results WHERE symbol='HOT'").fetchone()[0])
+    assert stored["setup"]["state"]["state"] == row[0]
+    n_setup = conn.execute("SELECT COUNT(*) FROM alerts WHERE kind='setup'").fetchone()[0]
+    run_daily_scan(conn, cal, settings, NOW)                                      # re-scan: nothing duplicated
+    assert conn.execute("SELECT COUNT(*) FROM alerts WHERE kind='setup'").fetchone()[0] == n_setup
+    assert conn.execute("SELECT COUNT(*) FROM signal_states").fetchone()[0] == 1

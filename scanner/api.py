@@ -187,6 +187,47 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"runs": [{**{k: r[k] for k in ("id", "created_at", "engine_version", "config_key", "status", "seconds")},
                           "config": json.loads(r["config_json"] or "{}")} for r in rows]}
 
+    @app.get("/api/setups", dependencies=auth)
+    def setups_list(state: str | None = Query(None, pattern=r"^[A-Z ]{3,24}$"), limit: int = Query(100, ge=1, le=500),
+                    conn=Depends(ro)):
+        """EXPERIMENTAL research states (R2) of the latest scanned session, with counts per state.
+        Ordered by state priority, then bullish score. Not trading instructions; not validated."""
+        from .setups import SETUP_VERSION, STATES
+        last = conn.execute("SELECT MAX(session_date) FROM signal_states WHERE setup_version=?", (SETUP_VERSION,)).fetchone()[0]
+        if last is None:
+            return {"session_date": None, "counts": {}, "rows": [], "note": "no research states yet (computed by the daily scan)"}
+        counts = {r[0]: r[1] for r in conn.execute(
+            "SELECT state, COUNT(*) FROM signal_states WHERE session_date=? AND setup_version=? AND state IS NOT NULL "
+            "GROUP BY state", (last, SETUP_VERSION))}
+        q = ("SELECT s.*, f.features_json FROM signal_states s LEFT JOIN daily_features f ON f.session_date=s.session_date "
+             "AND f.symbol=s.symbol WHERE s.session_date=? AND s.setup_version=? AND s.state IS NOT NULL")
+        args: list = [last, SETUP_VERSION]
+        if state:
+            q += " AND s.state=?"; args.append(state)
+        prio = {st: i for i, st in enumerate(STATES)}
+        rows = []
+        for r in conn.execute(q, args):
+            f = json.loads(r["features_json"]) if r["features_json"] else {}
+            rows.append({"symbol": r["symbol"], "state": r["state"], "since": r["since"], "age": r["age"],
+                         "bullish": r["bullish"], "bearish": r["bearish"], "risk": r["risk"], "strength": r["strength"],
+                         "price": f.get("price"), "change_pct": f.get("change_pct"), "rvol": f.get("rvol"),
+                         "score": f.get("score"), "detail": json.loads(r["detail_json"])})
+        rows.sort(key=lambda x: (prio.get(x["state"], 99), -(x["bullish"] or 0), x["symbol"]))
+        return {"session_date": last, "setup_version": SETUP_VERSION, "counts": counts, "rows": rows[:limit],
+                "note": "EXPERIMENTAL research states; not trading instructions; validation status per state is in the backtest"}
+
+    @app.get("/api/symbols/{symbol}/setup", dependencies=auth)
+    def symbol_setup(symbol: str, conn=Depends(ro)):
+        from .setups import SETUP_VERSION
+        symbol = _sym(symbol)
+        rows = conn.execute("SELECT session_date, state, since, age, bullish, bearish, risk, strength, detail_json "
+                            "FROM signal_states WHERE symbol=? AND setup_version=? ORDER BY session_date DESC LIMIT 20",
+                            (symbol, SETUP_VERSION)).fetchall()
+        hist = [{**{k: r[k] for k in ("session_date", "state", "since", "age", "bullish", "bearish", "risk", "strength")},
+                 "detail": json.loads(r["detail_json"])} for r in rows]
+        return {"symbol": symbol, "latest": hist[0] if hist else None,
+                "history": [{k: h[k] for k in ("session_date", "state", "bullish", "bearish", "risk")} for h in hist]}
+
     @app.get("/api/app/latest", dependencies=auth)
     def app_latest():
         """Latest published Android release (metadata shipped with the backend; no GitHub API call/token)."""

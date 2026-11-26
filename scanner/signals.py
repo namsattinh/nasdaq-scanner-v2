@@ -19,6 +19,7 @@ LIQUID_DOLLAR_VOLUME = 5_000_000          # avg20 close x volume, USD
 SCORE_VERSION = "1"
 OVEREXTENDED_ATR = 3.0                    # |close - SMA20| >= 3 ATR14: chase / stretch risk flag (not scored)
 OVEREXTENDED_PREV_ATR = 2.0               # ...and the previous close was already >= 2 ATR away (multi-day stretch)
+OVEREXTENDED_MIN_PCT = 0.08               # ...and >= 8 % from SMA20 (a calm uptrend with a tiny ATR is not a chase)
 
 # component -> max points (sum = 100); see score() for each formula
 WEIGHTS = {
@@ -122,8 +123,9 @@ def daily_signals(seq: Sequence[Bar], complete: bool) -> dict:
     if ext is None or prev is None:
         out["overextended_up"] = out["overextended_down"] = None
     else:
-        out["overextended_up"] = ext >= OVEREXTENDED_ATR and prev >= OVEREXTENDED_PREV_ATR
-        out["overextended_down"] = ext <= -OVEREXTENDED_ATR and prev <= -OVEREXTENDED_PREV_ATR
+        tr = out["trend_vs_sma20"] or 0.0
+        out["overextended_up"] = ext >= OVEREXTENDED_ATR and prev >= OVEREXTENDED_PREV_ATR and tr >= OVEREXTENDED_MIN_PCT
+        out["overextended_down"] = ext <= -OVEREXTENDED_ATR and prev <= -OVEREXTENDED_PREV_ATR and tr <= -OVEREXTENDED_MIN_PCT
     return out
 
 

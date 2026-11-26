@@ -196,7 +196,7 @@ def test_strategy_is_long_only_on_up_move_candidates(conn, cal, settings):
     assert rep["signal_evaluation"]["by_signal"]["daily_candidate"]["1"]["n"] == 1     # still evaluated
     picks = [p for row in rep["strategy"].get("equity_curve", []) for p in row["picks"]]
     assert "DROP" not in picks
-    assert rep["engine_version"] == "3"
+    assert rep["engine_version"] == "4"
 
 
 def test_overextension_flag_names():
@@ -252,7 +252,7 @@ def test_status_carries_compact_backtest_summary(conn, cal, settings):
     refresh_backtest(conn, cal, settings, force=True)
     lr = build_status(conn, settings)["workers"]["backtest"]["last_run"]
     msg = json.loads(lr["message"])
-    assert lr["status"] == "ok" and msg["engine"] == "3" and "verdicts" in msg and len(lr["message"]) < 1500
+    assert lr["status"] == "ok" and msg["engine"] == "4" and "verdicts" in msg and len(lr["message"]) < 1500
 
 
 def test_backtest_reruns_once_after_engine_upgrade(conn, cal, settings):
