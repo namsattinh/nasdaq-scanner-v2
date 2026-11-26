@@ -84,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         s = dataclasses.replace(s, db_path=args.db)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     for h in logging.getLogger().handlers:
-        h.addFilter(RedactFilter([s.alpaca_key_id, s.alpaca_secret_key]))
+        h.addFilter(RedactFilter([s.alpaca_key_id, s.alpaca_secret_key, s.backup_par_url]))
 
     if args.cmd == "token-new":
         tok = secrets.token_urlsafe(32)
@@ -185,17 +185,23 @@ def _run_worker(name: str, conn, s) -> dict:
         from .workers import run_intraday
         return run_intraday(conn, _client(s), s)
     if name == "backup":
-        from .backup import create_backup, record_backup, restore_drill, upload_oci
+        from .backup import UploadError, create_backup, record_backup, restore_drill, upload_oci, upload_par
         from .db import kv_set
         meta = create_backup(s.db_path, s.backup_dir, s.backup_keep_local)
-        remote = None
-        if s.backup_upload_enabled and s.backup_bucket:
+        remote, upload_error = None, None
+        if s.backup_par_url:
+            try:
+                remote = upload_par(meta["file"], s.backup_par_url)
+            except UploadError as e:     # the local backup is still valid; health-check reports this
+                upload_error = str(e)
+        elif s.backup_upload_enabled and s.backup_bucket:
             remote = upload_oci(meta["file"], s.backup_bucket)
         record_backup(conn, meta, uploaded=remote is not None, remote=remote)
+        kv_set(conn, "backup.offsite_error", upload_error or "")
         drill = restore_drill(meta, s.backup_dir)
         kv_set(conn, "backup.restore_drill", json.dumps(drill))
         meta.pop("counts", None)
-        return {**meta, "uploaded": remote is not None, "restore_drill": drill}
+        return {**meta, "uploaded": remote is not None, "upload_error": upload_error, "restore_drill": drill}
     raise ValueError(name)
 
 

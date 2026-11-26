@@ -72,6 +72,8 @@ class Settings:
     backup_keep_local: int = field(default_factory=lambda: _int("BACKUP_KEEP_LOCAL", 7))
     backup_bucket: str = field(default_factory=lambda: os.environ.get("BACKUP_BUCKET", ""))
     backup_upload_enabled: bool = field(default_factory=lambda: _bool("BACKUP_UPLOAD_ENABLED", False))
+    # Write-only OCI pre-authenticated request URL for off-VM backups (secret; root-only env file).
+    backup_par_url: str = field(default_factory=lambda: os.environ.get("BACKUP_PAR_URL", ""))
     lock_dir: str = field(default_factory=lambda: os.environ.get("SCANNER_LOCK_DIR", "data/locks"))
     thresholds: ScannerThresholds = field(default_factory=ScannerThresholds)
     eligibility: Eligibility = field(default_factory=Eligibility)

@@ -116,6 +116,13 @@ Hard limits (never waived by this directive):
 - Intraday alert cooldown: repeats are stored auto-suppressed, never deleted.
 - No schema change; scanner metrics and thresholds unchanged.
 
+## v0.3.1 / Master instruction (2026-11-26)
+- The owner's MASTER PROJECT INSTRUCTION and standing authorization are stored in `docs/MASTER_INSTRUCTION.md`. `CLAUDE.md` points to it; it wins over older docs.
+- `docs/GAP_MATRIX.md` re-checked against it: every requirement is done and live, except two items.
+  - Intraday: waiting for the first real session.
+  - Off-VM backup bucket: optional, owner decision.
+- Dashboard now labels buy/sell pressure explicitly as an estimate.
+
 ## Blockers / owner actions
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
 - If a scheduled Verify email turns red, open the run log, or re-run the Cloud Shell block (it is resumable and idempotent).

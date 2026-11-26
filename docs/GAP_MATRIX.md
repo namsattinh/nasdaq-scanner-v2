@@ -1,26 +1,32 @@
 # Gap matrix — requirement → implementation → evidence
-Status: ✅ done & tested · 🟡 implemented, needs live/cloud verification · ⏳ needs owner action/approval · ❌ not started
+Checked against `docs/MASTER_INSTRUCTION.md` on 2026-11-26 (NZDT). Production runs v0.3.0.
 
-| Area | Requirement (spec) | Implementation | Status |
+Legend:
+- ✅ done, tested and live
+- 🟡 live, but waiting for its first real trading session
+- ⏳ needs an owner decision
+
+| Area | Requirement | Implementation | Status / evidence |
 |---|---|---|---|
-| Universe | NASDAQ common stocks, exclude ETF/warrants/rights/units | `universe.py`, `tests/test_universe.py` | ✅ |
-| Delisting | archive metadata, retain bars/alerts | `refresh_universe` | ✅ |
-| Eligibility vs candidates | distinct shared eligibility | `scan.is_eligible/is_candidate` | ✅ |
-| Formulas | RVOL, slot RVOL, spike, momentum, close-loc, CMF/MFI/AD; unavailable ≠ 0 | `indicators.py` | ✅ |
-| Calendar | holidays, early close, DST | `market_calendar.py` | ✅ (🟡 cross-check vs Alpaca live) |
-| Collector | checkpoints, overlap, caps, mixed batch, backoff, auth vs symbol, 429 | `collector.py`, `alpaca.py` | ✅ (🟡 live Alpaca) |
-| Feed | SIP delayed, no IEX fallback, labels | `alpaca.py`, API status | ✅ (⏳ verify entitlement with real key) |
-| Schema | versioned additive migrations, WAL, busy 30 s, unique keys, idempotent upserts | `db.py`, `migrations/` | ✅ |
-| API | auth data endpoints, minimal health, docs protected | `api.py` | ✅ |
-| Dashboard | candidates, history, watchlist, alerts, timestamps, delay, worker health; WS 30 s | `static/` | ✅ (browser smoke-tested with synthetic data) |
-| Workers | no concurrent runs, start disabled, timers | `workers.py`, systemd | ✅ / 🟡 on VM |
-| Backup/restore | SQLite backup API, integrity, SHA256, retention, private bucket, restore to scratch | `backup.py` | ✅ local / ⏳ bucket + licence |
-| CI | py3.12, pytest, gitleaks, pinned deps/actions, docs-only skip, bounded runtime | `.github/workflows/ci.yml` | ✅ (🟡 first run on GitHub) |
-| Releases | immutable, reproducible, SHA256 | `release.yml`, `build_release.sh` | ✅ |
-| Deploy | manual, forced commands, pinned host key, market-hours guard, backup+rehearsal, auto code rollback | `deploy.yml`, `deploy/vm/*` | 🟡 ⏳ needs VM |
-| Read-only verify | separate identity | `verify.yml`, `nsv2-verify` | 🟡 ⏳ |
-| OCI bootstrap | Always Free only, live limit check, stop on limits, approvals | `deploy/oci/cloudshell_setup.sh` | ⏳ owner runs |
-| Quotas/licence | verify official quotas & data licence | `docs/FREE_TIER_LIMITS.md` | 🟡 researched; ⏳ owner console checks |
-| Monitoring | freshness, worker failures, backup age | `health.py`, scheduled `verify.yml` | ✅ code / ⏳ live |
-| Restore drill | scratch environment | `scanner.cli restore-check` | ✅ local / ⏳ cloud |
-| Roadmap 5 | dedupe/quality, backtesting, evaluation, monitoring | partial (dedupe/quality labels) | ❌ see DEVELOPMENT_ROADMAP.md |
+| Universe | NASDAQ common stocks; exclude ETF/warrants/rights/units/ADR | `universe.py` | ✅ live: 5,609 listed / 3,160 common |
+| Delisting | archive metadata, keep bars/alerts | `refresh_universe`, `symbol_archive` | ✅ |
+| Historical data | SIP daily (365 d) + 5-min (60 d); checkpoints, overlap, resume, backoff, 429 | `collector.py`, `alpaca.py` | ✅ live: 3,160/3,160 symbols, 756,544 bars, 0 failures |
+| Daily scanner | RVOL (20 complete sessions), move, price/volume filters, ranking | `scan.py` | ✅ live: 1,835 eligible, 53 candidates (2026-11-25) |
+| Intraday scanner | top-10, slot RVOL, volume spike, 15-min momentum | `scan.py`, `nsv2-worker@intraday` timer | 🟡 timer active; first session Fri 2026-11-27 ET |
+| Buy/sell pressure | labelled as an estimate (OHLC close-location proxy, not trade-side volume) | `indicators.close_location`, dashboard "Buy/sell pressure (est.)" | ✅ |
+| CMF / MFI / A/D | unavailable → None, never 0 | `indicators.py`, `docs/FORMULAS.md` | ✅ |
+| Ranking / watchlist / alerts | dedupe, quality labels, cooldown, suppress (never delete) | `scan.py`, `api.py` | ✅ (cooldown v0.3.0) |
+| Historical analysis | point-in-time backtest/evaluation, no look-ahead | `evaluate.py`, Evaluation tab | ✅ v0.3.0 (first real report after the next daily scan) |
+| Dashboard | HTTPS + token auth, delay/realtime=false badge, worker health, sorting, CSV, theme, phone | `static/`, Caddy | ✅ https://nst-nasdaq-scanner.duckdns.org |
+| Data policy | delayed SIP only, no IEX fallback, delay shown, no market data in git | `alpaca.py`, gitleaks, `.gitignore` | ✅ |
+| Licence | storage permission before collecting | licence gate (kv) | ✅ confirmed by the owner 2026-11-26 |
+| Low memory | 1 GB: batches, streaming, one heavy job, cgroup limits, OOM watch | `nsv2.slice` 600M, membench CI | ✅ VM 530 MB free, 0 OOM; CI budgets green |
+| Monitoring | RAM/CPU load/swap/disk/OOM, freshness, worker failures, backup age, restore drill | `health.py`, scheduled `verify.yml` (e-mails on failure) | ✅ |
+| Backup / recovery | daily local backup, integrity, SHA256, retention 7, automatic restore drill | `backup.py` | ✅ first production drill passed |
+| Off-VM backup | private Always Free bucket | `upload_par` (write-only PAR, MD5, no overwrite), `deploy/oci/offsite_backup_setup.sh` | ⏳ code live in v0.4.0; owner runs the block once |
+| CI/CD | tests, gitleaks, ShellCheck, reproducible build, memory budget, VM e2e, Ubuntu 20.04/22.04/24.04 at 1 GB | `.github/workflows/ci.yml` | ✅ |
+| Releases / deploy / rollback | immutable releases, forced-command SSH, market-hours guard, pre-deploy backup | `release.yml`, `deploy.yml`, `deploy/vm/*` | ✅ rollback drill v0.2.0→v0.1.1→v0.2.0 on production |
+| Security | least privilege, no secrets in chat or git, recovery path before revoking old key | forced commands, sudoers, Bastion | ✅ old key revoked after Bastion was verified |
+| Browser-only | GitHub, Actions, OCI Console/Cloud Shell, dashboard | — | ✅ no Windows dependency |
+| Zero cost | Always Free / GitHub Free / Alpaca Basic / DuckDNS / free TLS | `docs/FREE_TIER_LIMITS.md` | ✅ no new resources |
+| Automated trading | forbidden | — | ✅ none |

@@ -1,6 +1,6 @@
 # CLAUDE.md — instructions for any Claude Code session on this repo
 
-Read first: `PROJECT_HANDOVER.md` (current state), `DEVELOPMENT_ROADMAP.md` (next work), then the 7 blueprint files (`START_HERE.md`, `PROMPT.md`, `ARCHITECTURE.md`, `SCANNER_SPEC.md`, `DATA_AND_OPERATIONS.md`, `ROADMAP.md`, `CLEANUP.md`). The owner has retired the old project: **do no old-project cleanup work.**
+Read first: `docs/MASTER_INSTRUCTION.md` (owner's master instruction and standing authorization; wins over older docs), `PROJECT_HANDOVER.md` (current state), `DEVELOPMENT_ROADMAP.md` (next work), then the 7 blueprint files (`START_HERE.md`, `PROMPT.md`, `ARCHITECTURE.md`, `SCANNER_SPEC.md`, `DATA_AND_OPERATIONS.md`, `ROADMAP.md`, `CLEANUP.md`). The owner has retired the old project: **do no old-project cleanup work.**
 
 ## Autonomous operating directive (owner, 2026-11-26 NZDT) — applies to ALL current and future sessions
 The owner pre-approves, without asking again:
@@ -34,7 +34,7 @@ Hard limits (never waived by this directive):
 - Work on the assigned `claude/...` branch; commit with clear messages; open PRs to `master` and merge them when CI is green (pre-approved).
 
 ## Production target (owner decision 2026-11-26)
-The existing Always Free VM `nasdaq-scanner-vm`: VM.Standard.E2.1.Micro, x86-64, **1 GB RAM**, Ubuntu, Sydney, 159.13.63.133. Official dashboard: **https://nst-nasdaq-scanner.duckdns.org** (existing DuckDNS name, reused; never create a new one; no DuckDNS token). V2 API on 127.0.0.1:8731. No new VMs. Everything V2 uses the `nsv2` namespace (`/opt|/var/lib|/etc/nasdaq-scanner-v2`, units `nsv2-*`, users `nsv2`, `nsv2deploy`, `nsv2verify`, `nsv2caddy`). Never touch the old project's files.
+The existing Always Free VM `nasdaq-scanner-vm`: VM.Standard.E2.1.Micro, x86-64, **1 GB RAM**, Ubuntu 24.04.5 LTS, Sydney, 159.13.63.133. Official dashboard: **https://nst-nasdaq-scanner.duckdns.org** (existing DuckDNS name, reused; never create a new one; no DuckDNS token). V2 API on 127.0.0.1:8731. No new VMs. Everything V2 uses the `nsv2` namespace (`/opt|/var/lib|/etc/nasdaq-scanner-v2`, units `nsv2-*`, users `nsv2`, `nsv2deploy`, `nsv2verify`, `nsv2caddy`). Never touch the old project's files.
 Memory rules: one heavy job at a time (global lock), stream rather than `fetchall` large sets, and stay within `scripts/membench.py` budgets (CI job `memory-budget`). Never generate artificial CPU load.
 
 ## Dev commands

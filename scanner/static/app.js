@@ -88,7 +88,7 @@
       { h: "#", f: r => r.rank ?? "", s: r => r.rank }, { h: "Symbol", l: 1, f: r => symLink(r.symbol), s: r => r.symbol },
       { h: "Price", f: r => fmtNum(r.price), s: r => r.price }, { h: "Change", f: r => fmtPct(r.change_pct), c: r => cls(r.change_pct), s: r => r.change_pct },
       { h: "Volume", f: r => fmtInt(r.volume), s: r => r.volume }, { h: "RVOL", f: r => fmtNum(r.rvol), s: r => r.rvol }, { h: "Avg20 vol", f: r => r.avg20_volume == null ? "—" : fmtInt(Math.round(r.avg20_volume)), s: r => r.avg20_volume },
-      { h: "Close-loc (proxy)", f: r => fmtNum(r.metrics.close_location), s: r => r.metrics.close_location }, { h: "CMF20", f: r => fmtNum(r.metrics.cmf20), s: r => r.metrics.cmf20 }, { h: "MFI14", f: r => fmtNum(r.metrics.mfi14, 1), s: r => r.metrics.mfi14 },
+      { h: "Buy/sell pressure (est.)", f: r => fmtNum(r.metrics.close_location), s: r => r.metrics.close_location }, { h: "CMF20", f: r => fmtNum(r.metrics.cmf20), s: r => r.metrics.cmf20 }, { h: "MFI14", f: r => fmtNum(r.metrics.mfi14, 1), s: r => r.metrics.mfi14 },
       { h: "Candidate", f: r => r.is_candidate ? "yes" : "eligible" },
       { h: "", f: r => btn("+watch", () => addWatch(r.symbol, "")) },
     ], data.rows);
@@ -102,7 +102,7 @@
       { h: "Price", f: r => fmtNum(r.price), s: r => r.price }, { h: "5m vol", f: r => fmtInt(r.volume), s: r => r.volume },
       { h: "Slot RVOL", f: r => fmtNum(r.metrics.rvol_slot), s: r => r.metrics.rvol_slot }, { h: "Spike", f: r => fmtNum(r.metrics.spike), s: r => r.metrics.spike },
       { h: "Mom 15m", f: r => fmtPct(r.metrics.momentum_15m), c: r => cls(r.metrics.momentum_15m), s: r => r.metrics.momentum_15m },
-      { h: "Close-loc (proxy)", f: r => fmtNum(r.metrics.close_location), s: r => r.metrics.close_location }, { h: "CMF20", f: r => fmtNum(r.metrics.cmf20), s: r => r.metrics.cmf20 }, { h: "MFI14", f: r => fmtNum(r.metrics.mfi14, 1), s: r => r.metrics.mfi14 },
+      { h: "Buy/sell pressure (est.)", f: r => fmtNum(r.metrics.close_location), s: r => r.metrics.close_location }, { h: "CMF20", f: r => fmtNum(r.metrics.cmf20), s: r => r.metrics.cmf20 }, { h: "MFI14", f: r => fmtNum(r.metrics.mfi14, 1), s: r => r.metrics.mfi14 },
       { h: "Eligible", f: r => r.eligible ? "yes" : "no" },
     ], data.rows);
   }

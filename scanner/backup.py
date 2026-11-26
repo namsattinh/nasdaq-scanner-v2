@@ -1,18 +1,24 @@
 """Consistent SQLite backups (online backup API), integrity check, SHA256, bounded
 local retention, optional upload to a private OCI bucket, and restore to a scratch path.
 
-Upload uses the OCI CLI with instance-principal auth (no keys on disk) and is
-disabled unless BACKUP_UPLOAD_ENABLED=true (requires owner approval + licence check).
+Off-VM copy (v0.4.0): HTTPS PUT to a private OCI Object Storage bucket through a WRITE-ONLY
+pre-authenticated request (BACKUP_PAR_URL in the root-only env file). The PAR cannot read or list
+objects, uploads never overwrite (If-None-Match: *), and OCI verifies each upload's Content-MD5.
+The PAR URL is a secret: it is never logged or put in errors.
 Restore NEVER overwrites a live database; it writes to a new path and verifies it.
 """
 from __future__ import annotations
 
+import base64
 import gzip
 import hashlib
+import logging
+import time
 import shutil
 import sqlite3
 import subprocess
 from pathlib import Path
+from urllib.parse import quote
 
 from .db import connect, integrity_ok, iso, schema_version, table_counts, utcnow
 
@@ -124,3 +130,56 @@ def restore_drill(meta: dict, scratch_dir: str) -> dict:
     finally:
         for suffix in ("", "-wal", "-shm", "-journal"):
             Path(str(scratch) + suffix).unlink(missing_ok=True)
+
+
+class UploadError(RuntimeError):
+    """Off-VM upload failed. The message never contains the PAR URL."""
+
+
+def _md5_b64(path: str | Path) -> str:
+    h = hashlib.md5(usedforsecurity=False)
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return base64.b64encode(h.digest()).decode()
+
+
+def _chunks(path: str | Path):
+    with open(path, "rb") as f:
+        yield from iter(lambda: f.read(1 << 20), b"")
+
+
+def upload_par(file_path: str, par_url: str, client=None, attempts: int = 3, pause: float = 5.0) -> str:
+    """Stream the backup and its .sha256 to the bucket (object names db/<file>). Returns the object name."""
+    import httpx
+    logging.getLogger("httpx").setLevel(logging.WARNING)      # httpx logs full request URLs at INFO
+    if not par_url.startswith("https://") or "/p/" not in par_url:
+        raise UploadError("BACKUP_PAR_URL is not an OCI pre-authenticated request URL")
+    base = par_url if par_url.endswith("/") else par_url + "/"
+    own = client is None
+    client = client or httpx.Client(timeout=httpx.Timeout(60.0, connect=15.0))
+    name = f"db/{Path(file_path).name}"
+    try:
+        for f, n in ((file_path, name), (file_path + ".sha256", name + ".sha256")):
+            headers = {"Content-MD5": _md5_b64(f), "Content-Type": "application/octet-stream",
+                       "Content-Length": str(Path(f).stat().st_size), "If-None-Match": "*"}
+            last = "no attempt"
+            for i in range(attempts):
+                try:
+                    r = client.put(base + quote(n, safe="/"), content=_chunks(f), headers=headers)
+                except httpx.HTTPError as e:
+                    last = type(e).__name__
+                else:
+                    if r.status_code in (200, 201) or r.status_code == 412:   # 412: already uploaded
+                        break
+                    last = f"HTTP {r.status_code}"
+                    if r.status_code in (400, 401, 403, 404):                # PAR wrong/expired: no retry
+                        raise UploadError(f"upload of {n} refused: {last} (PAR expired or wrong?)")
+                if i + 1 < attempts:
+                    time.sleep(pause * (i + 1))
+            else:
+                raise UploadError(f"upload of {n} failed after {attempts} attempts: {last}")
+    finally:
+        if own:
+            client.close()
+    return name

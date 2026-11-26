@@ -144,3 +144,10 @@ def test_evaluation_endpoint(client, conn):
     from scanner.db import kv_set
     kv_set(conn, "evaluation.latest", _json.dumps({"candidates": {}, "limitations": ["x"]}))
     assert client.get("/api/evaluation", headers=H).json()["report"]["limitations"] == ["x"]
+
+
+def test_buy_sell_pressure_is_labelled_as_estimate():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "scanner" / "static"
+    js, html = (root / "app.js").read_text(), (root / "index.html").read_text()
+    assert "Buy/sell pressure (est.)" in js and "NOT actual trade-side" in html

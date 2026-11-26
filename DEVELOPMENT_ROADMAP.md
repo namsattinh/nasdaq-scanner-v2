@@ -38,7 +38,7 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [x] W4 local backup running on the VM (first backup 2026-11-25 23:55 UTC, integrity ok)
 - [x] W4 automatic restore drill after every backup (v0.2.0, deployed 2026-11-26)
   - First production drill passed (2026-11-26 00:43 UTC): backup 33 MB, integrity ok, every table count matched
-- [ ] Off-VM backup bucket: only after free limits are verified (owner decision)
+- [ ] Off-VM backup bucket (v0.4.0 code + `deploy/oci/offsite_backup_setup.sh`): private bucket, write-only PAR, 30-day retention, free-limit guard. Waiting for the owner's one Cloud Shell run.
 - [x] W5 rollback proven on production from GitHub Actions (2026-11-26 NZDT): deploy v0.2.0 (run 45727793103) → rollback v0.1.1 (run 45728038747, 23 s) → `rollback v0.2.0` forward again. Re-`deploy` of an installed release is refused by design, because releases are immutable.
 
 ## M4 Production activation (each step separately approved)

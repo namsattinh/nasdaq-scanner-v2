@@ -157,3 +157,72 @@ def test_backup_worker_runs_restore_drill(settings, conn, monkeypatch, capsys):
     assert cli.main(["--db", settings.db_path, "backup"]) == 0
     row = conn.execute("SELECT value FROM kv WHERE key='backup.restore_drill'").fetchone()
     assert row and json.loads(row[0])["ok"] is True
+
+
+PAR = "https://objectstorage.ap-sydney-1.oraclecloud.com/p/SECRETTOKEN123/n/ns/b/nsv2-backups/o/"
+
+
+def _mock(handler):
+    import httpx
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_upload_par_streams_with_md5_and_no_overwrite(settings, conn):
+    import base64, hashlib
+    from scanner.backup import upload_par
+    meta = create_backup(settings.db_path, settings.backup_dir)
+    seen = []
+
+    def handler(req):
+        body = req.read()
+        assert req.method == "PUT" and req.headers["If-None-Match"] == "*"
+        assert req.headers["Content-MD5"] == base64.b64encode(hashlib.md5(body).digest()).decode()
+        seen.append(req.url.path)
+        import httpx
+        return httpx.Response(200)
+    name = upload_par(meta["file"], PAR, client=_mock(handler))
+    assert name == f"db/{meta['file_name']}"
+    assert [p.split("/o/")[1] for p in seen] == [name, name + ".sha256"]
+
+
+def test_upload_par_errors_never_contain_the_url(settings, conn):
+    import httpx
+    from scanner.backup import UploadError, upload_par
+    meta = create_backup(settings.db_path, settings.backup_dir)
+    with pytest.raises(UploadError) as e:
+        upload_par(meta["file"], PAR, client=_mock(lambda r: httpx.Response(404)))
+    assert "SECRETTOKEN123" not in str(e.value) and "404" in str(e.value)
+    calls = []
+
+    def flaky(r):
+        calls.append(1)
+        raise httpx.ConnectError("boom " + str(r.url))
+    with pytest.raises(UploadError) as e:
+        upload_par(meta["file"], PAR, client=_mock(flaky), attempts=2, pause=0)
+    assert "SECRETTOKEN123" not in str(e.value) and len(calls) == 2
+    with pytest.raises(UploadError):
+        upload_par(meta["file"], "http://example.com/x", client=_mock(lambda r: httpx.Response(200)))
+    # 412 = object already exists (re-run): treated as done, never overwritten
+    assert upload_par(meta["file"], PAR, client=_mock(lambda r: httpx.Response(412)))
+
+
+def test_backup_worker_offsite_failure_keeps_local_backup_and_health_reports(settings, conn, monkeypatch, capsys):
+    import dataclasses
+    import scanner.backup as b
+    from scanner.health import health_check
+    monkeypatch.setenv("BACKUP_PAR_URL", PAR)
+
+    def fail(*a, **k):
+        raise b.UploadError("upload of db/x refused: HTTP 403 (PAR expired or wrong?)")
+    monkeypatch.setattr(b, "upload_par", fail)
+    kv_set(conn, "worker.backup.enabled", "true")
+    assert cli.main(["--db", settings.db_path, "backup"]) == 0
+    row = conn.execute("SELECT uploaded FROM backups ORDER BY id DESC LIMIT 1").fetchone()
+    assert row[0] == 0                                                    # local backup recorded anyway
+    s2 = dataclasses.replace(settings, backup_par_url=PAR)
+    probs = health_check(conn, s2)["problems"]
+    assert any("off-VM upload failed" in p and "403" in p for p in probs)
+    assert all("SECRETTOKEN123" not in p for p in probs)
+    monkeypatch.setattr(b, "upload_par", lambda f, u, **k: "db/ok")
+    assert cli.main(["--db", settings.db_path, "backup"]) == 0
+    assert not any("off-VM" in p for p in health_check(conn, s2)["problems"])
