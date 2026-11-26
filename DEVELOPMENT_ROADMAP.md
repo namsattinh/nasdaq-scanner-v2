@@ -37,6 +37,7 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [x] Bastion recovery tested for real (cloudshell step 9), then old key revoked
 - [x] W4 local backup running on the VM (first backup 2026-11-25 23:55 UTC, integrity ok)
 - [x] W4 automatic restore drill after every backup (v0.2.0, deployed 2026-11-26)
+  - First production drill passed (2026-11-26 00:43 UTC): backup 33 MB, integrity ok, every table count matched
 - [ ] Off-VM backup bucket: only after free limits are verified (owner decision)
 - [x] W5 rollback proven on production from GitHub Actions (2026-11-26 NZDT): deploy v0.2.0 (run 45727793103) → rollback v0.1.1 (run 45728038747, 23 s) → `rollback v0.2.0` forward again. Re-`deploy` of an installed release is refused by design, because releases are immutable.
 

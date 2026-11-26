@@ -102,14 +102,14 @@ Hard limits (never waived by this directive):
   - The old Windows key `ssh-key-2026-11-22.key` was REVOKED after Bastion was verified, and admin login was re-verified with the Cloud Shell RSA key. Windows is no longer needed.
 - Current state: v0.1.1 live; workers active; scheduled Verify runs read-only health checks.
 
-## v0.2.0 (LIVE since 2026-11-26 ~13:20 NZDT)
+## v0.2.0 (was live 2026-11-26 13:20–13:44 NZDT; superseded by v0.3.0)
 - Automatic restore drill after every backup. A failed drill fails `health-check` and Verify.
 - Dashboard: sortable columns, CSV export, auto/light/dark theme, phone layout.
 - No schema change (code-only, rollback-compatible); no formula change.
 - W5 rollback drill on production passed: v0.2.0 → v0.1.1 → v0.2.0 through the Deploy workflow, with data kept.
 - The owner granted Claude full deploy authority (2026-11-26), so deploys and rollbacks no longer need a separate approval. The hard limits still apply.
 
-## v0.3.0
+## v0.3.0 (LIVE since 2026-11-26 ~13:44 NZDT; Deploy run 45730628544, Verify run 45730815706 green)
 - Point-in-time signal evaluation (backtest of the daily candidate rule):
   - Runs after each daily scan, plus `scanner evaluate`.
   - Shown in the dashboard tab "Evaluation" and served at `/api/evaluation`.
