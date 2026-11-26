@@ -6,7 +6,7 @@ Code: `scanner/backtest.py`. Tests: `tests/test_backtest.py`. Scheduling: `worke
 | | Signal evaluation | Strategy backtest |
 |---|---|---|
 | Question | What did prices do after a signal? | What would one fixed rule set have returned? |
-| Unit | every eligible symbol-session (event) | non-overlapping cohorts every `hold` sessions |
+| Unit | every eligible symbol-session (event) | non-overlapping cohorts every `hold` sessions; **long only, up-move daily candidates** (engine v2, v0.10.0). Before v2, falling candidates were bought too, which mixed momentum and mean-reversion in one result |
 | Metrics | n, win rate (Wilson 95 % CI), mean / median / p10–p90, mean 95 % CI, profit factor, expectancy, MFE / MAE, excess vs all-eligible | equity curve, total return, max drawdown, period win rate, annualised Sharpe / Sortino (≥ 8 periods), benchmark |
 | Portfolio metrics | **never** | yes |
 

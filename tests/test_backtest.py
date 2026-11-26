@@ -180,3 +180,25 @@ def test_weekly_storage_api_and_rollback_compat(conn, cal, settings):
     part = c.get("/api/backtest", params={"section": "strategy"}, headers=H).json()["report"]
     assert set(part) == {"strategy", "coverage", "config", "limitations", "generated_at"}
     assert c.get("/api/backtest/runs", headers=H).json()["runs"][0]["config"]["hold"] == 5
+
+
+def test_strategy_is_long_only_on_up_move_candidates(conn, cal, settings):
+    """Engine v2: a candidate that FELL is evaluated as a signal but never bought by the strategy (audit P0)."""
+    n = 45
+    closes = [10.0] * n; vols = [200_000] * n
+    closes[25], vols[25] = 9.0, 1_000_000          # DROP: -10 % on 5x volume -> down-move daily candidate
+    for i in range(26, n):
+        closes[i] = 9.0
+    days, drop = _bars(cal, closes, vols)
+    _, flat = _bars(cal, [20.0] * n, [300_000] * n)
+    _load(conn, cal, settings, {("DROP", "1Day"): drop, ("FLAT", "1Day"): flat})
+    rep = run_backtest(conn, cal, settings, BacktestConfig(cost_bps=0, slippage_bps=0))
+    assert rep["signal_evaluation"]["by_signal"]["daily_candidate"]["1"]["n"] == 1     # still evaluated
+    picks = [p for row in rep["strategy"].get("equity_curve", []) for p in row["picks"]]
+    assert "DROP" not in picks
+    assert rep["engine_version"] == "2"
+
+
+def test_overextension_flag_names():
+    m = {"candidate": True, "change_pct": 0.12, "signals": {"overextended_up": True}}
+    assert "overextended_up" in signal_flags(m)

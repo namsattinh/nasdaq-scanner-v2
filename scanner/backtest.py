@@ -45,7 +45,7 @@ from .db import iso, utcnow
 from .market_calendar import MarketCalendar
 from .scan import is_candidate, is_eligible, metrics_for_session
 
-ENGINE_VERSION = "1"
+ENGINE_VERSION = "2"   # v2: long-only strategy on up-move candidates; extension_atr feature
 HOLDING_PERIODS = (1, 2, 3, 5, 10, 20)
 SPLIT_JUMP = 0.45                      # |open/prev_close - 1| above this inside a window = likely corporate action
 SPLIT_RATIOS = (2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 50)
@@ -212,13 +212,15 @@ def signal_flags(m: dict) -> list[str]:
     if s.get("consolidating"): f.append("after_consolidation")
     if s.get("gap_up"): f.append("gap_up")
     if s.get("gap_down"): f.append("gap_down")
+    if s.get("overextended_up"): f.append("overextended_up")
+    if s.get("overextended_down"): f.append("overextended_down")
     if s.get("trend_vs_sma20") is not None and s["trend_vs_sma20"] > 0: f.append("above_sma20")
     if s.get("trend_vs_sma20") is not None and s["trend_vs_sma20"] < 0: f.append("below_sma20")
     return f
 
 
 SAMPLE_FEATURES = ("rvol", "volume_z", "volume_acceleration", "close_location", "change_pct", "price_acceleration",
-                   "cmf20", "mfi14", "gap_pct", "atr14_pct", "trend_vs_sma20", "score")
+                   "cmf20", "mfi14", "gap_pct", "atr14_pct", "trend_vs_sma20", "extension_atr", "score")
 
 
 def _features(m: dict) -> dict:
@@ -227,6 +229,7 @@ def _features(m: dict) -> dict:
             "close_location": m.get("close_location"), "change_pct": m.get("change_pct"),
             "price_acceleration": s.get("price_acceleration"), "cmf20": s.get("cmf20"), "mfi14": m.get("mfi14"),
             "gap_pct": s.get("gap_pct"), "atr14_pct": s.get("atr14_pct"), "trend_vs_sma20": s.get("trend_vs_sma20"),
+            "extension_atr": s.get("extension_atr"),
             "score": (m.get("score") or {}).get("score")}
 
 
@@ -374,7 +377,9 @@ def run_backtest(conn: sqlite3.Connection, cal: MarketCalendar, settings, cfg: B
                 for dim, lab in dims.items():
                     if lab is not None:
                         _add(st.groups, f"{dim}:{lab}", h, o)
-            if m["candidate"]:
+            # Strategy universe: LONG only, so only candidates whose signal-day move was UP (engine v2).
+            # Down-move candidates stay in the signal evaluation, where both directions are reported.
+            if m["candidate"] and (m.get("change_pct") or 0) > 0:
                 st.candidate_events.append((sess, sc, sym, tuple(out[h][0] if out[h] else None for h in HOLDING_PERIODS)))
             if int(hashlib.md5(f"{sym}{sess}".encode(), usedforsecurity=False).hexdigest(), 16) % SAMPLE_MOD == 0:
                 st.sample_idx.append(i)

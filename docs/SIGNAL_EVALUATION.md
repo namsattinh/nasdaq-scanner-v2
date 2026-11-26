@@ -16,6 +16,7 @@
 | after_consolidation | prior 10-session range ≤ 2.5 × ATR14 |
 | gap_up / gap_down | open vs previous close ≥ +3 % / ≤ −3 % |
 | above_sma20 / below_sma20 | close vs SMA20 of prior closes |
+| overextended_up / overextended_down | (close − SMA20 of prior closes) / ATR14 ≥ +3 / ≤ −3 (v0.10.0; information only, not scored) |
 
 Intraday VWAP, spike and time-of-day signals are only evaluated once enough intraday history exists. Today there is none, so they are not claimed.
 

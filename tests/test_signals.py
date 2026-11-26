@@ -89,3 +89,17 @@ def test_vwap():
 
 def test_weights_sum_to_100():
     assert sum(sig.WEIGHTS.values()) == 100
+
+
+def test_extension_atr_flags_stretch_but_not_score():
+    # 20 flat sessions at 10, then a run-up: close far above SMA20 in ATR units.
+    closes = [10.0] * 20 + [16.0]
+    s = sig.daily_signals(bars(closes, spread=0.01), complete=True)
+    assert s["extension_atr"] is not None and s["extension_atr"] >= sig.OVEREXTENDED_ATR
+    assert s["overextended_up"] is True and s["overextended_down"] is False
+    sc = sig.score(2.0, 0.6, 0.5, s)
+    assert "extension" not in " ".join(sc["components"])            # information only, weights unchanged
+    flat = sig.daily_signals(bars([10.0] * 21, spread=0.01), complete=True)
+    assert flat["overextended_up"] is False
+    short = sig.daily_signals(bars([10.0] * 5), complete=False)
+    assert short["extension_atr"] is None and short["overextended_up"] is None

@@ -190,6 +190,8 @@ fun signalBadges(r: ResultRow): List<String> {
         if (s?.gapUp == true) add("▲ Gap up")
         if (s?.gapDown == true) add("▼ Gap down")
         if (s?.consolidating == true) add("After consolidation")
+        if (s?.overextendedUp == true) add("⚠ Stretched ≥3 ATR above SMA20")
+        if (s?.overextendedDown == true) add("⚠ Stretched ≥3 ATR below SMA20")
     }
 }
 

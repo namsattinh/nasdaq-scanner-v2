@@ -152,3 +152,33 @@ def test_alert_cooldown_suppresses_repeats_without_deleting(conn):
     assert in_cooldown(conn, "AAA", "intraday_volume", sd, ts[1], 0) is None           # 0 disables
     # Another session / symbol is independent.
     assert in_cooldown(conn, "AAA", "intraday_volume", "2025-11-27", "2025-11-27T15:00:00Z", 30) is None
+
+
+def test_intraday_evaluates_every_new_bar_not_only_the_newest(conn, cal, settings):
+    """A 15-min timer sees 3 new 5-min bars; a spike on the middle one must still alert (audit P0)."""
+    import json
+    seed_symbols(conn, ["MID"])
+    _load(conn, cal, settings, {("MID", "1Day"): synth_daily(cal, "MID", D, 30, last_vol=1_000_000, last_close=11)}, ["MID"])
+    run_daily_scan(conn, cal, settings, NOW)
+    day = date(2025, 11, 28)
+    bars = _intraday_store(cal, "MID", cal.previous_sessions(day, 12) + [day])
+    bars = [b for b in bars if not (b["t"].startswith("2025-11-28") and b["t"] >= "2025-11-28T16:00:00Z")]
+    # first scan at 15:45 bar end (now 16:05Z -> completed_end 15:45Z)
+    first_now = datetime(2025, 11, 28, 16, 5, tzinfo=UTC)
+    Collector(conn, FakeAlpaca({("MID", "5Min"): bars}), cal, settings).collect("5Min", ["MID"], first_now)
+    assert run_intraday_scan(conn, cal, settings, first_now)["new_alerts"] == 0
+    # 15 minutes later: bars 15:45, 15:50, 15:55 are new; the spike is on 15:50 (NOT the newest)
+    bars = [{**b, "v": 10_000} if b["t"] == "2025-11-28T15:50:00Z" else b for b in bars]
+    now = datetime(2025, 11, 28, 16, 20, tzinfo=UTC)
+    Collector(conn, FakeAlpaca({("MID", "5Min"): bars}), cal, settings).collect("5Min", ["MID"], now)
+    out = run_intraday_scan(conn, cal, settings, now)
+    assert out["bars_evaluated"] == 3 and out["new_alerts"] == 1
+    a = conn.execute("SELECT bar_ts, details_json FROM alerts WHERE kind='intraday_volume'").fetchone()
+    assert a[0] == "2025-11-28T15:50:00Z"
+    d = json.loads(a[1])
+    assert d["bar_end_utc"] == "2025-11-28T15:55:00Z" and d["detect_latency_s"] == 25 * 60
+    # newest bar still describes the symbol in the ranking
+    m = json.loads(conn.execute("SELECT metrics_json FROM scan_results WHERE run_id LIKE 'intraday-%' "
+                                "ORDER BY run_id DESC").fetchone()[0])
+    assert m["bar_ts"] == "2025-11-28T15:55:00Z"
+    assert run_intraday_scan(conn, cal, settings, now)["new_alerts"] == 0      # idempotent

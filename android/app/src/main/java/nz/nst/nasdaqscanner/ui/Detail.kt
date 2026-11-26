@@ -112,6 +112,10 @@ fun SignalsSection(s: Signals) {
     MetricLine("Price acceleration (ROC5 change)", arrowPct(s.priceAcceleration), changeColor(s.priceAcceleration))
     MetricLine("Momentum ROC 5 sessions", arrowPct(s.roc5), changeColor(s.roc5))
     MetricLine("Trend vs SMA20", arrowPct(s.trendVsSma20), changeColor(s.trendVsSma20))
+    MetricLine("Extension vs SMA20 (ATR units)", s.extensionAtr?.let { Fmt.num(it, 1) + " ATR" } ?: Fmt.NA,
+        if (s.overextendedUp == true || s.overextendedDown == true) LocalMarketColors.current.warn else androidx.compose.ui.graphics.Color.Unspecified,
+        hint = if (s.overextendedUp == true) "Stretched: price is far above its 20-day average. Chase risk; not a buy signal."
+               else if (s.overextendedDown == true) "Stretched far below the 20-day average." else null)
     MetricLine("Breakout (20-session high / low)", when { s.breakoutUp == true -> "▲ up"; s.breakoutDown == true -> "▼ down"
         s.breakoutUp == null -> Fmt.NA; else -> "no" })
     MetricLine("Consolidation before today (range/ATR)", "${Fmt.num(s.consolidationRangeAtr)} ${if (s.consolidating == true) "(tight)" else ""}")

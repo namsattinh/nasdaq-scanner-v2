@@ -28,6 +28,8 @@ price 1–100 USD, completed daily volume ≥ 500,000, RVOL ≥ 1.5, |move| ≥ 
 - **Momentum** = close / close of the bar 15 minutes earlier (same session) − 1.
 - **Close-location pressure proxy** = (2·close − high − low)/(high − low); None if range is zero. This is an OHLC proxy, **not** trade-side buy/sell volume.
 - **CMF20, MFI14, A/D**: standard Chaikin/MFI formulas. Zero-range bars contribute 0 money-flow multiplier (standard convention); zero total volume → None.
+- Evaluation coverage (v0.10.0): every completed 5-min bar of the current session that was not evaluated before is checked (checkpoint `kv intraday.last_eval.<SYMBOL>`). Before, only the newest bar of each 15-minute run was checked, so 2 of 3 bars were never considered for alerts. The ranking still describes each symbol's newest bar.
+- Alert latency (v0.10.0): `details.bar_end_utc`, `details.detected_at`, `details.detect_latency_s` = scan time − bar end (≥ 20 min by the SIP delay).
 - Alert `intraday_volume`: eligible AND slot RVOL ≥ 3.0 AND (spike ≥ 2.0 or spike unavailable). Thresholds via env.
 - Alert quality label: `low_price` (<$2), `low_liquidity` (bar volume < 5,000), else `normal`. Alerts are filtered/suppressed, **never deleted**.
 - Alert cooldown (v0.3.0): an `intraday_volume` alert for a symbol whose last *shown* alert in the same session is less than `INTRADAY_ALERT_COOLDOWN_MIN` (default 30) minutes earlier (by bar time) is still stored, but auto-suppressed with `details.suppressed_reason`. The scanner metrics and thresholds are unchanged. Set the value to 0 to disable.
@@ -70,6 +72,7 @@ Inputs: the signal session's bar plus the prior completed sessions in its 20-ses
 | Breakout | `breakout_up`: close > max(high) of the prior 20; `breakout_down`: close < min(low) of the prior 20 | 20 |
 | Consolidation | high−low range of the prior 10 sessions / ATR14 ≤ 2.5 → `consolidating` | 10, 2.5 |
 | Trend | close / SMA20(prior closes) − 1 | 20 |
+| Extension (v0.10.0) | (close − SMA20(prior closes)) / ATR14; `overextended_up` ≥ +3, `overextended_down` ≤ −3. **Information only: not part of the score** (weights unchanged until out-of-sample evidence) | 3 ATR |
 | Liquidity | avg20 dollar volume = mean(close × volume) of the prior 20 | — |
 | VWAP (intraday) | Σ(typical price × volume) / Σvolume over the session's regular 5-min bars; `price_vs_vwap` = price / VWAP − 1 | — |
 
