@@ -131,7 +131,16 @@ def test_dashboard_ui_controls_present():
     html = (Path(__file__).resolve().parents[1] / "scanner" / "static" / "index.html").read_text()
     js = (Path(__file__).resolve().parents[1] / "scanner" / "static" / "app.js").read_text()
     targets = re.findall(r'data-csv="([^"]+)"', html)
-    assert set(targets) == {"cand-table", "intra-table", "al-table", "wl-table", "sym-table"}
+    assert set(targets) == {"cand-table", "intra-table", "al-table", "wl-table", "sym-table", "ev-table"}
     assert all(f'id="{t}"' in html for t in targets)
     assert 'id="theme"' in html and "localStorage" in js and "exportCsv" in js
     assert "formula injection" in js            # CSV cells starting with = + @ are neutralised
+
+
+def test_evaluation_endpoint(client, conn):
+    import json as _json
+    assert client.get("/api/evaluation").status_code == 401
+    assert client.get("/api/evaluation", headers=H).json()["report"] is None
+    from scanner.db import kv_set
+    kv_set(conn, "evaluation.latest", _json.dumps({"candidates": {}, "limitations": ["x"]}))
+    assert client.get("/api/evaluation", headers=H).json()["report"]["limitations"] == ["x"]

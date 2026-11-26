@@ -77,6 +77,9 @@ class Settings:
     eligibility: Eligibility = field(default_factory=Eligibility)
     intraday_rvol_alert: float = field(default_factory=lambda: _float("INTRADAY_RVOL_ALERT", 3.0))
     intraday_spike_alert: float = field(default_factory=lambda: _float("INTRADAY_SPIKE_ALERT", 2.0))
+    # Repeat intraday_volume alerts for the same symbol within this many minutes of the last shown one are
+    # stored auto-suppressed (visible with "show suppressed"); 0 disables. Never deletes or skips an alert.
+    intraday_alert_cooldown_min: int = field(default_factory=lambda: _int("INTRADAY_ALERT_COOLDOWN_MIN", 30))
     intraday_slot_min_samples: int = 10
     intraday_slot_lookback_sessions: int = 20
 

@@ -46,9 +46,9 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 
 ## M5 Proposals (not legacy) — DEFERRED until the MVP is stable on the 1 GB VM
 Resource-heavy items (backtesting over full history, signal evaluation, larger intraday universe) must pass `scripts/membench.py` budgets first; consider running them on GitHub Actions with synthetic data only.
-- [ ] Alert dedupe across bars (cooldown) and quality scoring
-- [ ] Backtesting with point-in-time universe (use `symbol_archive`, no survivorship/look-ahead)
-- [ ] Historical signal evaluation report (forward returns of candidates)
+- [x] Alert cooldown across bars (repeats within 30 min stored auto-suppressed, never deleted; env `INTRADAY_ALERT_COOLDOWN_MIN`) + existing quality labels (v0.3.0)
+- [x] Backtesting with a point-in-time rule: no look-ahead (tested), archived/delisted symbols included; residual survivorship documented (v0.3.0)
+- [x] Historical signal evaluation: 1/5/10-session forward returns of candidates vs the eligible baseline. Runs after each daily scan; dashboard tab "Evaluation"; 3,500 symbols × 365 days = 10.5 s, 48 MB peak (v0.3.0)
 - [x] UI: sortable columns, CSV export (formula-injection safe), auto/light/dark theme, phone layout (v0.2.0)
 - [x] Monitoring: scheduled Verify fails on stale data / worker failures / backup age / failed restore drill / low memory or OOM, and GitHub e-mails the owner (no extra service)
 - [x] Periodic automated restore drill (every backup, v0.2.0; covered by the CI memory budget)

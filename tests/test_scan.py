@@ -130,3 +130,25 @@ def test_intraday_insufficient_slot_history_unavailable(conn, cal, settings):
     import json
     m = json.loads(conn.execute("SELECT metrics_json FROM scan_results WHERE run_id LIKE 'intraday-%'").fetchone()[0])
     assert m["rvol_slot"] is None and out["new_alerts"] == 0
+
+
+def test_alert_cooldown_suppresses_repeats_without_deleting(conn):
+    from scanner.scan import in_cooldown, insert_alert
+    seed_symbols(conn, ["AAA"])
+    now = datetime(2025, 11, 26, 16, 0, tzinfo=UTC)
+    sd = "2025-11-26"
+    ts = ["2025-11-26T15:00:00Z", "2025-11-26T15:05:00Z", "2025-11-26T15:30:00Z", "2025-11-26T15:35:00Z"]
+    shown = []
+    for t in ts:
+        prev = in_cooldown(conn, "AAA", "intraday_volume", sd, t, 30)
+        insert_alert(conn, now, "AAA", "intraday_volume", sd, t, 4.0, "sip", {"price": 10, "volume": 50_000},
+                     suppressed=bool(prev))
+        shown.append(prev is None)
+    # 15:00 shown; 15:05 and 15:30 within 30 min of the last SHOWN (15:00) -> suppressed; 15:35 shown again.
+    assert shown == [True, False, False, True]
+    assert conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == 4          # nothing dropped
+    # Re-processing an already-stored bar stays idempotent and does not look at itself.
+    assert in_cooldown(conn, "AAA", "intraday_volume", sd, ts[0], 30) is None
+    assert in_cooldown(conn, "AAA", "intraday_volume", sd, ts[1], 0) is None           # 0 disables
+    # Another session / symbol is independent.
+    assert in_cooldown(conn, "AAA", "intraday_volume", "2025-11-27", "2025-11-27T15:00:00Z", 30) is None

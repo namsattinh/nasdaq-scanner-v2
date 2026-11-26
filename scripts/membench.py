@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT))
 # phase -> (budget MiB for peak RSS, cgroup MemoryMax used in production units)
 PHASES = {
     "backfill": (150, "256M"),   # first-run daily backfill of the whole universe (batches of 25)
-    "daily": (150, "256M"),      # daily scan over the full universe (streamed per symbol)
+    "daily": (150, "256M"),      # daily scan + point-in-time evaluation over the full universe (streamed per symbol)
     "intraday": (150, "256M"),   # 5-min collect + scan for top-10
     "backup": (100, "256M"),     # SQLite online backup + gzip + restore drill
     "api": (120, "160M"),        # uvicorn + FastAPI serving dashboard queries
@@ -117,6 +117,11 @@ def phase(name: str, workdir: Path, symbols: int) -> dict:
         from scanner.scan import run_daily_scan
         out = run_daily_scan(conn, cal, st, now)
         info = {k: out[k] for k in ("symbols_with_bar", "eligible", "candidates")}
+        from scanner.workers import refresh_evaluation   # the daily worker always runs it after the scan
+        ev = refresh_evaluation(conn, cal, st)
+        if not ev["ok"]:
+            raise RuntimeError(f"evaluation failed: {ev}")
+        info["evaluation_seconds"] = ev["seconds"]
     elif name == "intraday":
         from scanner.scan import run_intraday_scan
         top = [r[0] for r in conn.execute("SELECT symbol FROM intraday_state ORDER BY rank")] or \

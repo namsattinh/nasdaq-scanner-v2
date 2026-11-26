@@ -113,7 +113,26 @@ def run_daily(conn, client, settings, now: datetime | None = None) -> dict:
     out = {"requested": res.requested, "ok": len(res.ok), "failed": len(res.failed),
            "skipped_backoff": len(res.skipped_backoff), "bars": res.bars_written, "batches": res.batches}
     out["scan"] = run_daily_scan(conn, cal, settings, now)
+    out["evaluation"] = refresh_evaluation(conn, cal, settings)
     return out
+
+
+def refresh_evaluation(conn, cal, settings) -> dict:
+    """Re-run the point-in-time signal evaluation after the daily scan (same heavy-job lock).
+    Secondary: a failure here is recorded but never fails the daily collection/scan."""
+    import json as _json
+    import time as _time
+    from .db import kv_set
+    from .evaluate import evaluate
+    t0 = _time.monotonic()
+    try:
+        rep = evaluate(conn, cal, settings)
+        rep["seconds"] = round(_time.monotonic() - t0, 1)
+        kv_set(conn, "evaluation.latest", _json.dumps(rep))
+        return {"ok": True, "seconds": rep["seconds"], "sessions": rep.get("signal_range", {}).get("sessions")}
+    except Exception as e:  # noqa: BLE001 - recorded, daily result stays valid
+        log.warning("evaluation failed: %s", e)
+        return {"ok": False, "error": str(e)[:300]}
 
 
 def run_intraday(conn, client, settings, now: datetime | None = None) -> dict:
