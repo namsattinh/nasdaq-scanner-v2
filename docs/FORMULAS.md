@@ -91,3 +91,26 @@ Inputs: the signal session's bar plus the prior completed sessions in its 20-ses
 - The API returns every component, so each rank can be explained.
 - The past behaviour of each score band is measured in the weekly evaluation (`score_buckets`: forward returns by score band, point-in-time).
 - The daily candidate rule (MVP) is unchanged. The score only adds a second, documented ordering (`/api/ranking`).
+
+## Alert severity and notification rules (Android 0.4.0, `android/core/.../Alerts.kt`)
+Severity is derived on the phone from server fields; the server's alert rules are unchanged.
+
+| Alert | Severity |
+|---|---|
+| `daily_candidate` | Info |
+| `intraday_volume` | Warning |
+| `intraday_volume` with slot RVOL ≥ 8 (`details.rvol_slot`, else `score`) or `details.spike` ≥ 6 | Critical |
+| Critical alert whose quality is not `normal` (low price or low liquidity) | capped at Warning |
+| Unknown kinds | Info |
+| Missing values | never raise severity |
+
+A new alert (id above the last notified id) becomes a notification only if ALL of these hold:
+- it is not suppressed;
+- daily candidates are enabled, when it is one;
+- its severity ≥ the minimum severity (default Warning);
+- slot RVOL ≥ the user threshold (default 0 = server rule only);
+- it is on the watchlist, when "watchlist only" is set;
+- it falls outside quiet hours (default 22:00–07:00 NZ). The window wraps past midnight, and Critical alerts bypass it by default;
+- that symbol had no notification within the cooldown (default 30 min), on top of the server cooldown.
+
+Unread state: ids ≤ "read up to", plus at most 500 individually read ids.

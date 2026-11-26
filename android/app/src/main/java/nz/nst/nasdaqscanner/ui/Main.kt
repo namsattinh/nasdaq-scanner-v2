@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -118,6 +120,9 @@ fun MainScreen(vm: AppViewModel) {
     val market by vm.market.collectAsState()
     val conn by vm.connection.collectAsState()
     val auto by vm.autoRefresh.collectAsState()
+    val alertsSt by vm.alerts.collectAsState()
+    val read by vm.readState.collectAsState()
+    val unread = read.unread(alertsSt.data.orEmpty())
     var showSearch by remember { mutableStateOf(false) }
     val countdown = rememberCountdown(vm)
     BackHandler(enabled = routes.isNotEmpty()) { vm.back() }
@@ -151,10 +156,14 @@ fun MainScreen(vm: AppViewModel) {
             NavigationBar {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(selected = tab == t && top == null, onClick = { vm.selectTab(t) }, label = { Text(t.label) },
-                        icon = { Icon(when (t) {
-                            Tab.DASHBOARD -> Icons.Filled.Home; Tab.SCANNER -> Icons.AutoMirrored.Filled.List
-                            Tab.WATCHLIST -> Icons.Filled.Star; Tab.ALERTS -> Icons.Filled.Notifications
-                            Tab.SETTINGS -> Icons.Filled.Settings }, t.label) })
+                        icon = {
+                            val ic = when (t) {
+                                Tab.DASHBOARD -> Icons.Filled.Home; Tab.SCANNER -> Icons.AutoMirrored.Filled.List
+                                Tab.WATCHLIST -> Icons.Filled.Star; Tab.ALERTS -> Icons.Filled.Notifications
+                                Tab.SETTINGS -> Icons.Filled.Settings }
+                            if (t == Tab.ALERTS && unread > 0) BadgedBox(badge = { Badge { Text(if (unread > 99) "99+" else "$unread") } }) { Icon(ic, t.label) }
+                            else Icon(ic, t.label)
+                        })
                 }
             }
         },

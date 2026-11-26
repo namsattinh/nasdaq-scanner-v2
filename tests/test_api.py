@@ -209,3 +209,19 @@ def test_conditional_get_etag_304(client):
 def test_market_day_type(client):
     m = client.get("/api/market", headers=H).json()["market"]
     assert m["day_type"] in ("trading", "early_close", "weekend", "holiday")
+
+
+def test_app_latest_release_metadata(client):
+    import json as _json
+    import re as _re
+    from pathlib import Path
+    assert client.get("/api/app/latest").status_code == 401
+    a = client.get("/api/app/latest", headers=H).json()["android"]
+    v = _re.compile(r"^\d+\.\d+\.\d+$")
+    assert v.match(a["latest_version"]) and v.match(a["min_supported_version"])
+    assert a["release_url"] == ("https://github.com/namsattinh/nasdaq-scanner-v2/releases/tag/android-v"
+                                + a["latest_version"])
+    # The metadata never carries tokens or credentials.
+    raw = (Path("scanner/app_release.json")).read_text().lower()
+    assert "token\"" not in raw and "password" not in raw and "secret" not in raw
+    _json.loads(raw)

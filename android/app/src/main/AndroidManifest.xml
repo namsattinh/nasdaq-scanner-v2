@@ -3,6 +3,10 @@
     <!-- Only network access to the NASDAQ Scanner backend. No other permissions. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Optional alert notifications (asked only when the user turns them on) and keeping the periodic
+         alert check scheduled after a reboot. No location, contacts, storage or other permissions. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
@@ -18,11 +22,16 @@
             android:name=".MainActivity"
             android:exported="true"
             android:theme="@style/Theme.NasdaqScanner.Starting"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".monitor.AlertCheckJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

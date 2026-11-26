@@ -1,5 +1,6 @@
 package nz.nst.nasdaqscanner
 
+import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -17,6 +18,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import nz.nst.nasdaqscanner.monitor.AlertMonitor
 import nz.nst.nasdaqscanner.ui.AppRoot
 import nz.nst.nasdaqscanner.ui.AppViewModel
 import nz.nst.nasdaqscanner.ui.ScannerTheme
@@ -31,6 +33,9 @@ class MainActivity : ComponentActivity() {
         // Respect the phone's "remove animations" accessibility setting as "reduce motion".
         val animScale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         if (animScale == 0f && !vm.reduceMotion.value) vm.setReduceMotion(true)
+        // Keep the optional background alert check in line with the saved settings (idempotent).
+        AlertMonitor.sync(this, vm.alertSettings.value, vm.loggedIn.value)
+        if (savedInstanceState == null) openFromNotification(intent)
         setContent {
             val theme by vm.theme.collectAsState()
             val loggedIn by vm.loggedIn.collectAsState()
@@ -44,5 +49,17 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { AppRoot(vm) }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openFromNotification(intent)
+    }
+
+    /** A tapped alert notification opens that stock (symbol validated like any other input). */
+    private fun openFromNotification(i: Intent?) {
+        val sym = i?.getStringExtra(AlertMonitor.EXTRA_SYMBOL) ?: return
+        i.removeExtra(AlertMonitor.EXTRA_SYMBOL)
+        if (vm.loggedIn.value && Regex("^[A-Z]{1,5}$").matches(sym)) vm.openDetail(sym)
     }
 }

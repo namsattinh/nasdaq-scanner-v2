@@ -58,7 +58,7 @@ fun DetailScreen(vm: AppViewModel) {
         if (StateBox(!st.bars.data?.bars.isNullOrEmpty(), st.bars.loading, st.bars.error, st.bars.offline,
                 "No ${if (st.timeframe == "1Day") "daily" else "5-min"} bars for this symbol.") { vm.setDetailTimeframe(st.timeframe) }) {
             val bars = st.bars.data!!.bars
-            CandleChart(bars)
+            CandleChart(bars, intraday = st.timeframe != "1Day")
             val last = bars.last()
             Text("Last bar ${if (st.timeframe == "1Day") last.sessionDate ?: "" else Fmt.bothZones(last.ts, NZ)} · " +
                     "O ${Fmt.num(last.open)} H ${Fmt.num(last.high)} L ${Fmt.num(last.low)} C ${Fmt.num(last.close)} · " +

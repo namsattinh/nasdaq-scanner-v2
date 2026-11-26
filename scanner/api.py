@@ -187,6 +187,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"runs": [{**{k: r[k] for k in ("id", "created_at", "engine_version", "config_key", "status", "seconds")},
                           "config": json.loads(r["config_json"] or "{}")} for r in rows]}
 
+    @app.get("/api/app/latest", dependencies=auth)
+    def app_latest():
+        """Latest published Android release (metadata shipped with the backend; no GitHub API call/token)."""
+        try:
+            data = json.loads((Path(__file__).parent / "app_release.json").read_text())
+        except (OSError, ValueError):
+            raise HTTPException(503, "release metadata unavailable")
+        return {"android": data.get("android"), "backend_version": __version__}
+
     @app.get("/api/market", dependencies=auth)
     def market(conn=Depends(ro)):
         """Light endpoint for frequent polling (mobile): market status + data freshness. No table scans."""
