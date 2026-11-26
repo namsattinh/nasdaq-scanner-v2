@@ -88,5 +88,23 @@ Full requirements: `docs/PHASE_5_REQUIREMENTS.md`. Item-by-item status: `docs/PH
   - signal analytics, backtest dashboards (web + app), advanced charts.
 - [x] Release C (backend v0.9.0, Android 0.4.0; real-device notification check pending): alerts (severity, read/unread, quiet hours, thresholds), background monitoring (free push evaluation), update check.
 
+## Post-audit priorities (see docs/RECOMMENDED_IMPROVEMENTS.md §25)
+- [ ] P0:
+  - first production backtest review;
+  - `daily_features` point-in-time snapshot;
+  - evaluate every new intraday bar;
+  - live intraday validation and end-to-end latency;
+  - direction-aware score v2 with an overextension/chase flag;
+  - Alpaca licence evidence (owner).
+- [ ] P1:
+  - QQQ/SPY benchmark, relative strength and breadth;
+  - early-setup rules;
+  - confirmed/failed breakout;
+  - decision states with invalidation;
+  - ATR risk references;
+  - liquidity/pump-risk flags;
+  - multiple-testing control;
+  - simpler app mode.
+
 ## Phase 6 — AI & machine learning
 - [ ] Only after Phase 5 has enough out-of-sample history. Models must be small enough for the 1 GB VM or run offline in CI. No predictions shown as probabilities without calibration. No automated trading.

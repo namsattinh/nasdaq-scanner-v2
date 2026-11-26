@@ -155,6 +155,24 @@ Hard limits (never waived by this directive):
   - intraday verification in a real session;
   - Phase 6 readiness once backtests have out-of-sample history.
 
+## Comprehensive audit (2026-11-26 NZDT)
+- Files:
+  - `docs/COMPLETE_SYSTEM_AUDIT.md`, `CURRENT_TECHNICAL_SPEC.md`, `TRADING_SIGNAL_ASSESSMENT.md`, `CURRENT_ANDROID_APP_SPEC.md`, `RECOMMENDED_IMPROVEMENTS.md`;
+  - the single-file review `NASDAQ_SCANNER_V2_COMPLETE_REVIEW.md`;
+  - the package `docs/review/NASDAQ_SCANNER_V2_REVIEW_PACKAGE.zip`.
+- Key findings:
+  - No signal or score is validated yet. Backtest and evaluation have not run on real data.
+  - Intraday has never run live, and its scan checks only the newest bar every 15 min.
+  - The score is direction-less and rewards stocks that already moved.
+  - The strategy backtest goes long on falling candidates too.
+  - There is no decision-support or risk layer.
+- P0 next work:
+  - read the first backtest;
+  - add a daily point-in-time feature snapshot;
+  - evaluate every intraday bar;
+  - live intraday check and latency;
+  - direction-aware score with an overextension flag.
+
 ## Blockers / owner actions
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
 - If a scheduled Verify email turns red, open the run log, or re-run the Cloud Shell block (it is resumable and idempotent).
