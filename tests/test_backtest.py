@@ -253,3 +253,13 @@ def test_status_carries_compact_backtest_summary(conn, cal, settings):
     lr = build_status(conn, settings)["workers"]["backtest"]["last_run"]
     msg = json.loads(lr["message"])
     assert lr["status"] == "ok" and msg["engine"] == "3" and "verdicts" in msg and len(lr["message"]) < 1500
+
+
+def test_backtest_reruns_once_after_engine_upgrade(conn, cal, settings):
+    from scanner.workers import refresh_backtest
+    _universe(cal, settings, conn)
+    assert refresh_backtest(conn, cal, settings)["ok"]
+    assert "skipped" in refresh_backtest(conn, cal, settings)                       # weekly
+    conn.execute("UPDATE backtest_runs SET engine_version='old'")
+    assert "skipped" not in refresh_backtest(conn, cal, settings)                   # engine changed -> rerun once
+    assert "skipped" in refresh_backtest(conn, cal, settings)
