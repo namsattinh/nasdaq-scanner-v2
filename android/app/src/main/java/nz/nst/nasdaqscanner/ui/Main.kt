@@ -1,0 +1,181 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package nz.nst.nasdaqscanner.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import java.time.Duration
+import java.time.Instant
+
+@Composable
+fun AppRoot(vm: AppViewModel) {
+    val loggedIn by vm.loggedIn.collectAsState()
+    val flashEvent by vm.flash.collectAsState()
+    val flashOn by vm.flashEnabled.collectAsState()
+    val flashMs by vm.flashMs.collectAsState()
+    val reduce by vm.reduceMotion.collectAsState()
+    androidx.compose.runtime.CompositionLocalProvider(LocalFlash provides FlashConfig(flashEvent, flashOn && !reduce, flashMs)) {
+        if (!loggedIn) LoginScreen(vm) else MainScreen(vm)
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ login
+@Composable
+fun LoginScreen(vm: AppViewModel) {
+    var token by remember { mutableStateOf("") }
+    val err by vm.loginError.collectAsState()
+    val busy by vm.loginBusy.collectAsState()
+    Column(Modifier.fillMaxSize().padding(24.dp).imePadding().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        BrandLogo(84)
+        Spacer(Modifier.height(14.dp))
+        Text("NASDAQ Scanner", style = MaterialTheme.typography.headlineMedium)
+        Text("Intelligent Market Analysis", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(24.dp))
+        OutlinedTextField(
+            value = token, onValueChange = { token = it }, singleLine = true,
+            label = { Text("Dashboard access token") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false,
+                capitalization = KeyboardCapitalization.None),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { vm.login(token); token = "" }, enabled = !busy && token.isNotBlank(),
+            modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Checking…" else "Sign in") }
+        if (err != null) Text(err!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("Use the same token as the web dashboard. It is verified with the server, then stored encrypted by an " +
+                "Android Keystore key. Delayed SIP data, not realtime. No trading.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Server: ${vm.backendUrl()}", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+/** Seconds until the next automatic refresh, ticking once per second (only while the screen is shown). */
+@Composable
+fun rememberCountdown(vm: AppViewModel): Long? {
+    val next by vm.nextRefreshAt.collectAsState()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    return next?.let { (it.toEpochMilli() - now) / 1000 }
+}
+
+// ------------------------------------------------------------------------------------------------ main
+@Composable
+fun MainScreen(vm: AppViewModel) {
+    val tab by vm.tab.collectAsState()
+    val routes by vm.routes.collectAsState()
+    val market by vm.market.collectAsState()
+    val conn by vm.connection.collectAsState()
+    val auto by vm.autoRefresh.collectAsState()
+    var showSearch by remember { mutableStateOf(false) }
+    val countdown = rememberCountdown(vm)
+    BackHandler(enabled = routes.isNotEmpty()) { vm.back() }
+    val top = routes.lastOrNull()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (top == null) { BrandLogo(28); Spacer(Modifier.width(8.dp)) }
+                        Text(when (top) {
+                            is Route.Detail -> top.symbol
+                            Route.Analytics -> "Signal Analytics"
+                            Route.About -> "About"
+                            Route.ReleaseNotes -> "Release Notes"
+                            null -> if (tab == Tab.DASHBOARD) "NASDAQ Scanner" else tab.label
+                        }, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                navigationIcon = {
+                    if (top != null) IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                },
+                actions = {
+                    IconButton(onClick = { showSearch = true }) { Icon(Icons.Filled.Search, "Search stocks") }
+                    IconButton(onClick = { vm.refreshNow() }) { Icon(Icons.Filled.Refresh, "Refresh now") }
+                },
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                Tab.entries.forEach { t ->
+                    NavigationBarItem(selected = tab == t && top == null, onClick = { vm.selectTab(t) }, label = { Text(t.label) },
+                        icon = { Icon(when (t) {
+                            Tab.DASHBOARD -> Icons.Filled.Home; Tab.SCANNER -> Icons.AutoMirrored.Filled.List
+                            Tab.WATCHLIST -> Icons.Filled.Star; Tab.ALERTS -> Icons.Filled.Notifications
+                            Tab.SETTINGS -> Icons.Filled.Settings }, t.label) })
+                }
+            }
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            DataStatusBar(market.data, conn, countdown, auto)
+            when (top) {
+                is Route.Detail -> DetailScreen(vm)
+                Route.Analytics -> AnalyticsScreen(vm)
+                Route.About -> AboutScreen(vm)
+                Route.ReleaseNotes -> ReleaseNotesScreen()
+                null -> when (tab) {
+                    Tab.DASHBOARD -> DashboardScreen(vm)
+                    Tab.SCANNER -> ScannerScreen(vm)
+                    Tab.WATCHLIST -> WatchlistScreen(vm)
+                    Tab.ALERTS -> AlertsScreen(vm)
+                    Tab.SETTINGS -> SettingsScreen(vm)
+                }
+            }
+        }
+    }
+    if (showSearch) SearchDialog(vm) { showSearch = false }
+}
+
+fun agoText(at: Instant?): String = at?.let { "${Duration.between(it, Instant.now()).seconds.coerceAtLeast(0)} s ago" } ?: "never"

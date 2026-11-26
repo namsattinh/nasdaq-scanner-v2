@@ -74,13 +74,28 @@ class TokenStore(context: Context) {
     }
 }
 
-/** Non-secret UI preferences. */
+/** Non-secret UI preferences (private app storage; kept across updates because the app id/signing key never change). */
 class Prefs(context: Context) {
     private val p = context.applicationContext.getSharedPreferences("nsv2_ui", Context.MODE_PRIVATE)
     var themeMode: String
-        get() = p.getString("theme", "system") ?: "system"
-        set(v) { p.edit().putString("theme", v).apply() }
-    var autoRefreshMinutes: Int
-        get() = p.getInt("refresh_min", 2)
-        set(v) { p.edit().putInt("refresh_min", v).apply() }
+        get() = p.getString("theme_v2", "dark") ?: "dark"            // dark by default (Phase 5)
+        set(v) { p.edit().putString("theme_v2", v).apply() }
+    var autoRefresh: Boolean
+        get() = p.getBoolean("auto_refresh", true)
+        set(v) { p.edit().putBoolean("auto_refresh", v).apply() }
+    var refreshSeconds: Int
+        get() = p.getInt("refresh_s", 30)
+        set(v) { p.edit().putInt("refresh_s", v).apply() }
+    var flashEnabled: Boolean
+        get() = p.getBoolean("flash", true)
+        set(v) { p.edit().putBoolean("flash", v).apply() }
+    var flashMs: Int
+        get() = p.getInt("flash_ms", 600)
+        set(v) { p.edit().putInt("flash_ms", v).apply() }
+    var reduceMotion: Boolean
+        get() = p.getBoolean("reduce_motion", false)
+        set(v) { p.edit().putBoolean("reduce_motion", v).apply() }
+    var presetsJson: String
+        get() = p.getString("filter_presets", "[]") ?: "[]"
+        set(v) { p.edit().putString("filter_presets", v).apply() }
 }

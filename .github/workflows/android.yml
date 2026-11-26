@@ -92,7 +92,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           V: ${{ inputs.version }}
-        run: ./gradlew --no-daemon :core:test :app:lintRelease :app:assembleRelease -PappVersionName="$V"
+        run: BUILD_DATE=$(date -u +%Y-%m-%d) ./gradlew --no-daemon :core:test :app:lintRelease :app:assembleRelease -PappVersionName="$V"
       - name: Verify signature, checksum
         working-directory: android
         env:
