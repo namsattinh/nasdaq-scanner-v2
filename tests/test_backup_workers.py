@@ -120,3 +120,38 @@ def test_seed_synthetic_and_refuses_real(settings, conn):
     conn.execute("INSERT INTO bars VALUES('SYNA','1Day','2020-01-02T05:00:00Z','2020-01-02',1,1,1,1,1,NULL,NULL,'sip','x')")
     with pytest.raises(RuntimeError):
         seed(conn, settings)
+
+
+def test_restore_drill_ok_and_cleans_up(settings, conn):
+    from pathlib import Path
+    from scanner.backup import restore_drill
+    seed_symbols(conn, ["AAA", "BBB"])
+    meta = create_backup(settings.db_path, settings.backup_dir)
+    d = restore_drill(meta, settings.backup_dir)
+    assert d["ok"] and d["integrity_ok"] and d["mismatched_tables"] == []
+    assert not list(Path(settings.backup_dir).glob(".restore-drill-*"))   # scratch copy removed
+
+
+def test_restore_drill_detects_corruption_and_health_reports_it(settings, conn):
+    from pathlib import Path
+    from scanner.backup import restore_drill
+    from scanner.health import health_check
+    meta = create_backup(settings.db_path, settings.backup_dir)
+    bad = dict(meta, counts={**meta["counts"], "symbols": 999})     # snapshot disagrees with restored copy
+    d = restore_drill(bad, settings.backup_dir)
+    assert not d["ok"] and d["mismatched_tables"] == ["symbols"]
+    Path(meta["file"]).write_bytes(b"garbage")                      # checksum mismatch -> recorded, not raised
+    d2 = restore_drill(meta, settings.backup_dir)
+    assert not d2["ok"] and "checksum" in d2["error"]
+    assert not list(Path(settings.backup_dir).glob(".restore-drill-*"))
+    kv_set(conn, "worker.backup.enabled", "true")
+    kv_set(conn, "backup.restore_drill", json.dumps(d2))
+    assert any("restore drill failed" in p for p in health_check(conn, settings)["problems"])
+
+
+def test_backup_worker_runs_restore_drill(settings, conn, monkeypatch, capsys):
+    kv_set(conn, "worker.backup.enabled", "true")
+    seed_symbols(conn, ["AAA"])
+    assert cli.main(["--db", settings.db_path, "backup"]) == 0
+    row = conn.execute("SELECT value FROM kv WHERE key='backup.restore_drill'").fetchone()
+    assert row and json.loads(row[0])["ok"] is True

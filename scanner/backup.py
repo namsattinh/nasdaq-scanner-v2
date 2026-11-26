@@ -107,3 +107,20 @@ def restore_to_scratch(backup_gz: str, expected_sha256: str, target_path: str) -
                 "counts": table_counts(conn)}
     finally:
         conn.close()
+
+
+def restore_drill(meta: dict, scratch_dir: str) -> dict:
+    """Automated restore drill: restore the backup just made into a scratch file, check integrity and
+    that every table count matches the snapshot, then delete the scratch copy. Never touches the live DB."""
+    scratch = Path(scratch_dir) / f".restore-drill-{utcnow().strftime('%Y%m%dT%H%M%SZ')}.db"
+    try:
+        r = restore_to_scratch(meta["file"], meta["sha256"], str(scratch))
+        mismatched = sorted(t for t, n in meta.get("counts", {}).items() if r["counts"].get(t) != n)
+        ok = bool(r["integrity_ok"]) and not mismatched and r["schema_version"] == meta.get("schema_version")
+        return {"at": iso(utcnow()), "file_name": meta.get("file_name"), "ok": ok,
+                "integrity_ok": r["integrity_ok"], "mismatched_tables": mismatched}
+    except Exception as e:  # recorded, never raised: the backup itself already succeeded
+        return {"at": iso(utcnow()), "file_name": meta.get("file_name"), "ok": False, "error": str(e)[:300]}
+    finally:
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            Path(str(scratch) + suffix).unlink(missing_ok=True)

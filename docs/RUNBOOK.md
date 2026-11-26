@@ -54,7 +54,8 @@ Scanner rules can be changed with the `SCAN_*` / `ELIG_*` variables in the same 
 ## 4. Backup and restore
 - A local daily backup runs at 19:20 ET to `/var/lib/nasdaq-scanner-v2/backups`. It is a consistent snapshot with an integrity check and SHA256, and the last 7 are kept.
 - Off-VM upload to Object Storage is **off** until you check the Alpaca licence and approve (`BACKUP_UPLOAD_ENABLED`, `BACKUP_BUCKET`).
-- Restore drill (scratch copy, never over the live DB): `sudo nsv2-admin restore-check <file.db.gz> <sha256> /var/lib/nasdaq-scanner-v2/restore-test.db`.
+- Automatic restore drill (v0.2.0): right after each backup, the worker restores it into a scratch file, checks integrity, schema version and every table's row count against the snapshot, then deletes the scratch file. The result is stored in kv `backup.restore_drill`. A failed drill makes `health-check` (and so the scheduled Verify run) fail.
+- Manual restore drill (scratch copy, never over the live DB): `sudo nsv2-admin restore-check <file.db.gz> <sha256> /var/lib/nasdaq-scanner-v2/restore-test.db`.
 
 ## 5. Recovery
 If Cloud Shell's home directory is lost (Oracle deletes it after 6 months of inactivity), the admin key is lost with it. To recover, create a free **Bastion** managed SSH session in the Console: Bastion → Create session → Managed SSH, target `nasdaq-scanner-vm`, user `ubuntu`. Then add a new key.

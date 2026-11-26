@@ -5,6 +5,7 @@ health_check - offline: data freshness, worker failures, backup age. Used by the
 """
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 
 from .alpaca import AlpacaError, AuthError
@@ -87,6 +88,11 @@ def health_check(conn, settings, now=None) -> dict:
         grace = enabled_at is not None and parse_iso(enabled_at[0]) > now - timedelta(days=4)
         if (b is None and not grace) or (b is not None and parse_iso(b) < now - timedelta(days=4)):
             problems.append(f"backup stale: last={b}")
+        drill = conn.execute("SELECT value FROM kv WHERE key='backup.restore_drill'").fetchone()
+        if drill is not None:
+            d = json.loads(drill[0])
+            if not d.get("ok"):
+                problems.append(f"restore drill failed: {d.get('file_name')} {d.get('error') or d.get('mismatched_tables')}")
     from .db import kv_get, kv_set
     stats = system_stats(settings.db_path)
     last = kv_get(conn, "health.oom_kills_seen")
