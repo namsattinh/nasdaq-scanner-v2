@@ -17,6 +17,7 @@ ATR_PERIOD = 14
 CONSOLIDATION_LOOKBACK = 10
 LIQUID_DOLLAR_VOLUME = 5_000_000          # avg20 close x volume, USD
 SCORE_VERSION = "1"
+OVEREXTENDED_ATR = 3.0                    # |close - SMA20| >= 3 ATR14: chase / stretch risk flag (not scored)
 
 # component -> max points (sum = 100); see score() for each formula
 WEIGHTS = {
@@ -92,9 +93,11 @@ def daily_signals(seq: Sequence[Bar], complete: bool) -> dict:
         out["breakout_down"] = cur.close < lo
         sma20 = mean([b.close for b in prior[-BASELINE:]])
         out["trend_vs_sma20"] = (cur.close / sma20 - 1) if sma20 else None
+        # Overextension (information only, NOT part of the score): distance from SMA20 in ATR units.
+        out["extension_atr"] = ((cur.close - sma20) / a) if (sma20 and a) else None
     else:
         out.update(volume_acceleration=None, avg20_dollar_volume=None, breakout_up=None, breakout_down=None,
-                   trend_vs_sma20=None)
+                   trend_vs_sma20=None, extension_atr=None)
     # Price acceleration: 5-session ROC now minus the 5-session ROC that ended 5 sessions ago.
     r_now, r_then = roc(closes, 5), roc(closes, 5, offset=5)
     out["roc5"] = r_now
@@ -111,6 +114,9 @@ def daily_signals(seq: Sequence[Bar], complete: bool) -> dict:
     out["gap_up"] = (out["gap_pct"] >= 0.03) if out["gap_pct"] is not None else None
     out["gap_down"] = (out["gap_pct"] <= -0.03) if out["gap_pct"] is not None else None
     out["cmf20"] = cmf(list(seq), 20) if complete else None
+    ext = out["extension_atr"]
+    out["overextended_up"] = (ext >= OVEREXTENDED_ATR) if ext is not None else None
+    out["overextended_down"] = (ext <= -OVEREXTENDED_ATR) if ext is not None else None
     return out
 
 

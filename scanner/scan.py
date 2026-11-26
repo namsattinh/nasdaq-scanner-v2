@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from . import indicators as ind
 from . import signals as sig
 from .collector import completed_end
-from .db import iso, parse_iso, transaction
+from .db import iso, kv_get, kv_set, parse_iso, transaction
 from .market_calendar import MarketCalendar, slot_of
 
 INTRADAY_SPIKE_LOOKBACK = 12
@@ -183,37 +183,62 @@ def in_cooldown(conn, symbol: str, kind: str, session_date: str, bar_ts: str, mi
     return row[0] if row else None
 
 
-def intraday_metrics_for(conn, cal: MarketCalendar, settings, symbol: str, end: datetime) -> dict | None:
+def _intraday_rows(conn, settings, symbol: str, end: datetime) -> list:
+    """Completed 5-min bars (bar end <= end) of one symbol over the intraday cap window, oldest first."""
     since = (end - timedelta(days=settings.intraday_cap_days)).date().isoformat()
     rows = conn.execute(
         "SELECT * FROM bars WHERE symbol=? AND timeframe='5Min' AND session_date>=? ORDER BY ts",
         (symbol, since)).fetchall()
-    rows = [r for r in rows if parse_iso(r["ts"]) + timedelta(minutes=5) <= end]
-    if not rows:
-        return None
-    last = rows[-1]
-    sd = last["session_date"]
-    same_session = [r for r in rows if r["session_date"] == sd]
-    slot = slot_of(parse_iso(last["ts"]))
-    prior_sessions = sorted({r["session_date"] for r in rows if r["session_date"] < sd})[-settings.intraday_slot_lookback_sessions:]
-    ps = set(prior_sessions)
-    slot_hist = [r["volume"] for r in rows if r["session_date"] in ps and slot_of(parse_iso(r["ts"])) == slot]
-    prev_bars = same_session[:-1][-INTRADAY_SPIKE_LOOKBACK:]
-    t15 = iso(parse_iso(last["ts"]) - timedelta(minutes=15))
-    c15 = next((r["close"] for r in same_session if r["ts"] == t15), None)
-    seq = [_to_bar(r) for r in rows]
-    return {
-        "symbol": symbol, "bar_ts": last["ts"], "session_date": sd, "slot_et": slot,
-        "price": last["close"], "volume": last["volume"], "feed": last["feed"],
-        "rvol_slot": ind.intraday_slot_rvol(last["volume"], slot_hist, settings.intraday_slot_min_samples),
-        "slot_samples": len(slot_hist),
-        "spike": ind.volume_spike(last["volume"], [r["volume"] for r in prev_bars]),
-        "momentum_15m": ind.momentum(last["close"], c15),
-        "close_location": ind.close_location(last["high"], last["low"], last["close"]),
-        "cmf20": ind.cmf(seq, 20), "mfi14": ind.mfi(seq, 14),
-        "ad_session": ind.accumulation_distribution([_to_bar(r) for r in same_session]),
-        "vwap": sig.vwap([_to_bar(r) for r in same_session]),
-    }
+    return [r for r in rows if parse_iso(r["ts"]) + timedelta(minutes=5) <= end]
+
+
+class _IntradayContext:
+    """Per-symbol precomputation so that every bar of the session can be evaluated cheaply (point-in-time)."""
+
+    def __init__(self, rows: list, settings):
+        self.rows, self.settings = rows, settings
+        self.bars = [_to_bar(r) for r in rows]
+        self.slots = [slot_of(parse_iso(r["ts"])) for r in rows]
+        self.by_slot: dict[str, list[tuple[str, int]]] = {}
+        for r, sl in zip(rows, self.slots):
+            self.by_slot.setdefault(sl, []).append((r["session_date"], r["volume"]))
+        self.sessions = sorted({r["session_date"] for r in rows})
+
+    def metrics_at(self, k: int, symbol: str) -> dict:
+        """Metrics of bar k using ONLY bars 0..k (no look-ahead)."""
+        rows, st = self.rows, self.settings
+        last = rows[k]
+        sd = last["session_date"]
+        first = k
+        while first > 0 and rows[first - 1]["session_date"] == sd:
+            first -= 1
+        same_session = rows[first:k + 1]
+        slot = self.slots[k]
+        ps = set([x for x in self.sessions if x < sd][-st.intraday_slot_lookback_sessions:])
+        slot_hist = [v for (sess, v) in self.by_slot.get(slot, ()) if sess in ps]
+        prev_bars = same_session[:-1][-INTRADAY_SPIKE_LOOKBACK:]
+        t15 = iso(parse_iso(last["ts"]) - timedelta(minutes=15))
+        c15 = next((r["close"] for r in same_session if r["ts"] == t15), None)
+        seq = self.bars[:k + 1]
+        sess_bars = self.bars[first:k + 1]
+        return {
+            "symbol": symbol, "bar_ts": last["ts"], "session_date": sd, "slot_et": slot,
+            "price": last["close"], "volume": last["volume"], "feed": last["feed"],
+            "rvol_slot": ind.intraday_slot_rvol(last["volume"], slot_hist, st.intraday_slot_min_samples),
+            "slot_samples": len(slot_hist),
+            "spike": ind.volume_spike(last["volume"], [r["volume"] for r in prev_bars]),
+            "momentum_15m": ind.momentum(last["close"], c15),
+            "close_location": ind.close_location(last["high"], last["low"], last["close"]),
+            "cmf20": ind.cmf(seq, 20), "mfi14": ind.mfi(seq, 14),
+            "ad_session": ind.accumulation_distribution(sess_bars),
+            "vwap": sig.vwap(sess_bars),
+        }
+
+
+def intraday_metrics_for(conn, cal: MarketCalendar, settings, symbol: str, end: datetime) -> dict | None:
+    """Metrics of the latest completed 5-min bar (kept for callers that only need the newest bar)."""
+    rows = _intraday_rows(conn, settings, symbol, end)
+    return _IntradayContext(rows, settings).metrics_at(len(rows) - 1, symbol) if rows else None
 
 
 def latest_avg20(conn, symbol: str) -> float | None:
@@ -223,27 +248,53 @@ def latest_avg20(conn, symbol: str) -> float | None:
     return ind.avg_volume([r[0] for r in rows[1:]][::-1], 20)
 
 
+def _alert_due(m: dict, settings) -> bool:
+    return (m["eligible"] and m["rvol_slot"] is not None and m["rvol_slot"] >= settings.intraday_rvol_alert
+            and (m["spike"] is None or m["spike"] >= settings.intraday_spike_alert))
+
+
 def run_intraday_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, now: datetime) -> dict:
+    """Evaluates EVERY completed 5-min bar of the current session that was not evaluated before
+    (checkpoint kv `intraday.last_eval.<SYMBOL>`), not only the newest one: a 15-minute timer otherwise
+    skips two of every three bars. Ranking/storage still describe the newest bar of each symbol.
+    Alerts record detection latency (scan time minus bar end) for live validation."""
     end = completed_end(now, settings.feed_delay_minutes)
     tracked = conn.execute(
         "SELECT i.symbol, s.is_common FROM intraday_state i JOIN symbols s ON s.symbol=i.symbol ORDER BY i.rank").fetchall()
-    results, new_alerts = [], 0
+    results, evaluations, checkpoints = [], [], {}
     for r in tracked:
-        m = intraday_metrics_for(conn, cal, settings, r["symbol"], end)
-        if m is None:
+        sym = r["symbol"]
+        rows = _intraday_rows(conn, settings, sym, end)
+        if not rows:
             continue
-        m["avg20_volume"] = latest_avg20(conn, r["symbol"])
-        m["price_vs_vwap"] = (m["price"] / m["vwap"] - 1) if m.get("vwap") else None
-        m["eligible"] = is_eligible(r["is_common"], m["price"], m["avg20_volume"], settings.eligibility)
-        results.append(m)
+        ctx = _IntradayContext(rows, settings)
+        avg20 = latest_avg20(conn, sym)
+        sd = rows[-1]["session_date"]
+        done = kv_get(conn, f"intraday.last_eval.{sym}") or ""
+        todo = [k for k, row in enumerate(rows) if row["session_date"] == sd and row["ts"] > done]
+        if not todo or todo[-1] != len(rows) - 1:
+            todo.append(len(rows) - 1)           # the newest bar is always described (ranking/storage)
+        latest = None
+        for k in todo:
+            m = ctx.metrics_at(k, sym)
+            m["avg20_volume"] = avg20
+            m["price_vs_vwap"] = (m["price"] / m["vwap"] - 1) if m.get("vwap") else None
+            m["eligible"] = is_eligible(r["is_common"], m["price"], avg20, settings.eligibility)
+            if rows[k]["ts"] > done:
+                evaluations.append(m)
+            latest = m
+        results.append(latest)
+        checkpoints[sym] = rows[-1]["ts"]
     run_id = f"intraday-{iso(end)}"
+    new_alerts = 0
     with transaction(conn):
         conn.execute(
             """INSERT INTO scan_runs(run_id,kind,session_date,started_at,finished_at,status,feed,realtime,data_through,stats_json)
                VALUES(?,?,?,?,?,?,?,0,?,?) ON CONFLICT(run_id) DO UPDATE SET finished_at=excluded.finished_at,
                stats_json=excluded.stats_json""",
             (run_id, "intraday", end.astimezone(cal_tz()).date().isoformat(), iso(now), iso(now), "ok",
-             settings.feed, iso(end), json.dumps({"tracked": len(tracked), "with_data": len(results)})))
+             settings.feed, iso(end), json.dumps({"tracked": len(tracked), "with_data": len(results),
+                                                  "bars_evaluated": len(evaluations)})))
         conn.execute("DELETE FROM scan_results WHERE run_id=?", (run_id,))
         for i, m in enumerate(sorted(results, key=lambda m: (-(m["rvol_slot"] or 0), m["symbol"])), 1):
             conn.execute(
@@ -251,16 +302,23 @@ def run_intraday_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, n
                    VALUES(?,?,?,0,?,?,?,?,?,?,?)""",
                 (run_id, m["symbol"], i, int(m["eligible"]), m["price"], m["volume"], m["rvol_slot"],
                  m["momentum_15m"], m["avg20_volume"], json.dumps(m, default=str)))
-            if (m["eligible"] and m["rvol_slot"] is not None and m["rvol_slot"] >= settings.intraday_rvol_alert
-                    and (m["spike"] is None or m["spike"] >= settings.intraday_spike_alert)):
-                details = {k: m[k] for k in ("price", "volume", "rvol_slot", "spike", "momentum_15m", "close_location")}
-                prev = in_cooldown(conn, m["symbol"], "intraday_volume", m["session_date"], m["bar_ts"],
-                                   settings.intraday_alert_cooldown_min)
-                if prev:
-                    details["suppressed_reason"] = f"cooldown: repeat within {settings.intraday_alert_cooldown_min} min of {prev}"
-                new_alerts += insert_alert(conn, now, m["symbol"], "intraday_volume", m["session_date"], m["bar_ts"],
-                                           m["rvol_slot"], m["feed"], details, suppressed=bool(prev))
-    return {"run_id": run_id, "tracked": len(tracked), "with_data": len(results), "new_alerts": new_alerts}
+        for m in sorted(evaluations, key=lambda m: (m["bar_ts"], m["symbol"])):      # chronological: cooldown order
+            if not _alert_due(m, settings):
+                continue
+            details = {k: m[k] for k in ("price", "volume", "rvol_slot", "spike", "momentum_15m", "close_location")}
+            bar_end = parse_iso(m["bar_ts"]) + timedelta(minutes=5)
+            details.update(bar_end_utc=iso(bar_end), detected_at=iso(now),
+                           detect_latency_s=int((now - bar_end).total_seconds()))
+            prev = in_cooldown(conn, m["symbol"], "intraday_volume", m["session_date"], m["bar_ts"],
+                               settings.intraday_alert_cooldown_min)
+            if prev:
+                details["suppressed_reason"] = f"cooldown: repeat within {settings.intraday_alert_cooldown_min} min of {prev}"
+            new_alerts += insert_alert(conn, now, m["symbol"], "intraday_volume", m["session_date"], m["bar_ts"],
+                                       m["rvol_slot"], m["feed"], details, suppressed=bool(prev))
+        for sym, ts in checkpoints.items():
+            kv_set(conn, f"intraday.last_eval.{sym}", ts)
+    return {"run_id": run_id, "tracked": len(tracked), "with_data": len(results),
+            "bars_evaluated": len(evaluations), "new_alerts": new_alerts}
 
 
 def cal_tz():

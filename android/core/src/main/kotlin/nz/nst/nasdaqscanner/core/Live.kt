@@ -97,6 +97,11 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.5.0", "2026-11-27", listOf(
+            "Overextension flag: distance from the 20-day average in ATR units; ≥3 ATR is marked as stretched (chase risk). Information only, the score is unchanged",
+            "Intraday alerts now check every 5-minute bar (before: only the newest bar of each 15-minute run)",
+            "Each intraday alert shows how many minutes after the bar it was detected",
+        )),
         Entry("0.4.0", "2026-11-27", listOf(
             "Alert center: severity (Info / Warning / Critical), read/unread, filters, mark all read, unread badge",
             "Optional alert notifications: background check about every 15 min (Android JobScheduler, no paid push service)",

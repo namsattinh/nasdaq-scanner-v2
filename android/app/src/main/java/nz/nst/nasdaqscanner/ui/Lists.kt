@@ -163,6 +163,9 @@ fun AlertCard(a: Alert, vm: AppViewModel, isRead: Boolean = true) {
             val r = AlertRules.rvolSlot(a)
             Text("${Fmt.bothZones(a.createdAt, NZ)} · ${if (a.kind == "intraday_volume") "slot RVOL ${Fmt.ratio(r)}" else "score ${Fmt.num(a.score)}"} · ${a.feed.uppercase()} delayed",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val lat = a.details?.get("detect_latency_s")?.toString()?.toLongOrNull()
+            if (lat != null) Text("Detected ${lat / 60} min after the 5-min bar closed (delayed SIP + scan cadence)",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val reason = a.details?.get("suppressed_reason")?.toString()?.trim('"')
             if (a.suppressed && reason != null) Text(reason, style = MaterialTheme.typography.labelSmall)
         }

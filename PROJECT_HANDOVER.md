@@ -173,6 +173,13 @@ Hard limits (never waived by this directive):
   - live intraday check and latency;
   - direction-aware score with an overextension flag.
 
+## Post-audit P0 fixes (v0.10.0 / Android 0.5.0)
+- Intraday checks every new 5-min bar, not only the newest bar of each run.
+- Alerts store the detection latency.
+- `extension_atr` / `overextended_*` is added as an information-only flag; the score weights are unchanged.
+- The backtest strategy is long-only on up-move candidates (engine v2).
+- The audit docs describe the v0.9.0 state; these fixes close audit items P0 #4 (flag part), #5 and #6 (instrumentation).
+
 ## Blockers / owner actions
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
 - If a scheduled Verify email turns red, open the run log, or re-run the Cloud Shell block (it is resumable and idempotent).

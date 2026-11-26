@@ -5,7 +5,13 @@
 #   /src = repository (read-only), /dist = built release
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -q >/dev/null && apt-get install -y -q --no-install-recommends curl ca-certificates >/dev/null
+# Ubuntu mirrors are sometimes mid-sync ("File has unexpected size"): retry, and fail loudly if curl is still missing.
+for i in 1 2 3 4 5; do
+  if apt-get update -q -o Acquire::Retries=3 >/dev/null && \
+     apt-get install -y -q --no-install-recommends curl ca-certificates >/dev/null; then break; fi
+  echo "apt attempt $i failed (mirror sync?), retrying in $((i * 15)) s"; sleep $((i * 15))
+done
+command -v curl >/dev/null || { echo "curl could not be installed (Ubuntu mirror problem)"; exit 1; }
 . /etc/os-release; echo "OS: $PRETTY_NAME  glibc: $(ldd --version | head -1 | awk '{print $NF}')"
 UV_VER=0.13.9; UVS=a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5
 curl -fsSLo /tmp/uv.tgz "https://github.com/astral-sh/uv/releases/download/$UV_VER/uv-x86_64-unknown-linux-gnu.tar.gz"

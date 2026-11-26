@@ -79,6 +79,10 @@ data class Signals(
     val gapUp: Boolean? = null,
     val gapDown: Boolean? = null,
     val cmf20: Double? = null,
+    /** (close − SMA20) / ATR14; information only, not part of the score (backend ≥ 0.10.0). */
+    val extensionAtr: Double? = null,
+    val overextendedUp: Boolean? = null,
+    val overextendedDown: Boolean? = null,
 )
 
 @Serializable
