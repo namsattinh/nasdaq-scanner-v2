@@ -97,8 +97,9 @@ object Overlays {
     }
 
     /**
-     * Session VWAP for intraday bars: running Σ(bar vwap × volume) / Σ volume, reset at each session date.
-     * Bars without a vwap or with zero volume add nothing; before the first usable bar of a session → null.
+     * Session VWAP for intraday bars: running Σ(p × volume) / Σ volume, reset at each session date, where p is the
+     * bar's feed VWAP when present, else its typical price (H+L+C)/3 — the same rule as the backend (v0.11.0).
+     * Zero-volume bars add nothing; before the first bar with volume in a session → null.
      */
     fun sessionVwap(bars: List<PriceBar>): List<Double?> {
         val out = ArrayList<Double?>(bars.size)
@@ -106,8 +107,10 @@ object Overlays {
         for (b in bars) {
             val s = b.sessionDate ?: b.ts.take(10)
             if (s != session) { session = s; pv = 0.0; vol = 0.0 }
-            val w = b.vwap
-            if (w != null && b.volume > 0) { pv += w * b.volume; vol += b.volume }
+            if (b.volume > 0) {
+                val p = b.vwap ?: ((b.high + b.low + b.close) / 3)
+                pv += p * b.volume; vol += b.volume
+            }
             out.add(if (vol > 0) pv / vol else null)
         }
         return out

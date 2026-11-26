@@ -182,3 +182,21 @@ def test_intraday_evaluates_every_new_bar_not_only_the_newest(conn, cal, setting
                                 "ORDER BY run_id DESC").fetchone()[0])
     assert m["bar_ts"] == "2025-11-28T15:55:00Z"
     assert run_intraday_scan(conn, cal, settings, now)["new_alerts"] == 0      # idempotent
+
+
+def test_daily_features_snapshot_point_in_time(conn, cal, settings):
+    """Every eligible symbol gets one versioned feature row per session; re-scans never rewrite it (v0.11.0)."""
+    import json
+    seed_symbols(conn, ["HOT", "FLAT"])
+    _load(conn, cal, settings, {("HOT", "1Day"): synth_daily(cal, "HOT", D, 30, last_vol=1_000_000, last_close=11),
+                                ("FLAT", "1Day"): synth_daily(cal, "FLAT", D, 30)}, ["HOT", "FLAT"])
+    out = run_daily_scan(conn, cal, settings, NOW)
+    rows = conn.execute("SELECT symbol, feature_version, score_version, coverage, candidate, computed_at, features_json "
+                        "FROM daily_features ORDER BY symbol").fetchall()
+    assert out["features_written"] == 2 and [r[0] for r in rows] == ["FLAT", "HOT"]
+    hot = json.loads(rows[1][6])
+    assert rows[1][1] == "1" and rows[1][4] == 1 and hot["rvol"] > 1 and "components" in hot and "extension_atr" in hot
+    first_at = rows[1][5]
+    again = run_daily_scan(conn, cal, settings, NOW)                       # re-scan: kept, not rewritten
+    assert again["features_written"] == 0
+    assert conn.execute("SELECT computed_at FROM daily_features WHERE symbol='HOT'").fetchone()[0] == first_at

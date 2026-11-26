@@ -18,6 +18,7 @@ class Bar:
     low: float
     close: float
     volume: int
+    vwap: float | None = None      # the bar's own volume-weighted price from the feed (Alpaca "vw"), if any
 
 
 def mean(values: Sequence[float]) -> float | None:

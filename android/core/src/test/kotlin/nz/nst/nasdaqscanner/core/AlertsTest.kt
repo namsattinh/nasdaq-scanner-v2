@@ -127,6 +127,7 @@ class ChartViewportTest {
             low = 1.0, close = 1.0, volume = v, vwap = vwap)
         val w = Overlays.sessionVwap(listOf(b("2026-11-27", null, 100), b("2026-11-27", 10.0, 100), b("2026-11-27", 20.0, 300),
             b("2026-11-30", 5.0, 0), b("2026-11-30", 6.0, 10)))
-        assertEquals(listOf(null, 10.0, 17.5, null, 6.0), w)
+        // bar 1 has no feed VWAP -> typical price 1.0 (same rule as the backend); zero-volume bar adds nothing
+        assertEquals(listOf(1.0, 5.5, 14.2, null, 6.0), w.map { it?.let { v -> Math.round(v * 1e6) / 1e6 } })
     }
 }

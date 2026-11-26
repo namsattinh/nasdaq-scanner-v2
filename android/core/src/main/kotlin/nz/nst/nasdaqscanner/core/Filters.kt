@@ -57,7 +57,9 @@ data class ScanFilter(
         fun <T : Comparable<T>> desc(sel: (ResultRow) -> T?) =
             compareBy<ResultRow> { sel(it) == null }.thenByDescending { sel(it) }.thenBy { it.symbol }
         val cmp: Comparator<ResultRow> = when (sort) {
-            SortKey.SCORE -> desc { it.score }
+            // Same order as the server: scored rows by score, then unscored rows by RVOL (a missing score is not 0).
+            SortKey.SCORE -> compareBy<ResultRow> { it.score == null }.thenByDescending { it.score }
+                .thenByDescending { it.rvol ?: -1.0 }.thenBy { it.symbol }
             SortKey.RVOL -> desc { it.rvol }
             SortKey.CHANGE -> desc { it.changePct }
             SortKey.ABS_CHANGE -> desc { it.changePct?.let(Math::abs) }

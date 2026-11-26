@@ -22,9 +22,9 @@ Code: `scanner/backtest.py`. Tests: `tests/test_backtest.py`. Scheduling: `worke
 - **Missing bars**:
   - a missing entry bar → the event is counted as `missing_entry_bar` and has no outcome;
   - a gap inside the window → that horizon and all longer ones are `None`, never 0.
-- **Splits / corporate actions**: bars are raw (unadjusted). A window is excluded, and counted as `excluded_corporate_action`, when it contains either:
-  - an overnight move > 45 %, or
-  - a ratio within 2 % of a common split ratio (2–50, forward or reverse).
+- **Splits / corporate actions** (engine v3): bars are raw (unadjusted). A window is excluded (`excluded_corporate_action`) only when an overnight ratio is within 2 % of a common split ratio (2–50, forward or reverse) **and** that day's dollar volume is 0.2–5× the prior 20-day average. A split keeps dollar volume normal; a crash does not.
+  - Other jumps above 45 % are genuine moves: they are **kept** and counted as `extreme_gap_kept`.
+  - Without volume context, the old conservative rule applies.
 - **Survivorship**: the universe is the common stocks in this database, including archived ones. Stocks delisted before collection began are missing; this is reported in `integrity` and `limitations`.
 - **Classification**: today's classification is used, not the historical one; this is reported.
 - **Selection / leakage**:
@@ -58,3 +58,13 @@ Code: `scanner/backtest.py`. Tests: `tests/test_backtest.py`. Scheduling: `worke
 - **Budget**: the membench `daily` phase includes the evaluation and the backtest at 3,500 symbols × 365 days.
 
 Measured: 3,500 symbols × 365 days → daily phase peak 80 MB (budget 150 MB), backtest 182 s on the CI/dev machine. The VM is slower (burstable 1/8 OCPU), so expect several minutes, once a week.
+
+## Validation section (engine v3, v0.11.0)
+`report.validation` is described in SIGNAL_EVALUATION.md. It contains:
+- session-clustered Newey-West t-tests, Benjamini-Hochberg q-values and verdict labels;
+- out-of-sample signs;
+- excess vs QQQ;
+- cost and tiered-spread sensitivity;
+- the rolling walk-forward of the score IC.
+
+The strategy (engine v2+) is long-only on up-move candidates. `scanner.cli status` → `workers.backtest` carries a compact aggregate summary (no market data rows), which the read-only Verify workflow prints.

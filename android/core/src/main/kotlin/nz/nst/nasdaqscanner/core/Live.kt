@@ -97,6 +97,11 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.5.1", "2026-11-27", listOf(
+            "Daily ranking: a missing score is shown as missing (never as 0) and explained when a scan predates the score",
+            "Score sort matches the server: scored rows first, then unscored rows by RVOL",
+            "Chart VWAP uses the same rule as the server (bar VWAP, else typical price)",
+        )),
         Entry("0.5.0", "2026-11-27", listOf(
             "Overextension flag: distance from the 20-day average in ATR units; ≥3 ATR is marked as stretched (chase risk). Information only, the score is unchanged",
             "Intraday alerts now check every 5-minute bar (before: only the newest bar of each 15-minute run)",

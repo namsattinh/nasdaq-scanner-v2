@@ -93,7 +93,7 @@ def test_weights_sum_to_100():
 
 def test_extension_atr_flags_stretch_but_not_score():
     # 20 flat sessions at 10, then a run-up: close far above SMA20 in ATR units.
-    closes = [10.0] * 20 + [16.0]
+    closes = [10.0] * 17 + [12.0, 13.5, 15.0, 16.0]          # multi-day run-up (v0.11.0 rule)
     s = sig.daily_signals(bars(closes, spread=0.01), complete=True)
     assert s["extension_atr"] is not None and s["extension_atr"] >= sig.OVEREXTENDED_ATR
     assert s["overextended_up"] is True and s["overextended_down"] is False
@@ -103,3 +103,18 @@ def test_extension_atr_flags_stretch_but_not_score():
     assert flat["overextended_up"] is False
     short = sig.daily_signals(bars([10.0] * 5), complete=False)
     assert short["extension_atr"] is None and short["overextended_up"] is None
+
+
+def test_vwap_uses_bar_vwap_when_present_else_typical_price():
+    a = Bar("a", 10, 11, 9, 10, 100, vwap=10.5)       # feed VWAP wins over typical price (10.0)
+    b = Bar("b", 12, 12, 12, 12, 300)                  # no feed VWAP -> typical price 12
+    z = Bar("z", 99, 99, 99, 99, 0, vwap=99)           # zero volume adds nothing
+    assert sig.vwap([a, b, z]) == pytest.approx((10.5 * 100 + 12 * 300) / 400)
+
+
+def test_fresh_breakout_from_tight_base_is_not_flagged_but_multi_day_stretch_is():
+    base = [10.0] * 20
+    fresh = sig.daily_signals(bars(base + [11.0], spread=0.005), complete=True)     # day 1 out of a tight base
+    assert fresh["extension_atr"] >= sig.OVEREXTENDED_ATR and fresh["overextended_up"] is False
+    run = sig.daily_signals(bars(base[:-3] + [11.0, 12.0, 13.0, 14.0], spread=0.005), complete=True)
+    assert run["extension_atr_prev"] >= sig.OVEREXTENDED_PREV_ATR and run["overextended_up"] is True

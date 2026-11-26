@@ -18,6 +18,7 @@ CONSOLIDATION_LOOKBACK = 10
 LIQUID_DOLLAR_VOLUME = 5_000_000          # avg20 close x volume, USD
 SCORE_VERSION = "1"
 OVEREXTENDED_ATR = 3.0                    # |close - SMA20| >= 3 ATR14: chase / stretch risk flag (not scored)
+OVEREXTENDED_PREV_ATR = 2.0               # ...and the previous close was already >= 2 ATR away (multi-day stretch)
 
 # component -> max points (sum = 100); see score() for each formula
 WEIGHTS = {
@@ -95,9 +96,12 @@ def daily_signals(seq: Sequence[Bar], complete: bool) -> dict:
         out["trend_vs_sma20"] = (cur.close / sma20 - 1) if sma20 else None
         # Overextension (information only, NOT part of the score): distance from SMA20 in ATR units.
         out["extension_atr"] = ((cur.close - sma20) / a) if (sma20 and a) else None
+        # Same distance for the PREVIOUS close (same SMA20/ATR reference). A chase risk is a stretch that already
+        # existed before today; a first-day breakout out of a tight base is not (v0.11.0, audit finding).
+        out["extension_atr_prev"] = ((prior[-1].close - sma20) / a) if (sma20 and a) else None
     else:
         out.update(volume_acceleration=None, avg20_dollar_volume=None, breakout_up=None, breakout_down=None,
-                   trend_vs_sma20=None, extension_atr=None)
+                   trend_vs_sma20=None, extension_atr=None, extension_atr_prev=None)
     # Price acceleration: 5-session ROC now minus the 5-session ROC that ended 5 sessions ago.
     r_now, r_then = roc(closes, 5), roc(closes, 5, offset=5)
     out["roc5"] = r_now
@@ -114,9 +118,12 @@ def daily_signals(seq: Sequence[Bar], complete: bool) -> dict:
     out["gap_up"] = (out["gap_pct"] >= 0.03) if out["gap_pct"] is not None else None
     out["gap_down"] = (out["gap_pct"] <= -0.03) if out["gap_pct"] is not None else None
     out["cmf20"] = cmf(list(seq), 20) if complete else None
-    ext = out["extension_atr"]
-    out["overextended_up"] = (ext >= OVEREXTENDED_ATR) if ext is not None else None
-    out["overextended_down"] = (ext <= -OVEREXTENDED_ATR) if ext is not None else None
+    ext, prev = out["extension_atr"], out["extension_atr_prev"]
+    if ext is None or prev is None:
+        out["overextended_up"] = out["overextended_down"] = None
+    else:
+        out["overextended_up"] = ext >= OVEREXTENDED_ATR and prev >= OVEREXTENDED_PREV_ATR
+        out["overextended_down"] = ext <= -OVEREXTENDED_ATR and prev <= -OVEREXTENDED_PREV_ATR
     return out
 
 
@@ -158,8 +165,12 @@ def score(rvol: float | None, change_pct: float | None, close_location: float | 
 
 
 def vwap(bars: Sequence[Bar]) -> float | None:
-    """Session VWAP from regular-session bars: sum(typical price x volume) / sum(volume)."""
-    vol = sum(b.volume for b in bars)
+    """Session VWAP from regular-session bars (v0.11.0, same rule as the Android chart):
+    sum(p_i x volume_i) / sum(volume_i), where p_i is the bar's own feed VWAP ("vw") when present,
+    otherwise its typical price (H+L+C)/3. Bars with zero volume add nothing. No volume at all -> None."""
+    vol = sum(b.volume for b in bars if b.volume > 0)
     if not bars or vol <= 0:
         return None
-    return sum((b.high + b.low + b.close) / 3 * b.volume for b in bars) / vol
+    def p(b):
+        return b.vwap if b.vwap is not None else (b.high + b.low + b.close) / 3
+    return sum(p(b) * b.volume for b in bars if b.volume > 0) / vol

@@ -98,10 +98,15 @@ def worker_run(conn: sqlite3.Connection, settings, name: str, force: bool = Fals
                      (iso(utcnow()), str(info)[:1000], run_id))
 
 
+BENCHMARK_SYMBOLS = ("QQQ",)      # market benchmark (Nasdaq-listed ETF; same SIP feed/licence scope as the stocks)
+
+
 def daily_symbols(conn: sqlite3.Connection) -> list[str]:
     rows = conn.execute(
         """SELECT symbol FROM symbols WHERE active=1 AND is_common=1
-           UNION SELECT w.symbol FROM watchlist w JOIN symbols s ON s.symbol=w.symbol WHERE s.active=1""")
+           UNION SELECT w.symbol FROM watchlist w JOIN symbols s ON s.symbol=w.symbol WHERE s.active=1
+           UNION SELECT symbol FROM symbols WHERE active=1 AND symbol IN (%s)""" % ",".join("?" * len(BENCHMARK_SYMBOLS)),
+        BENCHMARK_SYMBOLS)
     return sorted(r[0] for r in rows)
 
 
@@ -131,8 +136,11 @@ def refresh_backtest(conn, cal, settings, force: bool = False, cfg=None) -> dict
     from .backtest import ENGINE_VERSION, BacktestConfig, run_backtest
     from .db import parse_iso, utcnow, iso as _iso
     cfg = cfg or BacktestConfig()
-    last = conn.execute("SELECT created_at FROM backtest_runs WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
-    if last and not force and (utcnow() - parse_iso(last[0])).days < BACKTEST_EVERY_DAYS:
+    last = conn.execute("SELECT created_at, engine_version FROM backtest_runs WHERE status='ok' "
+                        "ORDER BY id DESC LIMIT 1").fetchone()
+    # Weekly, except once right after an engine upgrade (new methodology -> fresh results without waiting a week).
+    if (last and not force and last[1] == ENGINE_VERSION
+            and (utcnow() - parse_iso(last[0])).days < BACKTEST_EVERY_DAYS):
         return {"ok": True, "skipped": "last backtest less than 6 days ago (weekly)"}
     ck = str(Path(settings.backup_dir).parent / "backtest.checkpoint.json")
     t0 = _time.monotonic()

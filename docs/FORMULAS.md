@@ -27,7 +27,7 @@ price 1–100 USD, completed daily volume ≥ 500,000, RVOL ≥ 1.5, |move| ≥ 
 - **Spike** = bar volume / mean of the up to 12 preceding bars in the same session; needs ≥6.
 - **Momentum** = close / close of the bar 15 minutes earlier (same session) − 1.
 - **Close-location pressure proxy** = (2·close − high − low)/(high − low); None if range is zero. This is an OHLC proxy, **not** trade-side buy/sell volume.
-- **CMF20, MFI14, A/D**: standard Chaikin/MFI formulas. Zero-range bars contribute 0 money-flow multiplier (standard convention); zero total volume → None.
+- **CMF20, MFI14, A/D**: standard Chaikin/MFI formulas. Intraday (v0.11.0): computed from the **current session's** 5-min bars only (no overnight gap mixed in); `None` until 20 / 15 bars exist. Zero-range bars contribute 0 money-flow multiplier (standard convention); zero total volume → None.
 - Evaluation coverage (v0.10.0): every completed 5-min bar of the current session that was not evaluated before is checked (checkpoint `kv intraday.last_eval.<SYMBOL>`). Before, only the newest bar of each 15-minute run was checked, so 2 of 3 bars were never considered for alerts. The ranking still describes each symbol's newest bar.
 - Alert latency (v0.10.0): `details.bar_end_utc`, `details.detected_at`, `details.detect_latency_s` = scan time − bar end (≥ 20 min by the SIP delay).
 - Alert `intraday_volume`: eligible AND slot RVOL ≥ 3.0 AND (spike ≥ 2.0 or spike unavailable). Thresholds via env.
@@ -72,9 +72,9 @@ Inputs: the signal session's bar plus the prior completed sessions in its 20-ses
 | Breakout | `breakout_up`: close > max(high) of the prior 20; `breakout_down`: close < min(low) of the prior 20 | 20 |
 | Consolidation | high−low range of the prior 10 sessions / ATR14 ≤ 2.5 → `consolidating` | 10, 2.5 |
 | Trend | close / SMA20(prior closes) − 1 | 20 |
-| Extension (v0.10.0) | (close − SMA20(prior closes)) / ATR14; `overextended_up` ≥ +3, `overextended_down` ≤ −3. **Information only: not part of the score** (weights unchanged until out-of-sample evidence) | 3 ATR |
+| Extension (v0.10.0) | (close − SMA20(prior closes)) / ATR14; `extension_atr_prev` = same for the previous close. **v0.11.0:** `overextended_up` = extension ≥ +3 **and** previous ≥ +2 (multi-day stretch); `overextended_down` mirrored. A first-day breakout out of a tight base is no longer flagged (audit finding). **Information only: not part of the score** | 3 / 2 ATR |
 | Liquidity | avg20 dollar volume = mean(close × volume) of the prior 20 | — |
-| VWAP (intraday) | Σ(typical price × volume) / Σvolume over the session's regular 5-min bars; `price_vs_vwap` = price / VWAP − 1 | — |
+| VWAP (intraday) | **v0.11.0, same rule on backend and Android chart:** Σ(p × volume) / Σvolume over the session's regular 5-min bars, p = the bar's feed VWAP (Alpaca `vw`) when present, else typical price (H+L+C)/3; zero-volume bars add nothing; `price_vs_vwap` = price / VWAP − 1 | — |
 
 **Composite score (0–100):** a heuristic rank of unusual activity, built from published components. **It is not a probability of success.**
 - Direction d = sign of today's move. Directional parts count in that direction, so strong down-moves rank like strong up-moves.
@@ -117,3 +117,13 @@ A new alert (id above the last notified id) becomes a notification only if ALL o
 - that symbol had no notification within the cooldown (default 30 min), on top of the server cooldown.
 
 Unread state: ids ≤ "read up to", plus at most 500 individually read ids.
+
+## Ranking order and missing scores (v0.11.0)
+- `/api/ranking` and the app: rows **with** a score first (score desc), then rows **without** a score (RVOL desc), then symbol.
+- A missing score is never treated as 0. Before v0.11.0 a real score of 0.0 was sorted as missing, and a scan made by a backend older than the score (v0.5.0) was ordered alphabetically.
+- The response carries `scored` (rows with a score). When it is 0, the note explains that the run predates the score.
+
+## Daily feature snapshot (v0.11.0, table `daily_features`)
+- One row per **eligible** symbol and session, with `feature_version` "1", `score_version`, `computed_at`, `data_through`, `coverage`, `candidate`, and the compact features JSON (6 significant digits; missing = null).
+- `INSERT OR IGNORE`: the first computation is the point-in-time record; re-scans never rewrite it.
+- Purpose: out-of-sample validation and the Phase 6 data set. Size is about 1,800 rows/day, about 0.6 KB each.

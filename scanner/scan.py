@@ -38,7 +38,9 @@ def rank_key(m: dict):
 
 
 def _to_bar(r) -> ind.Bar:
-    return ind.Bar(r["ts"], r["open"], r["high"], r["low"], r["close"], r["volume"])
+    keys = r.keys() if hasattr(r, "keys") else ()
+    return ind.Bar(r["ts"], r["open"], r["high"], r["low"], r["close"], r["volume"],
+                   r["vwap"] if "vwap" in keys else None)
 
 
 def daily_metrics(conn: sqlite3.Connection, cal: MarketCalendar, d: date, th) -> list[dict]:
@@ -139,6 +141,7 @@ def run_daily_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, now:
             insert_alert(conn, now, m["symbol"], "daily_candidate", d.isoformat(), iso(sess.close_utc),
                          m["rvol"], m["feed"], {"rank": m["rank"], "rvol": m["rvol"], "change_pct": m["change_pct"],
                                                 "price": m["price"], "volume": m["volume"]})
+        stats["features_written"] = write_daily_features(conn, metrics, d.isoformat(), iso(now), iso(sess.close_utc))
         # Intraday top-N (<=10) selection for the next session.
         conn.execute("DELETE FROM intraday_state")
         for m in cands[: settings.intraday_top_n]:
@@ -146,6 +149,45 @@ def run_daily_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, now:
                          (m["symbol"], m["rank"], d.isoformat(), iso(now), "daily candidate rank"))
     return {"run_id": run_id, "session_date": d.isoformat(), **stats,
             "top": [m["symbol"] for m in cands[: settings.intraday_top_n]]}
+
+
+FEATURE_VERSION = "1"
+_FEATURE_KEYS = ("price", "volume", "rvol", "avg20_volume", "change_pct", "close_location", "cmf20", "mfi14")
+_SIGNAL_KEYS = ("gap_pct", "atr14_pct", "volume_z", "volume_acceleration", "avg20_dollar_volume", "breakout_up",
+                "breakout_down", "trend_vs_sma20", "roc5", "price_acceleration", "consolidation_range_atr",
+                "consolidating", "unusual_volume", "extension_atr", "extension_atr_prev", "overextended_up",
+                "overextended_down")
+
+
+def _compact(v):
+    if isinstance(v, float):
+        return float(f"{v:.6g}")              # 6 significant digits: exact enough, ~40 % smaller rows
+    return v
+
+
+def write_daily_features(conn, metrics: list[dict], session_date: str, computed_at: str, data_through: str) -> int:
+    """Point-in-time snapshot of every ELIGIBLE symbol's daily features (v0.11.0, table daily_features).
+    INSERT OR IGNORE: the first computation for (session, symbol, feature_version) is kept as the record;
+    a later re-scan never rewrites history. Missing values stay null (never 0)."""
+    from .signals import SCORE_VERSION
+    n = 0
+    for m in metrics:
+        if not m.get("eligible"):
+            continue
+        s = m.get("signals") or {}
+        sc = m.get("score") or {}
+        feats = {k: _compact(m.get(k)) for k in _FEATURE_KEYS}
+        feats.update({k: _compact(s.get(k)) for k in _SIGNAL_KEYS})
+        feats["score"] = _compact(sc.get("score"))
+        feats["direction"] = sc.get("direction")
+        feats["components"] = {k: _compact(v) for k, v in (sc.get("components") or {}).items()}
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO daily_features(session_date,symbol,feature_version,score_version,computed_at,"
+            "data_through,coverage,candidate,features_json) VALUES(?,?,?,?,?,?,?,?,?)",
+            (session_date, m["symbol"], FEATURE_VERSION, SCORE_VERSION, computed_at, data_through,
+             sc.get("coverage"), int(bool(m.get("candidate"))), json.dumps(feats, separators=(",", ":"))))
+        n += cur.rowcount
+    return n
 
 
 def alert_quality(price: float | None, volume: int | None) -> str:
@@ -219,7 +261,6 @@ class _IntradayContext:
         prev_bars = same_session[:-1][-INTRADAY_SPIKE_LOOKBACK:]
         t15 = iso(parse_iso(last["ts"]) - timedelta(minutes=15))
         c15 = next((r["close"] for r in same_session if r["ts"] == t15), None)
-        seq = self.bars[:k + 1]
         sess_bars = self.bars[first:k + 1]
         return {
             "symbol": symbol, "bar_ts": last["ts"], "session_date": sd, "slot_et": slot,
@@ -229,7 +270,8 @@ class _IntradayContext:
             "spike": ind.volume_spike(last["volume"], [r["volume"] for r in prev_bars]),
             "momentum_15m": ind.momentum(last["close"], c15),
             "close_location": ind.close_location(last["high"], last["low"], last["close"]),
-            "cmf20": ind.cmf(seq, 20), "mfi14": ind.mfi(seq, 14),
+            # v0.11.0: money flow uses ONLY this session's bars (no overnight gap mixed in); None until enough bars.
+            "cmf20": ind.cmf(sess_bars, 20), "mfi14": ind.mfi(sess_bars, 14),
             "ad_session": ind.accumulation_distribution(sess_bars),
             "vwap": sig.vwap(sess_bars),
         }
