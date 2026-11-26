@@ -102,10 +102,12 @@ Hard limits (never waived by this directive):
   - The old Windows key `ssh-key-2026-11-22.key` was REVOKED after Bastion was verified, and admin login was re-verified with the Cloud Shell RSA key. Windows is no longer needed.
 - Current state: v0.1.1 live; workers active; scheduled Verify runs read-only health checks.
 
-## v0.2.0 (built, waiting for deploy approval)
+## v0.2.0 (LIVE since 2026-11-26 ~13:20 NZDT)
 - Automatic restore drill after every backup. A failed drill fails `health-check` and Verify.
 - Dashboard: sortable columns, CSV export, auto/light/dark theme, phone layout.
 - No schema change (code-only, rollback-compatible); no formula change.
+- W5 rollback drill on production passed: v0.2.0 → v0.1.1 → v0.2.0 through the Deploy workflow, with data kept.
+- The owner granted Claude full deploy authority (2026-11-26), so deploys and rollbacks no longer need a separate approval. The hard limits still apply.
 
 ## Blockers / owner actions
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).

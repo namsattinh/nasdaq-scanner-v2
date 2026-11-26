@@ -36,9 +36,9 @@ Legend: [x] done · [ ] todo · (A) needs owner approval/auth
 - [x] W3 Verify workflow green on the real VM (run 45725069673)
 - [x] Bastion recovery tested for real (cloudshell step 9), then old key revoked
 - [x] W4 local backup running on the VM (first backup 2026-11-25 23:55 UTC, integrity ok)
-- [ ] W4 automatic restore drill after every backup (built in v0.2.0; live once v0.2.0 is deployed)
+- [x] W4 automatic restore drill after every backup (v0.2.0, deployed 2026-11-26)
 - [ ] Off-VM backup bucket: only after free limits are verified (owner decision)
-- [ ] W5 prove rollback from browser (deploy v0.1.1 then roll back to v0.1.0)
+- [x] W5 rollback proven on production from GitHub Actions (2026-11-26 NZDT): deploy v0.2.0 (run 45727793103) → rollback v0.1.1 (run 45728038747, 23 s) → deploy v0.2.0 again
 
 ## M4 Production activation (each step separately approved)
 - [x] universe → daily (3,160 symbols, 0 failures) → intraday → backup enabled
