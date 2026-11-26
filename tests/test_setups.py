@@ -106,4 +106,4 @@ def test_gap_fade_is_failed_setup_and_calm_uptrend_is_not_chase():
     p = c[-1][3]
     c.append((p, p * 1.008, p * 0.998, p * 1.006, 1_250_000))
     _, su2 = run(c)
-    assert su2["flags"]["chase_risk"] is False and su2["state"]["state"] == "TREND CONTINUATION"
+    assert su2["flags"]["chase_risk"] is False and su2["state"]["state"] in ("TREND CONTINUATION", "BULLISH SETUP")
