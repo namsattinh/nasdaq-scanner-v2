@@ -3,5 +3,4 @@
     <style name="Theme.NasdaqScanner" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/launch_background_dark</item>
     </style>
-    <color name="launch_background_dark">#FF111418</color>
 </resources>
