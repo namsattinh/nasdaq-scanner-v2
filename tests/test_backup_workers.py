@@ -226,3 +226,12 @@ def test_backup_worker_offsite_failure_keeps_local_backup_and_health_reports(set
     monkeypatch.setattr(b, "upload_par", lambda f, u, **k: "db/ok")
     assert cli.main(["--db", settings.db_path, "backup"]) == 0
     assert not any("off-VM" in p for p in health_check(conn, s2)["problems"])
+
+
+def test_evaluation_runs_weekly_not_daily(settings, conn, cal):
+    from scanner.workers import refresh_evaluation
+    first = refresh_evaluation(conn, cal, settings)
+    assert first["ok"] and "skipped" not in first
+    again = refresh_evaluation(conn, cal, settings)
+    assert "skipped" in again                                  # within 6 days: not recomputed
+    assert "skipped" not in refresh_evaluation(conn, cal, settings, force=True)

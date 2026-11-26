@@ -117,13 +117,25 @@ def run_daily(conn, client, settings, now: datetime | None = None) -> dict:
     return out
 
 
-def refresh_evaluation(conn, cal, settings) -> dict:
+EVALUATION_EVERY_DAYS = 6
+
+
+def refresh_evaluation(conn, cal, settings, force: bool = False) -> dict:
     """Re-run the point-in-time signal evaluation after the daily scan (same heavy-job lock).
     Secondary: a failure here is recorded but never fails the daily collection/scan."""
     import json as _json
     import time as _time
     from .db import kv_set
     from .evaluate import evaluate
+    from .db import kv_get, parse_iso, utcnow
+    prev = kv_get(conn, "evaluation.latest")
+    if prev and not force:
+        try:
+            age = utcnow() - parse_iso(_json.loads(prev)["generated_at"])
+            if age.days < EVALUATION_EVERY_DAYS:     # full-history pass is CPU-heavy on 1/8-OCPU burst VMs
+                return {"ok": True, "skipped": f"last evaluation {age.days} d ago (weekly)"}
+        except (KeyError, ValueError):
+            pass
     t0 = _time.monotonic()
     try:
         rep = evaluate(conn, cal, settings)

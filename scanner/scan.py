@@ -7,6 +7,7 @@ from itertools import groupby
 from datetime import date, datetime, timedelta
 
 from . import indicators as ind
+from . import signals as sig
 from .collector import completed_end
 from .db import iso, parse_iso, transaction
 from .market_calendar import MarketCalendar, slot_of
@@ -62,7 +63,7 @@ def daily_metrics(conn: sqlite3.Connection, cal: MarketCalendar, d: date, th) ->
 
 
 def metrics_for_session(sym: str, is_common: bool, bars: dict, window: list[str], th,
-                        with_flow: bool = True) -> dict | None:
+                        with_flow: bool = True, with_signals: bool = True) -> dict | None:
     """Daily metrics of one symbol for session window[-1], using ONLY bars inside `window`
     (the session itself + its baseline sessions): no look-ahead. Shared by the live scan and evaluation."""
     cur = bars.get(window[-1])
@@ -85,6 +86,10 @@ def metrics_for_session(sym: str, is_common: bool, bars: dict, window: list[str]
         seq = [_to_bar(r) for r in prior_rows] + [_to_bar(cur)]
         m["cmf20"] = ind.cmf(seq, 20) if complete else None
         m["mfi14"] = ind.mfi(seq, 14)
+    if with_signals:
+        seq = [_to_bar(r) for r in prior_rows] + [_to_bar(cur)]
+        m["signals"] = sig.daily_signals(seq, complete)
+        m["score"] = sig.score(m["rvol"], m["change_pct"], m["close_location"], m["signals"])
     return m
 
 
@@ -103,9 +108,14 @@ def run_daily_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, now:
     cands = sorted((m for m in metrics if m["candidate"]), key=rank_key)
     for i, m in enumerate(cands, 1):
         m["rank"] = i
-    # Also persist the top 100 eligible by RVOL for context (bounded storage).
+    # Also persist the top 100 eligible by RVOL and the top 200 eligible by composite score (bounded storage).
     others = sorted((m for m in metrics if m["eligible"] and not m["candidate"] and m["rvol"] is not None),
                     key=lambda m: (-m["rvol"], m["symbol"]))[:100]
+    seen = {m["symbol"] for m in cands} | {m["symbol"] for m in others}
+    by_score = sorted((m for m in metrics if m["eligible"] and m["symbol"] not in seen
+                       and m["score"]["score"] is not None),
+                      key=lambda m: (-m["score"]["score"], m["symbol"]))[:200]
+    others += by_score
     run_id = f"daily-{d.isoformat()}"
     feeds = sorted({m["feed"] for m in metrics}) or [settings.feed]
     stats = {"symbols_with_bar": len(metrics), "eligible": sum(m["eligible"] for m in metrics),
@@ -124,7 +134,7 @@ def run_daily_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, now:
                    VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                 (run_id, m["symbol"], m.get("rank"), int(m["candidate"]), int(m["eligible"]), m["price"],
                  m["volume"], m["rvol"], m["change_pct"], m["avg20_volume"],
-                 json.dumps({k: m[k] for k in ("close_location", "cmf20", "mfi14")})))
+                 json.dumps({k: m[k] for k in ("close_location", "cmf20", "mfi14", "signals", "score")})))
         for m in cands:
             insert_alert(conn, now, m["symbol"], "daily_candidate", d.isoformat(), iso(sess.close_utc),
                          m["rvol"], m["feed"], {"rank": m["rank"], "rvol": m["rvol"], "change_pct": m["change_pct"],
@@ -202,6 +212,7 @@ def intraday_metrics_for(conn, cal: MarketCalendar, settings, symbol: str, end: 
         "close_location": ind.close_location(last["high"], last["low"], last["close"]),
         "cmf20": ind.cmf(seq, 20), "mfi14": ind.mfi(seq, 14),
         "ad_session": ind.accumulation_distribution([_to_bar(r) for r in same_session]),
+        "vwap": sig.vwap([_to_bar(r) for r in same_session]),
     }
 
 
@@ -222,6 +233,7 @@ def run_intraday_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, n
         if m is None:
             continue
         m["avg20_volume"] = latest_avg20(conn, r["symbol"])
+        m["price_vs_vwap"] = (m["price"] / m["vwap"] - 1) if m.get("vwap") else None
         m["eligible"] = is_eligible(r["is_common"], m["price"], m["avg20_volume"], settings.eligibility)
         results.append(m)
     run_id = f"intraday-{iso(end)}"

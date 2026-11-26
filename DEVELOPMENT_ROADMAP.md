@@ -54,3 +54,30 @@ Resource-heavy items (backtesting over full history, signal evaluation, larger i
 - [x] Monitoring: scheduled Verify fails on stale data / worker failures / backup age / failed restore drill / low memory or OOM, and GitHub e-mails the owner (no extra service)
 - [x] Periodic automated restore drill (every backup, v0.2.0; covered by the CI memory budget)
 - [x] Free-VM benchmark: real backfill of 3,160 symbols took 2 min 6 s with 502 MB RAM still free
+
+## Phase 3 — Android app "NASDAQ Scanner" (started 2026-11-26)
+Native Kotlin + Jetpack Compose. It talks only to the existing backend at https://nst-nasdaq-scanner.duckdns.org: no new VM or backend, and no Alpaca keys in the app. It is built, tested, signed and released on GitHub Actions, and the owner downloads the APK from GitHub Releases. No Android Studio, Windows or Play Store is needed.
+- [ ] MVP:
+  - login (token stored encrypted with an Android Keystore AES-GCM key);
+  - market status and data freshness (delayed SIP, never shown as realtime);
+  - daily scanner, ranking by score, intraday top 10, stock details with candlestick and volume charts;
+  - search, watchlist, alerts, advanced filters, historical signal analysis;
+  - dark/light theme, auto-refresh, loading/offline/error states.
+- [ ] CI: build, unit tests, Android lint, then a signed release APK with SHA256 and release notes on GitHub Releases. The workflow runs only when `android/**` changes, to keep Actions minutes low.
+- [ ] Signing key: generated once in OCI Cloud Shell and stored as a GitHub secret, with a recovery copy in Cloud Shell and the private bucket.
+
+## Phase 4 — Advanced NASDAQ scanner
+- [x] Signals (v0.5.0), each with a formula, tests and docs in FORMULAS:
+  - gap up/down, ATR %, volume z-score (unusual volume), volume and price acceleration;
+  - breakout, consolidation, SMA20 trend, liquidity, intraday VWAP.
+- [x] Explainable composite score 0–100 (not a probability), with per-component points and coverage. `/api/ranking`.
+- [x] Historical performance of each score band in the point-in-time evaluation (`score_buckets`). The full pass now runs weekly, to save the burstable CPU.
+- [x] Light mobile endpoints: `/api/market` (no table scans), `/api/symbols?q=` search, and table counts cached for 60 s.
+- [ ] Multi-timeframe view in the app (daily score + intraday slot RVOL/VWAP for the top 10).
+- [ ] Signal confidence from measured history (only once enough sessions exist; never shown as a probability before that).
+
+## Phase 5 — Backtesting engine
+- [ ] Parameterised rule backtests (point-in-time, costs/slippage assumptions, walk-forward), run on GitHub Actions with synthetic data or on the VM weekly within membench budgets.
+
+## Phase 6 — AI & machine learning
+- [ ] Only after Phase 5 has enough out-of-sample history. Models must be small enough for the 1 GB VM or run offline in CI. No predictions shown as probabilities without calibration. No automated trading.

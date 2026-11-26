@@ -30,7 +30,8 @@ def test_docs_disabled(client):
 
 
 @pytest.mark.parametrize("path", ["/api/status", "/api/candidates", "/api/intraday", "/api/alerts",
-                                  "/api/watchlist", "/api/symbols/AAA/bars"])
+                                  "/api/watchlist", "/api/symbols/AAA/bars", "/api/market", "/api/ranking",
+                                  "/api/symbols?q=AA", "/api/evaluation"])
 def test_auth_required(client, path):
     assert client.get(path).status_code == 401
     assert client.get(path, headers={"Authorization": "Bearer wrong"}).status_code == 401
@@ -151,3 +152,42 @@ def test_buy_sell_pressure_is_labelled_as_estimate():
     root = Path(__file__).resolve().parents[1] / "scanner" / "static"
     js, html = (root / "app.js").read_text(), (root / "index.html").read_text()
     assert "Buy/sell pressure (est.)" in js and "NOT actual trade-side" in html
+
+
+def test_market_endpoint_is_light_and_labelled_delayed(client):
+    m = client.get("/api/market", headers=H).json()
+    assert m["data"]["realtime"] is False and m["data"]["feed"] == "sip"
+    assert m["market"]["state"] in ("open", "pre_open", "closed") and m["market"]["next_open_utc"]
+
+
+def test_symbol_search(client):
+    r = client.get("/api/symbols", params={"q": "aa"}, headers=H).json()["results"]
+    assert r and r[0]["symbol"] == "AAA"
+    assert client.get("/api/symbols", params={"q": "%_"}, headers=H).status_code == 200   # wildcards stripped
+    assert client.get("/api/symbols", headers=H).status_code == 422
+
+
+def test_ranking_orders_by_score_with_explanation(settings, conn):
+    from datetime import date, datetime, timezone
+    from scanner.collector import Collector
+    from scanner.market_calendar import MarketCalendar
+    from scanner.scan import run_daily_scan
+    from tests.conftest import FakeAlpaca, synth_daily
+    cal = MarketCalendar()
+    d = date(2025, 11, 26)
+    seed_symbols(conn, ["HOT", "WARM", "FLAT"])
+    store = {("HOT", "1Day"): synth_daily(cal, "HOT", d, 30, last_vol=1_000_000, last_close=11.0),
+             ("WARM", "1Day"): synth_daily(cal, "WARM", d, 30, last_vol=400_000, last_close=10.3),
+             ("FLAT", "1Day"): synth_daily(cal, "FLAT", d, 30)}
+    now = datetime(2025, 11, 26, 22, 0, tzinfo=timezone.utc)
+    Collector(conn, FakeAlpaca(store), cal, settings).collect("1Day", list(dict.fromkeys(["HOT", "WARM", "FLAT"])), now)
+    run_daily_scan(conn, cal, settings, now)
+    s = dataclasses.replace(settings, api_token_sha256=hashlib.sha256(TOKEN.encode()).hexdigest())
+    c = TestClient(create_app(s))
+    out = c.get("/api/ranking", headers=H).json()
+    syms = [r["symbol"] for r in out["rows"]]
+    assert syms[0] == "HOT" and "not a probability" in out["note"]
+    top = out["rows"][0]["metrics"]
+    assert top["score"]["score"] > 0 and "rvol" in top["score"]["components"] and "signals" in top
+    assert out["rows"][0]["score_rank"] == 1
+    assert c.get("/api/ranking", params={"limit": 1, "offset": 1}, headers=H).json()["rows"][0]["symbol"] == syms[1]

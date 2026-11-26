@@ -118,7 +118,7 @@ def phase(name: str, workdir: Path, symbols: int) -> dict:
         out = run_daily_scan(conn, cal, st, now)
         info = {k: out[k] for k in ("symbols_with_bar", "eligible", "candidates")}
         from scanner.workers import refresh_evaluation   # the daily worker always runs it after the scan
-        ev = refresh_evaluation(conn, cal, st)
+        ev = refresh_evaluation(conn, cal, st, force=True)
         if not ev["ok"]:
             raise RuntimeError(f"evaluation failed: {ev}")
         info["evaluation_seconds"] = ev["seconds"]

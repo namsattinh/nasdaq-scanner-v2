@@ -56,3 +56,38 @@ Rule-based NYSE/Nasdaq holidays (incl. Juneteenth from 2022, Good Friday, Saturd
 
 ## Configuration
 All thresholds above can be overridden with env variables in `/etc/nasdaq-scanner-v2/scanner.env`: `SCAN_PRICE_MIN`, `SCAN_PRICE_MAX`, `SCAN_VOLUME_MIN`, `SCAN_RVOL_MIN`, `SCAN_ABS_MOVE_MIN`, `SCAN_AVG20_VOLUME_MIN`, `SCAN_BASELINE_SESSIONS`, `ELIG_PRICE_MIN`, `ELIG_AVG20_VOLUME_MIN`, `INCLUDE_ADR`, `INTRADAY_RVOL_ALERT`, `INTRADAY_SPIKE_ALERT`, `INTRADAY_ALERT_COOLDOWN_MIN`. The defaults are the owner-approved MVP rules (2026-11-25).
+
+## Advanced signals and composite score (v0.5.0, `scanner/signals.py`)
+Inputs: the signal session's bar plus the prior completed sessions in its 20-session baseline window. Nothing after the session is used. Missing or insufficient data gives `None`, never 0.
+
+| Signal | Formula | Default |
+|---|---|---|
+| Gap | open / previous close − 1; `gap_up` ≥ +3 %, `gap_down` ≤ −3 % | 3 % |
+| ATR14 % | mean of the last 14 true ranges / close; TR = max(H−L, \|H−Cprev\|, \|L−Cprev\|) | 14 |
+| Volume z-score | (V − mean(prior 20 V)) / sample stdev(prior 20 V); `unusual_volume` = z ≥ 3. Stdev 0 → None | 20, 3σ |
+| Volume acceleration | mean volume of the last 3 sessions (incl. today) / mean of the prior 20 | — |
+| Price acceleration | ROC5 now − ROC5 ending 5 sessions ago (ROC5 = C / C₋₅ − 1) | 5 |
+| Breakout | `breakout_up`: close > max(high) of the prior 20; `breakout_down`: close < min(low) of the prior 20 | 20 |
+| Consolidation | high−low range of the prior 10 sessions / ATR14 ≤ 2.5 → `consolidating` | 10, 2.5 |
+| Trend | close / SMA20(prior closes) − 1 | 20 |
+| Liquidity | avg20 dollar volume = mean(close × volume) of the prior 20 | — |
+| VWAP (intraday) | Σ(typical price × volume) / Σvolume over the session's regular 5-min bars; `price_vs_vwap` = price / VWAP − 1 | — |
+
+**Composite score (0–100):** a heuristic rank of unusual activity, built from published components. **It is not a probability of success.**
+- Direction d = sign of today's move. Directional parts count in that direction, so strong down-moves rank like strong up-moves.
+
+| Component | Points |
+|---|---|
+| RVOL | 25 · clamp(RVOL / 5) |
+| Unusual volume | 10 · clamp(z / 4) |
+| Move | 15 · clamp(\|change\| / 10 %) |
+| Close location | 10 · clamp((CL·d + 1) / 2) |
+| Breakout in the move's direction | 15 |
+| Volume acceleration | 10 · clamp((VA − 1) / 2) |
+| Money flow | 10 · clamp(CMF20·d / 0.3) |
+| Liquidity (avg20 dollar volume ≥ $5 M) | 5 |
+
+- A missing input gives 0 points and lowers `coverage` (the share of weights that had data).
+- The API returns every component, so each rank can be explained.
+- The past behaviour of each score band is measured in the weekly evaluation (`score_buckets`: forward returns by score band, point-in-time).
+- The daily candidate rule (MVP) is unchanged. The score only adds a second, documented ordering (`/api/ranking`).
