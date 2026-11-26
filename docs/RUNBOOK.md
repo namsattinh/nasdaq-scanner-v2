@@ -57,9 +57,9 @@ Scanner rules can be changed with the `SCAN_*` / `ELIG_*` variables in the same 
   - Upload: an HTTPS PUT through a write-only pre-authenticated request, with an MD5 check. Uploads never overwrite.
   - Retention: copies older than 30 days expire automatically. Expected size: about 1 GB of the 20 GB free.
   - A failed upload makes `health-check` and Verify fail. The local backup is still kept.
-  - One-time setup, also used to renew the credential once a year: paste in OCI Cloud Shell:
+  - One-time setup, also used to renew the credential once a year. It also sets up the Android signing key (§7). Paste in OCI Cloud Shell:
     ```bash
-    git -C ~/nasdaq-scanner-v2 pull -q && bash ~/nasdaq-scanner-v2/deploy/oci/offsite_backup_setup.sh
+    git -C ~/nasdaq-scanner-v2 pull -q && bash ~/nasdaq-scanner-v2/deploy/oci/offsite_backup_setup.sh; bash ~/nasdaq-scanner-v2/deploy/oci/android_signing_setup.sh
     ```
   - Restore from the bucket: OCI Console → Storage → Buckets → `nsv2-backups` → `db/` → download the `.db.gz` and its `.sha256`. Then restore it to a scratch path with `restore-check` (below). Replacing the live DB is a separate owner decision.
 - Automatic restore drill (v0.2.0): right after each backup, the worker restores it into a scratch file, checks integrity, schema version and every table's row count against the snapshot, then deletes the scratch file. The result is stored in kv `backup.restore_drill`. A failed drill makes `health-check` (and so the scheduled Verify run) fail.
@@ -78,3 +78,20 @@ If the VM itself is lost, provisioning a replacement is a separate owner decisio
 | Swap | 1 GiB file `/swapfile-nsv2`, swappiness 10 | safety net only |
 
 CI job `memory-budget` re-measures this on every code change inside real cgroups with the same limits. OOM kills, low memory, swap > 75 % and disk < 2 GB appear in `health-check` and fail the scheduled Verify workflow.
+
+## 7. Android app (NASDAQ Scanner)
+- **First-time signing key** (once): run the Cloud Shell block in §4, which also runs `deploy/oci/android_signing_setup.sh`.
+  - It creates the release key and stores it as GitHub secrets.
+  - It keeps a recovery copy in `~/.nasdaq-scanner-v2/android-signing/` and in the private bucket (`keys/android-signing.tar.gz`).
+  - It starts the first build. **Never delete that key**: every update must be signed with it.
+- **Install on the phone**:
+  1. Open https://github.com/namsattinh/nasdaq-scanner-v2/releases in the phone browser while signed in to GitHub.
+  2. Open the newest `android-v…` release and tap `nasdaq-scanner-X.Y.Z.apk`.
+  3. If Android asks, allow "install unknown apps" for the browser, then tap Install.
+  4. Optionally, compare the SHA-256 shown in the release notes.
+- **Sign in**: paste the same token you use for the web dashboard.
+  - The app checks it with the server, then stores it encrypted with an Android Keystore key.
+  - Sign out (Settings) removes it.
+- **Update**: install the newer APK over the old one; Android keeps the data. If Android says the signature differs, the key was lost: uninstall once, then install.
+- **New release** (Claude does this): Actions → Android → Run workflow → version `X.Y.Z`. It builds, verifies the signature and publishes `android-vX.Y.Z`.
+- **What the app can reach**: only `https://nst-nasdaq-scanner.duckdns.org`, HTTPS only. It holds no Alpaca keys and has no trading functions.
