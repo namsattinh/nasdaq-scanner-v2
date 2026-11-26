@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.NasdaqScanner" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/launch_background</item>
+    <!-- App theme (Compose draws everything; this only sets the window background). -->
+    <style name="Theme.NasdaqScanner" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/launch_background_dark</item>
     </style>
-    <color name="launch_background">#FFFFFFFF</color>
-    <color name="launch_background_dark">#FF111418</color>
-    <color name="ic_launcher_background">#FF0B3D66</color>
+    <!-- Splash screen (androidx core-splashscreen): brand navy + logo, then the app theme. -->
+    <style name="Theme.NasdaqScanner.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.NasdaqScanner</item>
+    </style>
+    <color name="launch_background">#FFF5F7FB</color>
+    <color name="launch_background_dark">#FF0B1220</color>
+    <color name="ic_launcher_background">#FF0B1A33</color>
 </resources>

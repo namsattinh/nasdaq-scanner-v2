@@ -191,3 +191,21 @@ def test_ranking_orders_by_score_with_explanation(settings, conn):
     assert top["score"]["score"] > 0 and "rvol" in top["score"]["components"] and "signals" in top
     assert out["rows"][0]["score_rank"] == 1
     assert c.get("/api/ranking", params={"limit": 1, "offset": 1}, headers=H).json()["rows"][0]["symbol"] == syms[1]
+
+
+def test_conditional_get_etag_304(client):
+    r1 = client.get("/api/watchlist", headers=H)
+    tag = r1.headers["etag"]
+    assert r1.status_code == 200 and tag.startswith('"') and r1.headers["cache-control"] == "private, no-cache"
+    r2 = client.get("/api/watchlist", headers={**H, "If-None-Match": tag})
+    assert r2.status_code == 304 and r2.content == b"" and r2.headers["etag"] == tag
+    client.post("/api/watchlist", json={"symbol": "AAA", "note": ""}, headers=H)
+    r3 = client.get("/api/watchlist", headers={**H, "If-None-Match": tag})
+    assert r3.status_code == 200 and r3.headers["etag"] != tag            # data changed -> new body
+    assert client.get("/api/watchlist", headers={"If-None-Match": tag}).status_code == 401   # auth still first
+    assert client.get("/healthz").headers["cache-control"] == "no-store"
+
+
+def test_market_day_type(client):
+    m = client.get("/api/market", headers=H).json()["market"]
+    assert m["day_type"] in ("trading", "early_close", "weekend", "holiday")

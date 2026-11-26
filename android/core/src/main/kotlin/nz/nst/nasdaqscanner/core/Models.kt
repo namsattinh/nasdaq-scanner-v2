@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 @Serializable
 data class MarketInfo(
     val state: String = "closed",
+    val dayType: String = "trading",
     val sessionDate: String? = null,
     val openUtc: String? = null,
     val closeUtc: String? = null,
@@ -43,6 +44,8 @@ data class ScanRun(
     val runId: String,
     val kind: String,
     val sessionDate: String? = null,
+    val startedAt: String? = null,
+    val finishedAt: String? = null,
     val feed: String = "sip",
     val realtime: Boolean = false,
     val dataThrough: String? = null,

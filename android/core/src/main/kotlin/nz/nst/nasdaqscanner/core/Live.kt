@@ -1,0 +1,114 @@
+package nz.nst.nasdaqscanner.core
+
+import kotlin.math.min
+
+/**
+ * Smart Value Flash: decides WHICH cells flash after a data refresh.
+ * Cells are identified by (symbol, metric id), never by row position, so sorting, filtering or
+ * scrolling can never cause a flash. Rules:
+ *  - first load of a key: no flash (nothing to compare with);
+ *  - unchanged value (within epsilon): no flash;
+ *  - null <-> value: no flash (appearing/disappearing data is not an up/down move);
+ *  - up -> UP, down -> DOWN (direction of change only, not "good" or "bad").
+ */
+class FlashTracker(private val epsilon: Double = 1e-9) {
+    enum class Dir { UP, DOWN }
+
+    private val last = HashMap<String, Double>()
+
+    fun key(symbol: String, metric: String) = "$symbol|$metric"
+
+    /** Feeds a fresh snapshot (key -> value); returns only the keys whose value moved. */
+    fun update(snapshot: Map<String, Double?>): Map<String, Dir> {
+        val out = HashMap<String, Dir>()
+        for ((k, v) in snapshot) {
+            val prev = last[k]
+            if (v == null) { last.remove(k); continue }
+            if (prev != null && kotlin.math.abs(v - prev) > epsilon * maxOf(1.0, kotlin.math.abs(prev))) {
+                out[k] = if (v > prev) Dir.UP else Dir.DOWN
+            }
+            last[k] = v
+        }
+        return out
+    }
+
+    fun reset() = last.clear()
+
+    companion object {
+        /** Metrics that flash on the scanner rows. */
+        val ROW_METRICS = listOf("price", "change", "volume", "rvol", "spike", "vol_accel", "pressure", "momentum", "score")
+
+        fun rowSnapshot(rows: List<ResultRow>, intraday: Boolean): Map<String, Double?> = buildMap {
+            for (r in rows) {
+                val m = r.metrics
+                put("${r.symbol}|price", r.price)
+                put("${r.symbol}|change", if (intraday) m.momentum15m else r.changePct)
+                put("${r.symbol}|volume", r.volume?.toDouble())
+                put("${r.symbol}|rvol", if (intraday) m.rvolSlot else r.rvol)
+                put("${r.symbol}|spike", m.spike ?: m.signals?.volumeZ)
+                put("${r.symbol}|vol_accel", m.signals?.volumeAcceleration)
+                put("${r.symbol}|pressure", m.closeLocation)
+                put("${r.symbol}|momentum", m.momentum15m ?: m.signals?.roc5)
+                put("${r.symbol}|score", r.score)
+            }
+        }
+    }
+}
+
+/** Connection state shown in the app header and Settings. */
+enum class Connection { CONNECTED, RECONNECTING, OFFLINE, UNAUTHORIZED, UNKNOWN }
+
+/**
+ * Auto-refresh timing: interval within backend-safe bounds, exponential backoff after failures,
+ * and at most one request in flight per target (callers check [shouldStart]).
+ */
+class RefreshPolicy(intervalSeconds: Int = DEFAULT_SECONDS) {
+    var intervalSeconds: Int = clamp(intervalSeconds)
+        set(v) { field = clamp(v) }
+    var consecutiveFailures: Int = 0
+        private set
+    private val inFlight = HashSet<String>()
+
+    fun onSuccess() { consecutiveFailures = 0 }
+    fun onFailure() { consecutiveFailures = min(consecutiveFailures + 1, 10) }
+
+    /** Next delay: the interval, doubled per consecutive failure, capped at 5 minutes. */
+    fun nextDelaySeconds(): Int {
+        if (consecutiveFailures == 0) return intervalSeconds
+        val backoff = intervalSeconds.toLong() shl min(consecutiveFailures, 6)
+        return min(backoff, MAX_BACKOFF_SECONDS.toLong()).toInt().coerceAtLeast(intervalSeconds)
+    }
+
+    @Synchronized fun shouldStart(target: String): Boolean = inFlight.add(target)
+    @Synchronized fun finished(target: String) { inFlight.remove(target) }
+
+    companion object {
+        const val DEFAULT_SECONDS = 30
+        const val MIN_SECONDS = 15           // protects the 1 GB VM: no sub-15 s polling
+        const val MAX_SECONDS = 900
+        const val MAX_BACKOFF_SECONDS = 300
+        val CHOICES = listOf(15, 30, 60, 120, 300)
+        fun clamp(s: Int) = s.coerceIn(MIN_SECONDS, MAX_SECONDS)
+    }
+}
+
+/** Release notes shipped with the app (shown in Settings → Release notes). */
+object ReleaseNotes {
+    data class Entry(val version: String, val date: String, val items: List<String>)
+
+    val ALL = listOf(
+        Entry("0.2.0", "2026-11-26", listOf(
+            "Professional design: dark mode by default, blue = up / red = down with ▲▼ arrows, aligned numbers",
+            "New logo, adaptive icon and splash screen",
+            "Dashboard: market status (open / closed / holiday), NZ and ET clocks, data freshness, leaders, alerts, watchlist, backtest summary",
+            "Smart Value Flash: changed values flash blue (up) or red (down) for about 600 ms",
+            "Auto Refresh every 30 s (adjustable), countdown, backoff after errors, pauses in the background",
+            "Settings grouped: appearance, data & refresh, connection & security, application",
+            "About page and release notes",
+            "Saved filter presets and quick add to watchlist",
+        )),
+        Entry("0.1.0", "2026-11-26", listOf(
+            "First release: secure login, daily ranking, intraday top 10, stock details with charts, search, watchlist, alerts, historical analysis",
+        )),
+    )
+}

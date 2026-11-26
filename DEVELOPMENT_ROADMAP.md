@@ -57,14 +57,15 @@ Resource-heavy items (backtesting over full history, signal evaluation, larger i
 
 ## Phase 3 — Android app "NASDAQ Scanner" (started 2026-11-26)
 Native Kotlin + Jetpack Compose. It talks only to the existing backend at https://nst-nasdaq-scanner.duckdns.org: no new VM or backend, and no Alpaca keys in the app. It is built, tested, signed and released on GitHub Actions, and the owner downloads the APK from GitHub Releases. No Android Studio, Windows or Play Store is needed.
-- [ ] MVP:
+- [x] MVP `android-v0.1.0`: installed and running on the owner's real phone (2026-11-26).
+- [x] (was) MVP:
   - login (token stored encrypted with an Android Keystore AES-GCM key);
   - market status and data freshness (delayed SIP, never shown as realtime);
   - daily scanner, ranking by score, intraday top 10, stock details with candlestick and volume charts;
   - search, watchlist, alerts, advanced filters, historical signal analysis;
   - dark/light theme, auto-refresh, loading/offline/error states.
-- [ ] CI: build, unit tests, Android lint, then a signed release APK with SHA256 and release notes on GitHub Releases. The workflow runs only when `android/**` changes, to keep Actions minutes low.
-- [ ] Signing key: generated once in OCI Cloud Shell and stored as a GitHub secret, with a recovery copy in Cloud Shell and the private bucket.
+- [x] CI: build, unit tests, Android lint, then a signed release APK with SHA256 and release notes on GitHub Releases. The workflow runs only when `android/**` changes, to keep Actions minutes low.
+- [x] Signing key: generated once in OCI Cloud Shell and stored as a GitHub secret, with a recovery copy in Cloud Shell and the private bucket.
 
 ## Phase 4 — Advanced NASDAQ scanner
 - [x] Signals (v0.5.0), each with a formula, tests and docs in FORMULAS:
@@ -76,8 +77,16 @@ Native Kotlin + Jetpack Compose. It talks only to the existing backend at https:
 - [ ] Multi-timeframe view in the app (daily score + intraday slot RVOL/VWAP for the top 10).
 - [ ] Signal confidence from measured history (only once enough sessions exist; never shown as a probability before that).
 
-## Phase 5 — Backtesting engine
-- [ ] Parameterised rule backtests (point-in-time, costs/slippage assumptions, walk-forward), run on GitHub Actions with synthetic data or on the VM weekly within membench budgets.
+## Phase 5 — Advanced backtesting (5A) + professional app and web (5B)
+Full requirements: `docs/PHASE_5_REQUIREMENTS.md`. Item-by-item status: `docs/PHASE_5_ACCEPTANCE.md`.
+- [ ] Release A (Android 0.2.0):
+  - design system (dark default, blue up / red down), branding, icon, splash;
+  - navigation: Dashboard / Scanner / Watchlist / Alerts / Settings;
+  - Dashboard, Smart Value Flash, Auto Refresh 30 s, Settings page, About, release notes.
+- [ ] Release B:
+  - backtesting engine: holding periods 1/2/3/5/10/20, MFE/MAE, costs, CIs, benchmark, strategy vs signal;
+  - signal analytics, backtest dashboards (web + app), advanced charts.
+- [ ] Release C: alerts (severity, read/unread, quiet hours, thresholds), background monitoring (free push evaluation), update check.
 
 ## Phase 6 — AI & machine learning
 - [ ] Only after Phase 5 has enough out-of-sample history. Models must be small enough for the 1 GB VM or run offline in CI. No predictions shown as probabilities without calibration. No automated trading.

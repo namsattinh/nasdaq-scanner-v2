@@ -1,33 +1,42 @@
 package nz.nst.nasdaqscanner.ui
 
 import android.app.Application
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.ListSerializer
 import nz.nst.nasdaqscanner.BuildConfig
 import nz.nst.nasdaqscanner.core.Alert
 import nz.nst.nasdaqscanner.core.ApiResult
 import nz.nst.nasdaqscanner.core.BarsResponse
+import nz.nst.nasdaqscanner.core.Connection
 import nz.nst.nasdaqscanner.core.EvaluationResponse
+import nz.nst.nasdaqscanner.core.FilterPreset
+import nz.nst.nasdaqscanner.core.FlashTracker
 import nz.nst.nasdaqscanner.core.IntradayResponse
 import nz.nst.nasdaqscanner.core.MarketResponse
 import nz.nst.nasdaqscanner.core.RankingResponse
+import nz.nst.nasdaqscanner.core.RefreshPolicy
 import nz.nst.nasdaqscanner.core.ResultRow
 import nz.nst.nasdaqscanner.core.ScanFilter
 import nz.nst.nasdaqscanner.core.ScannerApi
+import nz.nst.nasdaqscanner.core.ScannerJson
 import nz.nst.nasdaqscanner.core.SymbolMeta
 import nz.nst.nasdaqscanner.core.Symbols
 import nz.nst.nasdaqscanner.core.WatchItem
 import nz.nst.nasdaqscanner.security.Prefs
 import nz.nst.nasdaqscanner.security.TokenStore
+import java.time.Duration
 import java.time.Instant
 
-/** One screen section's data with explicit loading / offline / error state. */
+/** One data section with explicit loading / offline / error state. Old data stays visible while refreshing. */
 data class Load<T>(
     val data: T? = null,
     val loading: Boolean = false,
@@ -36,7 +45,15 @@ data class Load<T>(
     val updatedAt: Instant? = null,
 )
 
-enum class Tab(val label: String) { SCANNER("Scanner"), INTRADAY("Intraday"), ALERTS("Alerts"), WATCHLIST("Watchlist"), ANALYSIS("Analysis") }
+enum class Tab(val label: String) { DASHBOARD("Dashboard"), SCANNER("Scanner"), WATCHLIST("Watchlist"), ALERTS("Alerts"), SETTINGS("Settings") }
+enum class ScannerMode { DAILY, INTRADAY }
+
+sealed interface Route {
+    data class Detail(val symbol: String) : Route
+    data object Analytics : Route
+    data object About : Route
+    data object ReleaseNotes : Route
+}
 
 data class DetailState(
     val symbol: String,
@@ -46,22 +63,42 @@ data class DetailState(
     val alerts: List<Alert> = emptyList(),
 )
 
+/** Cells that changed in the last refresh: key "D|SYM|metric" (daily) or "I|SYM|metric" (intraday). */
+data class FlashEvent(val dirs: Map<String, FlashTracker.Dir> = emptyMap(), val stampMs: Long = 0L)
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val tokens = TokenStore(app)
     val prefs = Prefs(app)
     private val api = ScannerApi(BuildConfig.BACKEND_URL, { tokens.get() })
+    private val policy = RefreshPolicy(prefs.refreshSeconds)
+    private val dailyFlash = FlashTracker()
+    private val intradayFlash = FlashTracker()
 
     private val _loggedIn = MutableStateFlow(tokens.get() != null)
     val loggedIn: StateFlow<Boolean> = _loggedIn.asStateFlow()
-    private val _loginError = MutableStateFlow<String?>(null)
-    val loginError: StateFlow<String?> = _loginError.asStateFlow()
-    private val _loginBusy = MutableStateFlow(false)
-    val loginBusy: StateFlow<Boolean> = _loginBusy.asStateFlow()
+    val loginError = MutableStateFlow<String?>(null)
+    val loginBusy = MutableStateFlow(false)
 
+    // ---- settings (persisted)
     val theme = MutableStateFlow(prefs.themeMode)
-    val refreshMinutes = MutableStateFlow(prefs.autoRefreshMinutes)
-    val tab = MutableStateFlow(Tab.SCANNER)
+    val autoRefresh = MutableStateFlow(prefs.autoRefresh)
+    val refreshSeconds = MutableStateFlow(policy.intervalSeconds)
+    val flashEnabled = MutableStateFlow(prefs.flashEnabled)
+    val flashMs = MutableStateFlow(prefs.flashMs)
+    val reduceMotion = MutableStateFlow(prefs.reduceMotion)
+    val presets = MutableStateFlow(loadPresets())
 
+    // ---- navigation (state kept while switching tabs)
+    val tab = MutableStateFlow(Tab.DASHBOARD)
+    val scannerMode = MutableStateFlow(ScannerMode.DAILY)
+    val routes = MutableStateFlow<List<Route>>(emptyList())
+    val dashboardList = LazyListState()
+    val dailyList = LazyListState()
+    val intradayList = LazyListState()
+    val watchList = LazyListState()
+    val alertList = LazyListState()
+
+    // ---- data
     val market = MutableStateFlow(Load<MarketResponse>())
     val ranking = MutableStateFlow(Load<RankingResponse>())
     val intraday = MutableStateFlow(Load<IntradayResponse>())
@@ -72,76 +109,169 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val filter = MutableStateFlow(ScanFilter())
     val detail = MutableStateFlow<DetailState?>(null)
     val searchResults = MutableStateFlow(Load<List<SymbolMeta>>())
-    private var searchJob: Job? = null
+    val flash = MutableStateFlow(FlashEvent())
 
+    // ---- refresh status
+    val connection = MutableStateFlow(Connection.UNKNOWN)
+    val lastAttempt = MutableStateFlow<Instant?>(null)
+    val lastSuccess = MutableStateFlow<Instant?>(null)
+    val nextRefreshAt = MutableStateFlow<Instant?>(null)
+    private var searchJob: Job? = null
+    private var wakeUp: Job? = null
+
+    // ================================================================= auth
     fun login(token: String) {
         val t = token.trim()
-        if (t.length < 16) { _loginError.value = "The token looks too short. Paste the full dashboard token."; return }
-        _loginBusy.value = true; _loginError.value = null
+        if (t.length < 16) { loginError.value = "The token looks too short. Paste the full dashboard token."; return }
+        loginBusy.value = true; loginError.value = null
         viewModelScope.launch {
             when (val r = api.verifyToken(t)) {
                 is ApiResult.Success -> {
                     tokens.save(t); _loggedIn.value = true
-                    market.value = Load(r.value, updatedAt = Instant.now())
-                    refreshAll()
+                    market.value = Load(r.value, updatedAt = Instant.now()); markSuccess()
                 }
-                is ApiResult.Unauthorized -> _loginError.value = "Token not accepted by the server."
-                is ApiResult.Offline -> _loginError.value = "Cannot reach the server. Check your internet connection."
-                is ApiResult.Failure -> _loginError.value = "Server problem (${r.httpCode ?: "?"}). Try again later."
+                is ApiResult.Unauthorized -> loginError.value = "Token not accepted by the server."
+                is ApiResult.Offline -> loginError.value = "Cannot reach the server. Check your internet connection."
+                is ApiResult.Failure -> loginError.value = "Server problem (${r.httpCode ?: "?"}). Try again later."
             }
-            _loginBusy.value = false
+            loginBusy.value = false
         }
     }
 
     fun logout(reason: String? = null) {
-        tokens.clear(); _loggedIn.value = false; _loginError.value = reason
+        tokens.clear(); api.clearCache(); _loggedIn.value = false; loginError.value = reason
         market.value = Load(); ranking.value = Load(); intraday.value = Load(); alerts.value = Load()
         watchlist.value = Load(); evaluation.value = Load(); searchResults.value = Load()
-        detail.value = null
+        detail.value = null; routes.value = emptyList(); dailyFlash.reset(); intradayFlash.reset()
+        connection.value = if (reason != null) Connection.UNAUTHORIZED else Connection.UNKNOWN
     }
 
+    // ================================================================= settings
     fun setTheme(mode: String) { prefs.themeMode = mode; theme.value = mode }
-    fun setRefreshMinutes(m: Int) { prefs.autoRefreshMinutes = m; refreshMinutes.value = m }
+    fun setAutoRefresh(on: Boolean) { prefs.autoRefresh = on; autoRefresh.value = on; wakeUp?.cancel() }
+    fun setRefreshSeconds(s: Int) {
+        policy.intervalSeconds = s; prefs.refreshSeconds = policy.intervalSeconds
+        refreshSeconds.value = policy.intervalSeconds; wakeUp?.cancel()
+    }
+    fun setFlashEnabled(on: Boolean) { prefs.flashEnabled = on; flashEnabled.value = on }
+    fun setFlashMs(ms: Int) { prefs.flashMs = ms; flashMs.value = ms }
+    fun setReduceMotion(on: Boolean) { prefs.reduceMotion = on; reduceMotion.value = on }
+    fun clearCache() { api.clearCache() }
 
-    /** Generic loader: keeps the old data visible while refreshing; 401 ends the session. */
-    private fun <T, R> load(target: MutableStateFlow<Load<T>>, call: suspend () -> ApiResult<R>, map: (R) -> T) {
-        if (!_loggedIn.value) return
+    private fun loadPresets(): List<FilterPreset> = try {
+        ScannerJson.decodeFromString(ListSerializer(FilterPreset.serializer()), prefs.presetsJson)
+    } catch (e: Exception) { emptyList() }
+
+    fun savePreset(name: String) {
+        val n = name.trim().take(30).ifBlank { return }
+        val list = presets.value.filterNot { it.name == n } + FilterPreset(n, filter.value)
+        presets.value = list.takeLast(12)
+        prefs.presetsJson = ScannerJson.encodeToString(ListSerializer(FilterPreset.serializer()), presets.value)
+    }
+    fun deletePreset(name: String) {
+        presets.value = presets.value.filterNot { it.name == name }
+        prefs.presetsJson = ScannerJson.encodeToString(ListSerializer(FilterPreset.serializer()), presets.value)
+    }
+
+    // ================================================================= loading
+    private fun markSuccess() { policy.onSuccess(); connection.value = Connection.CONNECTED; lastSuccess.value = Instant.now() }
+
+    /** Loads one section. Skips if the same section is already in flight (no overlapping requests). */
+    private fun <T, R> load(name: String, target: MutableStateFlow<Load<T>>, call: suspend () -> ApiResult<R>,
+                            onSuccess: (R) -> Unit = {}, map: (R) -> T) {
+        if (!_loggedIn.value || !policy.shouldStart(name)) return
         target.update { it.copy(loading = true) }
+        lastAttempt.value = Instant.now()
         viewModelScope.launch {
-            when (val r = call()) {
-                is ApiResult.Success -> target.value = Load(map(r.value), updatedAt = Instant.now())
-                is ApiResult.Unauthorized -> logout("Session ended: the token is no longer valid. Sign in again.")
-                is ApiResult.Offline -> target.update { it.copy(loading = false, offline = true, error = "Offline — showing last data") }
-                is ApiResult.Failure -> target.update { it.copy(loading = false, offline = false, error = r.message) }
+            try {
+                when (val r = call()) {
+                    is ApiResult.Success -> { target.value = Load(map(r.value), updatedAt = Instant.now()); markSuccess(); onSuccess(r.value) }
+                    is ApiResult.Unauthorized -> logout("Session ended: the token is no longer valid. Sign in again.")
+                    is ApiResult.Offline -> {
+                        policy.onFailure()
+                        connection.value = if (target.value.data != null || lastSuccess.value != null) Connection.RECONNECTING else Connection.OFFLINE
+                        target.update { it.copy(loading = false, offline = true, error = "Offline — showing last data") }
+                    }
+                    is ApiResult.Failure -> {
+                        policy.onFailure(); connection.value = Connection.RECONNECTING
+                        target.update { it.copy(loading = false, offline = false, error = r.message) }
+                    }
+                }
+            } finally { policy.finished(name) }
+        }
+    }
+
+    private fun flashFrom(tracker: FlashTracker, prefix: String, rows: List<ResultRow>, intradayRows: Boolean) {
+        val dirs = tracker.update(FlashTracker.rowSnapshot(rows, intradayRows))
+        if (dirs.isNotEmpty() && flashEnabled.value && !reduceMotion.value) {
+            flash.value = FlashEvent(dirs.mapKeys { "$prefix|${it.key}" }, System.currentTimeMillis())
+        }
+    }
+
+    fun refreshMarket() = load("market", market, { api.market() }) { it }
+    fun refreshRanking() = load("ranking", ranking, { api.ranking(limit = 500) },
+        onSuccess = { flashFrom(dailyFlash, "D", it.rows, false) }) { it }
+    fun refreshIntraday() = load("intraday", intraday, { api.intraday() },
+        onSuccess = { flashFrom(intradayFlash, "I", it.rows, true) }) { it }
+    fun refreshAlerts() = load("alerts", alerts, { api.alerts(includeSuppressed = showSuppressed.value) }) { it.alerts }
+    fun refreshWatchlist() = load("watchlist", watchlist, { api.watchlist() }) { it.watchlist }
+    fun refreshEvaluation() = load("evaluation", evaluation, { api.evaluation() }) { it }
+
+    private fun stale(at: Instant?, minutes: Long) = at == null || Duration.between(at, Instant.now()).toMinutes() >= minutes
+
+    /** Refreshes ONLY what the visible screen needs (+ the light market status). */
+    fun refreshVisible() {
+        refreshMarket()
+        val top = routes.value.lastOrNull()
+        when {
+            top is Route.Detail -> Unit
+            top is Route.Analytics -> refreshEvaluation()
+            top != null -> Unit
+            else -> when (tab.value) {
+                Tab.DASHBOARD -> {
+                    refreshRanking(); refreshIntraday(); refreshAlerts(); refreshWatchlist()
+                    if (stale(evaluation.value.updatedAt, 30)) refreshEvaluation()
+                }
+                Tab.SCANNER -> if (scannerMode.value == ScannerMode.DAILY) refreshRanking() else refreshIntraday()
+                Tab.WATCHLIST -> refreshWatchlist()
+                Tab.ALERTS -> refreshAlerts()
+                Tab.SETTINGS -> Unit
             }
         }
     }
 
-    fun refreshMarket() = load(market, { api.market() }) { it }
-    fun refreshRanking() = load(ranking, { api.ranking(limit = 500) }) { it }
-    fun refreshIntraday() = load(intraday, { api.intraday() }) { it }
-    fun refreshAlerts() = load(alerts, { api.alerts(includeSuppressed = showSuppressed.value) }) { it.alerts }
-    fun refreshWatchlist() = load(watchlist, { api.watchlist() }) { it.watchlist }
-    fun refreshEvaluation() = load(evaluation, { api.evaluation() }) { it }
+    /** Manual refresh (button / pull): refresh now and restart the countdown. */
+    fun refreshNow() { refreshVisible(); wakeUp?.cancel() }
 
-    fun refreshTab(t: Tab = tab.value) {
-        refreshMarket()
-        when (t) {
-            Tab.SCANNER -> refreshRanking()
-            Tab.INTRADAY -> refreshIntraday()
-            Tab.ALERTS -> refreshAlerts()
-            Tab.WATCHLIST -> refreshWatchlist()
-            Tab.ANALYSIS -> refreshEvaluation()
+    /**
+     * Foreground refresh loop, run by MainActivity only while the app is visible (paused in the background).
+     * Reads stored backend results only; never triggers data collection or the scanner.
+     */
+    suspend fun runRefreshLoop() {
+        if (_loggedIn.value) refreshVisible()
+        while (true) {
+            val seconds = if (autoRefresh.value) policy.nextDelaySeconds() else 3600
+            nextRefreshAt.value = if (autoRefresh.value) Instant.now().plusSeconds(seconds.toLong()) else null
+            val j = viewModelScope.launch { delay(seconds * 1000L) }
+            wakeUp = j
+            j.join()                                       // cancelled by manual refresh / settings change
+            if (_loggedIn.value && autoRefresh.value && !j.isCancelled) refreshVisible()
         }
     }
 
-    fun refreshAll() { refreshMarket(); refreshRanking(); refreshIntraday(); refreshAlerts(); refreshWatchlist(); refreshEvaluation() }
+    // ================================================================= navigation
+    fun selectTab(t: Tab) { tab.value = t; routes.value = emptyList(); refreshVisible() }
+    fun setScannerMode(m: ScannerMode) { scannerMode.value = m; refreshVisible() }
+    fun open(r: Route) { routes.value = routes.value + r; if (r is Route.Analytics) refreshEvaluation() }
+    fun back(): Boolean {
+        if (routes.value.isEmpty()) return false
+        val popped = routes.value.last()
+        routes.value = routes.value.dropLast(1)
+        if (popped is Route.Detail) detail.value = null
+        return true
+    }
 
-    /** Called by the foreground refresh loop: light market poll + the visible tab only (VM-friendly). */
-    fun autoRefresh() { if (_loggedIn.value) refreshTab() }
-
-    fun selectTab(t: Tab) { tab.value = t; refreshTab(t) }
-
+    // ================================================================= actions
     fun toggleSuppressed() { showSuppressed.value = !showSuppressed.value; refreshAlerts() }
 
     fun setSuppressed(a: Alert, suppressed: Boolean) = viewModelScope.launch {
@@ -177,10 +307,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val known = row ?: ranking.value.data?.rows?.firstOrNull { it.symbol == sym }
             ?: intraday.value.data?.rows?.firstOrNull { it.symbol == sym }
         detail.value = DetailState(sym, known)
+        open(Route.Detail(sym))
+        if (watchlist.value.data == null) refreshWatchlist()
         loadDetailBars()
         viewModelScope.launch {
             val r = api.alerts(symbol = sym, limit = 20)
-            if (r is ApiResult.Success) detail.update { it?.copy(alerts = r.value.alerts) }
+            if (r is ApiResult.Success) detail.update { if (it?.symbol == sym) it.copy(alerts = r.value.alerts) else it }
         }
     }
 
@@ -190,7 +322,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val d = detail.value ?: return
         detail.update { it?.copy(bars = it.bars.copy(loading = true)) }
         viewModelScope.launch {
-            val limit = if (d.timeframe == "1Day") 120 else 156       // ~6 months / ~2 sessions of 5-min bars
+            val limit = if (d.timeframe == "1Day") 160 else 156
             val r = api.bars(d.symbol, d.timeframe, limit)
             detail.update { cur ->
                 if (cur == null || cur.symbol != d.symbol) cur else cur.copy(bars = when (r) {
@@ -204,13 +336,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun closeDetail() { detail.value = null }
-
     fun search(q: String) {
         searchJob?.cancel()
         if (q.isBlank()) { searchResults.value = Load(); return }
         searchJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(300)                        // debounce: one request per pause in typing
+            delay(300)
             searchResults.update { it.copy(loading = true) }
             when (val r = api.search(q)) {
                 is ApiResult.Success -> searchResults.value = Load(r.value.results, updatedAt = Instant.now())
@@ -220,6 +350,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** Settings → Test connection: one market request; result shown in the connection status. */
+    fun testConnection() = refreshMarket()
 
     fun backendUrl(): String = BuildConfig.BACKEND_URL
 }

@@ -22,6 +22,10 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         buildConfigField("String", "BACKEND_URL", "\"https://nst-nasdaq-scanner.duckdns.org\"")
+        // Real build facts for About (never hardcoded): commit and UTC build date come from CI.
+        buildConfigField("String", "GIT_SHA", "\"${(System.getenv("GITHUB_SHA") ?: "local").take(7)}\"")
+        buildConfigField("String", "BUILD_DATE", "\"${System.getenv("BUILD_DATE") ?: "dev"}\"")
+        buildConfigField("String", "BUILD_NUMBER", "\"${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}\"")
     }
     // Release signing only from CI secrets (never in git). Without them the release APK is unsigned
     // and the release workflow refuses to publish it.
@@ -80,6 +84,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")

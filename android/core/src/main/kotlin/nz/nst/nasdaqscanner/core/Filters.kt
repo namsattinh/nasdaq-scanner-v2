@@ -1,6 +1,9 @@
 package nz.nst.nasdaqscanner.core
 
+import kotlinx.serialization.Serializable
+
 /** Advanced filters applied on the phone to rows the backend already returned (no extra server load). */
+@Serializable
 data class ScanFilter(
     val query: String = "",
     val minPrice: Double? = null,
@@ -17,8 +20,8 @@ data class ScanFilter(
     val consolidationOnly: Boolean = false,
     val sort: SortKey = SortKey.SCORE,
 ) {
-    enum class Direction { ANY, UP, DOWN }
-    enum class SortKey { SCORE, RVOL, CHANGE, ABS_CHANGE, VOLUME, PRICE, SYMBOL }
+    @Serializable enum class Direction { ANY, UP, DOWN }
+    @Serializable enum class SortKey { SCORE, RVOL, CHANGE, ABS_CHANGE, VOLUME, PRICE, SYMBOL }
 
     val activeCount: Int
         get() = listOf(minPrice, maxPrice, minRvol, minScore, minDollarVolume, maxAtrPct).count { it != null } +
@@ -65,3 +68,7 @@ data class ScanFilter(
         return kept.sortedWith(cmp)
     }
 }
+
+/** A user-named, saved filter (stored on the phone only). */
+@Serializable
+data class FilterPreset(val name: String, val filter: ScanFilter)
