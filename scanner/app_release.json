@@ -1,15 +1,15 @@
 {
   "_comment": "Latest published Android release. Updated in the repo after each android-vX.Y.Z release and shipped with the next backend deploy. The app compares it with its own version; no GitHub token is involved.",
   "android": {
-    "latest_version": "0.4.0",
+    "latest_version": "0.5.0",
     "released_at": "2026-11-26",
-    "release_url": "https://github.com/namsattinh/nasdaq-scanner-v2/releases/tag/android-v0.4.0",
+    "release_url": "https://github.com/namsattinh/nasdaq-scanner-v2/releases/tag/android-v0.5.0",
     "min_supported_version": "0.1.0",
     "signing_cert_sha256_prefix": "cab36a68",
     "notes": [
-      "Alert center: severity, read/unread, filters, unread badge",
-      "Optional background alert notifications (about every 15 min) with quiet hours, cooldown and thresholds",
-      "Interactive chart: pinch zoom, pan, crosshair, SMA20 and session VWAP"
+      "Overextension flag: price stretched ≥3 ATR from its 20-day average is marked (chase risk); the score is unchanged",
+      "Intraday alerts now check every 5-minute bar",
+      "Each intraday alert shows its detection delay"
     ]
   }
 }
