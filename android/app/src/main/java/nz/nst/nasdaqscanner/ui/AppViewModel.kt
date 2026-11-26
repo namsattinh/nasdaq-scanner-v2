@@ -14,6 +14,11 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import nz.nst.nasdaqscanner.BuildConfig
 import nz.nst.nasdaqscanner.core.Alert
+import nz.nst.nasdaqscanner.core.AlertSettings
+import nz.nst.nasdaqscanner.core.AppLatestResponse
+import nz.nst.nasdaqscanner.core.ReadState
+import nz.nst.nasdaqscanner.core.Severity
+import nz.nst.nasdaqscanner.monitor.AlertMonitor
 import nz.nst.nasdaqscanner.core.ApiResult
 import nz.nst.nasdaqscanner.core.BarsResponse
 import nz.nst.nasdaqscanner.core.Connection
@@ -118,6 +123,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val lastAttempt = MutableStateFlow<Instant?>(null)
     val lastSuccess = MutableStateFlow<Instant?>(null)
     val nextRefreshAt = MutableStateFlow<Instant?>(null)
+
+    // Alert center + monitoring (Release C)
+    val alertSettings = MutableStateFlow(AlertMonitor.loadSettings(prefs))
+    val readState = MutableStateFlow(ReadState.decode(prefs.readState))
+    val severityFilter = MutableStateFlow<Severity?>(null)
+    val unreadOnly = MutableStateFlow(false)
+    val monitorStatus = MutableStateFlow(monitorLine())
+    val appLatest = MutableStateFlow(Load<AppLatestResponse>())
     private var searchJob: Job? = null
     private var wakeUp: Job? = null
 
@@ -130,6 +143,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             when (val r = api.verifyToken(t)) {
                 is ApiResult.Success -> {
                     tokens.save(t); _loggedIn.value = true
+                    AlertMonitor.sync(getApplication<android.app.Application>(), alertSettings.value, true)
                     market.value = Load(r.value, updatedAt = Instant.now()); markSuccess()
                 }
                 is ApiResult.Unauthorized -> loginError.value = "Token not accepted by the server."
@@ -142,6 +156,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun logout(reason: String? = null) {
         tokens.clear(); api.clearCache(); _loggedIn.value = false; loginError.value = reason
+        AlertMonitor.sync(getApplication<android.app.Application>(), alertSettings.value, false); prefs.lastNotifiedId = -1L
         market.value = Load(); ranking.value = Load(); intraday.value = Load(); alerts.value = Load()
         watchlist.value = Load(); evaluation.value = Load(); searchResults.value = Load(); backtest.value = Load()
         detail.value = null; routes.value = emptyList(); dailyFlash.reset(); intradayFlash.reset()
@@ -216,7 +231,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshIntraday() = load("intraday", intraday, { api.intraday() },
         onSuccess = { flashFrom(intradayFlash, "I", it.rows, true) }) { it }
     fun refreshAlerts() = load("alerts", alerts, { api.alerts(includeSuppressed = showSuppressed.value) }) { it.alerts }
-    fun refreshWatchlist() = load("watchlist", watchlist, { api.watchlist() }) { it.watchlist }
+    fun refreshWatchlist() = load("watchlist", watchlist, { api.watchlist() },
+        onSuccess = { r -> prefs.watchlistCache = r.watchlist.map { it.symbol }.toSet() }) { it.watchlist }
+    fun checkForUpdates() = load("app_latest", appLatest, { api.appLatest() }) { it }
     fun refreshEvaluation() = load("evaluation", evaluation, { api.evaluation() }) { it }
     fun refreshBacktest() = load("backtest", backtest, { api.backtest() }) { it }
 
@@ -228,6 +245,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val top = routes.value.lastOrNull()
         when {
             top is Route.Detail -> Unit
+            top is Route.About -> if (stale(appLatest.value.updatedAt, 60)) checkForUpdates()
             top is Route.Analytics -> refreshEvaluation()
             top is Route.Backtest -> if (stale(backtest.value.updatedAt, 10)) refreshBacktest()
             top != null -> Unit
@@ -239,7 +257,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Tab.SCANNER -> if (scannerMode.value == ScannerMode.DAILY) refreshRanking() else refreshIntraday()
                 Tab.WATCHLIST -> refreshWatchlist()
                 Tab.ALERTS -> refreshAlerts()
-                Tab.SETTINGS -> Unit
+                Tab.SETTINGS -> if (stale(appLatest.value.updatedAt, 60)) checkForUpdates()
             }
         }
     }
@@ -330,7 +348,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val d = detail.value ?: return
         detail.update { it?.copy(bars = it.bars.copy(loading = true)) }
         viewModelScope.launch {
-            val limit = if (d.timeframe == "1Day") 160 else 156
+            val limit = if (d.timeframe == "1Day") 260 else 390      // ~1 year daily, ~5 sessions of 5-min (zoom/pan)
             val r = api.bars(d.symbol, d.timeframe, limit)
             detail.update { cur ->
                 if (cur == null || cur.symbol != d.symbol) cur else cur.copy(bars = when (r) {
@@ -363,4 +381,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun testConnection() = refreshMarket()
 
     fun backendUrl(): String = BuildConfig.BACKEND_URL
+
+    // ================================================================= alert center & monitoring
+    fun markRead(id: Long) { readState.update { it.markRead(id) }; prefs.readState = readState.value.encode() }
+    fun markAllRead() {
+        readState.update { it.markAllRead(alerts.value.data.orEmpty()) }; prefs.readState = readState.value.encode()
+    }
+    fun setSeverityFilter(s: Severity?) { severityFilter.value = s }
+    fun setUnreadOnly(on: Boolean) { unreadOnly.value = on }
+
+    /** Saves notification settings and (de)schedules the background check accordingly. */
+    fun updateAlertSettings(change: (AlertSettings) -> AlertSettings) {
+        val s = change(alertSettings.value)
+        alertSettings.value = s; AlertMonitor.saveSettings(prefs, s)
+        AlertMonitor.sync(getApplication<android.app.Application>(), s, _loggedIn.value)
+    }
+
+    /** Settings → "Check alerts now": one monitoring pass off the main thread. */
+    fun checkAlertsNow() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        try { AlertMonitor.runOnce(getApplication<android.app.Application>()) } catch (e: Exception) { prefs.lastMonitorResult = "error: ${e.javaClass.simpleName}" }
+        monitorStatus.value = monitorLine()
+    }
+    fun refreshMonitorStatus() { monitorStatus.value = monitorLine() }
+    private fun monitorLine(): String {
+        val t = prefs.lastMonitorRun
+        return if (t == 0L) "Not run yet" else
+            "${nz.nst.nasdaqscanner.core.Fmt.bothZones(Instant.ofEpochSecond(t).toString(), NZ)} — ${prefs.lastMonitorResult}"
+    }
 }

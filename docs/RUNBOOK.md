@@ -95,3 +95,11 @@ CI job `memory-budget` re-measures this on every code change inside real cgroups
 - **Update**: install the newer APK over the old one; Android keeps the data. If Android says the signature differs, the key was lost: uninstall once, then install.
 - **New release** (Claude does this): Actions → Android → Run workflow → version `X.Y.Z`. It builds, verifies the signature and publishes `android-vX.Y.Z`.
 - **What the app can reach**: only `https://nst-nasdaq-scanner.duckdns.org`, HTTPS only. It holds no Alpaca keys and has no trading functions.
+- **After each Android release** (Claude): set `scanner/app_release.json` to the new version and release URL, then ship it with the next backend deploy. The app's update check reads it from `GET /api/app/latest`. No GitHub token is needed in the app, and the app accepts only this repository's release links.
+- **Alert notifications (optional, off by default)**: Settings → Monitoring & alerts.
+  - How it works: Android JobScheduler checks `/api/alerts` about every 15 min, only when online. Android may delay it in Doze or battery saver.
+  - Cost: one conditional (ETag) request per check, which is negligible for the 1 GB VM.
+  - It is not realtime push: the data is delayed SIP. Firebase Cloud Messaging was not used because it needs a Firebase project and an owner login. Polling gives the same result for free.
+  - Severity is derived on the phone; see `docs/FORMULAS.md` → Alert severity.
+  - Controls: quiet hours (NZ time), per-stock cooldown, minimum slot RVOL, watchlist only, and sound/vibration through 4 Android channels.
+  - The first check only records the newest alert id, so turning it on never floods the phone with old alerts.

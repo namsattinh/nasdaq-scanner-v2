@@ -1,0 +1,14 @@
+{
+  "_comment": "Latest published Android release. Updated in the repo after each android-vX.Y.Z release and shipped with the next backend deploy. The app compares it with its own version; no GitHub token is involved.",
+  "android": {
+    "latest_version": "0.3.0",
+    "released_at": "2026-11-26",
+    "release_url": "https://github.com/namsattinh/nasdaq-scanner-v2/releases/tag/android-v0.3.0",
+    "min_supported_version": "0.1.0",
+    "signing_cert_sha256_prefix": "cab36a68",
+    "notes": [
+      "Backtesting screen with holding periods 1/2/3/5/10/20 sessions",
+      "Signal, score and regime breakdowns; small samples are marked"
+    ]
+  }
+}

@@ -51,6 +51,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import nz.nst.nasdaqscanner.core.ChartMath
+import nz.nst.nasdaqscanner.core.Overlays
+import nz.nst.nasdaqscanner.core.Viewport
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import kotlin.math.abs
 import nz.nst.nasdaqscanner.core.Connection
 import nz.nst.nasdaqscanner.core.Fmt
 import nz.nst.nasdaqscanner.core.FlashTracker
@@ -243,24 +258,88 @@ fun SectionTitle(t: String) {
 }
 
 /** Candlestick + volume chart from ChartMath geometry, with an SMA20 line (no third-party chart library). */
+/**
+ * Interactive candlestick + volume chart.
+ *  - pinch to zoom (anchored at the fingers), horizontal drag to pan, buttons + / − / reset;
+ *  - tap toggles the crosshair; while it is on, horizontal drag moves it; OHLC/volume/SMA/VWAP of that bar shown above;
+ *  - vertical drags are left to the page scroll (the chart never traps scrolling);
+ *  - overlays: SMA20 of closes, session VWAP (intraday only; from the bars' own vwap, null when missing).
+ */
 @Composable
-fun CandleChart(bars: List<PriceBar>, modifier: Modifier = Modifier) {
+fun CandleChart(bars: List<PriceBar>, modifier: Modifier = Modifier, intraday: Boolean = false) {
     val mc = LocalMarketColors.current
     val grid = MaterialTheme.colorScheme.outline
     val volColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
     val smaColor = mc.warn
+    val vwapColor = MaterialTheme.colorScheme.tertiary
+    val crossColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+    var vp by remember(bars.size, bars.firstOrNull()?.ts) { mutableStateOf(Viewport.initial(bars.size)) }
+    var cross by remember(bars.size, bars.firstOrNull()?.ts) { mutableStateOf<Int?>(null) }
+    var panAcc by remember { mutableFloatStateOf(0f) }
+    val sma = remember(bars) { Overlays.sma(bars.map { it.close }, 20) }
+    val vwap = remember(bars, intraday) { if (intraday) Overlays.sessionVwap(bars) else emptyList() }
+    val vpState = rememberUpdatedState(vp); val crossState = rememberUpdatedState(cross)
     Column(modifier) {
-        if (bars.isNotEmpty()) {
-            Row {
-                Text("H ${Fmt.num(bars.maxOf { it.high })}", style = MaterialTheme.typography.labelSmall)
-                Spacer(Modifier.weight(1f))
-                Text("— SMA20", style = MaterialTheme.typography.labelSmall, color = smaColor)
-                Spacer(Modifier.weight(1f))
-                Text("L ${Fmt.num(bars.minOf { it.low })}", style = MaterialTheme.typography.labelSmall)
-            }
+        if (bars.isEmpty()) return@Column
+        val window = bars.subList(vp.start, vp.end)
+        val sel = cross?.let { bars.getOrNull(it) }
+        if (sel != null) {
+            val i = cross!!
+            Text("${if (intraday) Fmt.bothZones(sel.ts, NZ) else sel.sessionDate ?: sel.ts.take(10)}  " +
+                    "O ${Fmt.num(sel.open)} H ${Fmt.num(sel.high)} L ${Fmt.num(sel.low)} C ${Fmt.num(sel.close)} · Vol ${Fmt.compact(sel.volume.toDouble())}" +
+                    " · SMA20 ${Fmt.num(sma.getOrNull(i))}" + (if (intraday) " · VWAP ${Fmt.num(vwap.getOrNull(i))}" else ""),
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+        } else Row {
+            Text("H ${Fmt.num(window.maxOf { it.high })}", style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.weight(1f))
+            Text("— SMA20", style = MaterialTheme.typography.labelSmall, color = smaColor)
+            if (intraday) { Spacer(Modifier.width(8.dp)); Text("— VWAP", style = MaterialTheme.typography.labelSmall, color = vwapColor) }
+            Spacer(Modifier.weight(1f))
+            Text("L ${Fmt.num(window.minOf { it.low })}", style = MaterialTheme.typography.labelSmall)
         }
-        Canvas(Modifier.fillMaxWidth().height(260.dp).semantics { contentDescription = "Candlestick and volume chart" }) {
-            val l = ChartMath.layout(bars, size.width, size.height) ?: return@Canvas
+        Canvas(Modifier.fillMaxWidth().height(260.dp)
+            .semantics { contentDescription = "Candlestick and volume chart, ${vp.count} of ${bars.size} bars. Pinch to zoom, drag to pan, tap for crosshair." }
+            .pointerInput(bars.size) {
+                detectTapGestures { pos ->
+                    cross = if (crossState.value != null) null else vpState.value.indexAt(pos.x, size.width.toFloat())
+                }
+            }
+            .pointerInput(bars.size) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var decided = false; var horizontal = false; var acc = Offset.Zero
+                    do {
+                        val ev = awaitPointerEvent()
+                        val pressed = ev.changes.filter { it.pressed }
+                        if (pressed.size >= 2) {
+                            val z = ev.calculateZoom()
+                            if (z != 1f) {
+                                val c = ev.calculateCentroid(useCurrent = true)
+                                vp = vpState.value.zoom(z, (c.x / size.width).coerceIn(0f, 1f))
+                            }
+                            decided = true; horizontal = true
+                            ev.changes.forEach { it.consume() }
+                        } else if (pressed.size == 1) {
+                            val ch = pressed[0]; val d = ch.positionChange()
+                            if (!decided) {
+                                acc += d
+                                if (acc.getDistance() > viewConfiguration.touchSlop) { decided = true; horizontal = abs(acc.x) > abs(acc.y) }
+                            }
+                            if (decided && horizontal) {
+                                val v = vpState.value
+                                if (crossState.value != null) cross = v.indexAt(ch.position.x.coerceIn(0f, size.width.toFloat()), size.width.toFloat())
+                                else {
+                                    panAcc -= d.x / (size.width.toFloat() / v.count)
+                                    val whole = panAcc.toInt()
+                                    if (whole != 0) { vp = v.pan(whole); panAcc -= whole }
+                                }
+                                ch.consume()
+                            }
+                        }
+                    } while (ev.changes.any { it.pressed })
+                }
+            }) {
+            val l = ChartMath.layout(window, size.width, size.height) ?: return@Canvas
             drawLine(grid, Offset(0f, l.priceAreaBottom), Offset(size.width, l.priceAreaBottom), 1f)
             l.candles.forEach { c ->
                 val col = if (c.up) mc.up else mc.down
@@ -268,20 +347,37 @@ fun CandleChart(bars: List<PriceBar>, modifier: Modifier = Modifier) {
                 drawRect(col, topLeft = Offset(c.x - l.bodyWidth / 2, c.bodyTop), size = Size(l.bodyWidth, c.bodyBottom - c.bodyTop))
                 drawRect(volColor, topLeft = Offset(c.x - l.bodyWidth / 2, c.volTop), size = Size(l.bodyWidth, l.height - c.volTop))
             }
-            // SMA20 of closes (only where 20 closes exist; no padding with fake values).
-            val closes = bars.map { it.close }
-            val range = (l.priceMax - l.priceMin).takeIf { it > 0 } ?: return@Canvas
-            fun y(p: Double) = (4f + ((l.priceMax - p) / range) * (l.priceAreaBottom - 8f)).toFloat()
-            var prev: Offset? = null
-            for (i in 19 until closes.size) {
-                val sma = closes.subList(i - 19, i + 1).average()
-                val pt = Offset(l.candles[i].x, y(sma))
-                prev?.let { drawLine(smaColor, it, pt, strokeWidth = 2f) }
-                prev = pt
+            val range = (l.priceMax - l.priceMin).takeIf { it > 0 }
+            fun y(p: Double) = if (range == null) l.priceAreaBottom / 2 else (4f + ((l.priceMax - p) / range) * (l.priceAreaBottom - 8f)).toFloat()
+            fun line(values: List<Double?>, color: Color) {
+                var prev: Offset? = null
+                for (k in l.candles.indices) {
+                    val v = values.getOrNull(vp.start + k)
+                    if (v == null || v > l.priceMax || v < l.priceMin) { prev = null; continue }   // never draw outside the pane
+                    val pt = Offset(l.candles[k].x, y(v))
+                    prev?.let { drawLine(color, it, pt, strokeWidth = 2f) }
+                    prev = pt
+                }
+            }
+            line(sma, smaColor)
+            if (intraday) line(vwap, vwapColor)
+            cross?.let { i ->
+                val k = i - vp.start
+                if (k in l.candles.indices) {
+                    val c = l.candles[k]
+                    drawLine(crossColor, Offset(c.x, 0f), Offset(c.x, size.height), 1f)
+                    val cy = y(bars[i].close)
+                    drawLine(crossColor, Offset(0f, cy), Offset(size.width, cy), 1f)
+                }
             }
         }
-        Text("Candles: price · grey bars: volume · delayed SIP data", style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${vp.count}/${bars.size} bars · delayed SIP", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            TextButton(onClick = { vp = vp.zoom(1.5f, 1f) }) { Text("+") }
+            TextButton(onClick = { vp = vp.zoom(1 / 1.5f, 1f) }) { Text("−") }
+            TextButton(onClick = { vp = Viewport.initial(bars.size); cross = null }) { Text("Reset") }
+        }
     }
 }
 

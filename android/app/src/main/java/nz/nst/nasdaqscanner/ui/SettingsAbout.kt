@@ -38,6 +38,17 @@ import nz.nst.nasdaqscanner.core.EvalStats
 import nz.nst.nasdaqscanner.core.Fmt
 import nz.nst.nasdaqscanner.core.RefreshPolicy
 import nz.nst.nasdaqscanner.core.ReleaseNotes
+import nz.nst.nasdaqscanner.core.Severity
+import nz.nst.nasdaqscanner.core.Versions
+import nz.nst.nasdaqscanner.core.AlertSettings
+import nz.nst.nasdaqscanner.monitor.AlertMonitor
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import android.content.Intent
+import android.os.Build
 import java.time.Year
 
 @Composable
@@ -109,13 +120,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
         }
-        item {
-            Group("Monitoring & alerts") {
-                Text("Background monitoring, emergency alerts, sound/vibration, thresholds, cooldown and quiet hours " +
-                        "come in Release C. Alerts are currently created by the server and shown in the Alerts tab while the app is open.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        item { MonitoringGroup(vm) }
         item {
             Group("Connection & security") {
                 MetricLine("Backend", vm.backendUrl())
@@ -135,7 +140,7 @@ fun SettingsScreen(vm: AppViewModel) {
             Group("Application") {
                 MetricLine("App version", "${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
                 MetricLine("Backend version", market.data?.version ?: Fmt.NA)
-                MetricLine("Updates", "Release C (check for updates)")
+                UpdateStatus(vm)
                 LinkRow("Release notes") { vm.open(Route.ReleaseNotes) }
                 LinkRow("Backtesting (signal performance & strategy)") { vm.open(Route.Backtest) }
                 LinkRow("Signal analytics (weekly evaluation)") { vm.open(Route.Analytics) }
@@ -165,6 +170,7 @@ fun AboutScreen(vm: AppViewModel) {
                 MetricLine("Android app", "${BuildConfig.VERSION_NAME}")
                 MetricLine("Build", "#${BuildConfig.BUILD_NUMBER} · ${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_DATE}")
                 MetricLine("Backend", market.data?.version ?: Fmt.NA)
+                UpdateStatus(vm)
                 MetricLine("Market data", "Alpaca · SIP delayed (≥20 min)")
                 MetricLine("Infrastructure", "Oracle Cloud (Always Free)")
                 MetricLine("Technology", "Kotlin · Jetpack Compose · Python · FastAPI · SQLite")
@@ -258,4 +264,108 @@ fun EvalTable(title: String, byH: Map<String, EvalStats>, horizons: List<Int>) {
             }
         }
     }
+}
+
+
+private fun hhmm(min: Int) = "%02d:%02d".format(min / 60, min % 60)
+
+/** Settings → Monitoring & alerts (Release C). Everything is local to the phone; the server's alert rules are unchanged. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MonitoringGroup(vm: AppViewModel) {
+    val s by vm.alertSettings.collectAsState()
+    val status by vm.monitorStatus.collectAsState()
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { vm.refreshMonitorStatus() }
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        vm.updateAlertSettings { it.copy(notificationsEnabled = granted) }
+    }
+    Group("Monitoring & alerts") {
+        SwitchRow("Alert notifications",
+            "Checks the server about every 15 min in the background (Android may delay it to save battery). " +
+                "Not realtime push: data is delayed SIP.", s.notificationsEnabled) { on ->
+            if (on && Build.VERSION.SDK_INT >= 33 && !AlertMonitor.canNotify(ctx)) askPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            else vm.updateAlertSettings { it.copy(notificationsEnabled = on) }
+        }
+        if (s.notificationsEnabled && !AlertMonitor.canNotify(ctx)) Text("Notifications are blocked in Android settings for this app.",
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+        Text("Notify from severity", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Severity.entries.forEach { sv -> FilterChip(s.minSeverity == sv, { vm.updateAlertSettings { it.copy(minSeverity = sv) } }, { Text(sv.label) }) }
+        }
+        Text("Info = daily candidates · Warning = unusual intraday volume · Critical = slot RVOL ≥ 8 or spike ≥ 6",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Minimum slot RVOL (intraday)", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AlertSettings.RVOL_CHOICES.forEach { r -> FilterChip(s.minRvolSlot == r, { vm.updateAlertSettings { it.copy(minRvolSlot = r) } },
+                { Text(if (r == 0.0) "Server rule" else "≥ ${r.toInt()}×") }) }
+        }
+        SwitchRow("Watchlist only", "Only notify for stocks in your watchlist.", s.watchlistOnly) { on -> vm.updateAlertSettings { it.copy(watchlistOnly = on) } }
+        SwitchRow("Daily candidate summary", "Also notify end-of-day candidates (severity Info).", s.includeDaily) { on -> vm.updateAlertSettings { it.copy(includeDaily = on) } }
+        Text("Cooldown per stock", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AlertSettings.COOLDOWN_CHOICES.forEach { m -> FilterChip(s.cooldownMinutes == m, { vm.updateAlertSettings { it.copy(cooldownMinutes = m) } },
+                { Text(if (m == 0) "Off" else "$m min") }) }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+        SwitchRow("Quiet hours (NZ time)", "${hhmm(s.quietStartMinutes)} – ${hhmm(s.quietEndMinutes)}: no notifications.", s.quietEnabled) { on ->
+            vm.updateAlertSettings { it.copy(quietEnabled = on) } }
+        if (s.quietEnabled) {
+            Text("Start", style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(20, 21, 22, 23, 0).forEach { h -> FilterChip(s.quietStartMinutes == h * 60, { vm.updateAlertSettings { it.copy(quietStartMinutes = h * 60) } }, { Text(hhmm(h * 60)) }) }
+            }
+            Text("End", style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(5, 6, 7, 8, 9).forEach { h -> FilterChip(s.quietEndMinutes == h * 60, { vm.updateAlertSettings { it.copy(quietEndMinutes = h * 60) } }, { Text(hhmm(h * 60)) }) }
+            }
+            SwitchRow("Critical alerts bypass quiet hours", "The US session runs overnight in New Zealand.", s.criticalBypassesQuiet) { on ->
+                vm.updateAlertSettings { it.copy(criticalBypassesQuiet = on) } }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+        SwitchRow("Sound", null, s.sound) { on -> vm.updateAlertSettings { it.copy(sound = on) } }
+        SwitchRow("Vibration", null, s.vibrate) { on -> vm.updateAlertSettings { it.copy(vibrate = on) } }
+        MetricLine("Last background check", status)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.checkAlertsNow() }, enabled = s.notificationsEnabled) { Text("Check now") }
+            OutlinedButton(onClick = {
+                ctx.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+            }) { Text("Android channels") }
+        }
+        Text("Without Firebase or any paid push service. For alerts within minutes keep the app open during the US session.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Update check against the backend's release metadata (no GitHub token in the app; only this repo's release links). */
+@Composable
+fun UpdateStatus(vm: AppViewModel) {
+    val st by vm.appLatest.collectAsState()
+    val uri = LocalUriHandler.current
+    val rel = st.data?.android
+    val status = Versions.status(BuildConfig.VERSION_NAME, rel)
+    val text = when {
+        st.loading && st.data == null -> "Checking…"
+        st.error != null && st.data == null -> "Could not check (${st.error})"
+        status == Versions.Status.UPDATE_REQUIRED -> "Update required: ${rel?.latestVersion}"
+        status == Versions.Status.UPDATE_AVAILABLE -> "Update available: ${rel?.latestVersion}"
+        status == Versions.Status.UP_TO_DATE -> "Up to date (latest ${rel?.latestVersion})"
+        else -> "Unknown"
+    }
+    val color = when (status) {
+        Versions.Status.UPDATE_REQUIRED -> MaterialTheme.colorScheme.error
+        Versions.Status.UPDATE_AVAILABLE -> LocalMarketColors.current.warn
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    MetricLine("Updates", text, color)
+    if (rel != null && (status == Versions.Status.UPDATE_AVAILABLE || status == Versions.Status.UPDATE_REQUIRED)) {
+        rel.notes.take(3).forEach { Text("• $it", style = MaterialTheme.typography.labelSmall) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { uri.openUri(rel.releaseUrl) }) { Text("Open release page") }
+        }
+        Text("Download the APK there (signed with the same key; installs over this version, data kept).",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    OutlinedButton(onClick = { vm.checkForUpdates() }) { Text("Check for updates") }
 }

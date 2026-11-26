@@ -87,6 +87,7 @@ class ScannerApi(
         send("DELETE", "api/watchlist/${Symbols.normalize(symbol)}", null)
     suspend fun evaluation() = get<EvaluationResponse>("api/evaluation")
     suspend fun backtest() = get<BacktestResponse>("api/backtest")
+    suspend fun appLatest() = get<AppLatestResponse>("api/app/latest")
 
     /** Checks a token without storing it: true only for HTTP 200 on an authenticated endpoint. */
     suspend fun verifyToken(token: String): ApiResult<MarketResponse> =

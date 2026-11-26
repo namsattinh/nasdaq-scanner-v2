@@ -98,4 +98,30 @@ class Prefs(context: Context) {
     var presetsJson: String
         get() = p.getString("filter_presets", "[]") ?: "[]"
         set(v) { p.edit().putString("filter_presets", v).apply() }
+    /** Alert notification settings as JSON (see core AlertSettings). */
+    var alertSettingsJson: String?
+        get() = p.getString("alert_settings", null)
+        set(v) { p.edit().putString("alert_settings", v).apply() }
+    var readState: String?
+        get() = p.getString("alert_read", null)
+        set(v) { p.edit().putString("alert_read", v).apply() }
+    /** Highest alert id already considered for notifications; -1 = not initialised (never flood old alerts). */
+    var lastNotifiedId: Long
+        get() = p.getLong("alert_last_notified_id", -1L)
+        set(v) { p.edit().putLong("alert_last_notified_id", v).apply() }
+    /** symbol -> epoch seconds of the last notification (client cooldown), "SYM=123,SYM2=456". */
+    var lastNotifiedAt: Map<String, Long>
+        get() = (p.getString("alert_last_at", "") ?: "").split(',').mapNotNull {
+            val kv = it.split('='); if (kv.size == 2) kv[1].toLongOrNull()?.let { t -> kv[0] to t } else null }.toMap()
+        set(v) { p.edit().putString("alert_last_at", v.entries.sortedByDescending { it.value }.take(200)
+            .joinToString(",") { "${it.key}=${it.value}" }).apply() }
+    var lastMonitorRun: Long
+        get() = p.getLong("monitor_last_run", 0L)
+        set(v) { p.edit().putLong("monitor_last_run", v).apply() }
+    var lastMonitorResult: String
+        get() = p.getString("monitor_last_result", "never") ?: "never"
+        set(v) { p.edit().putString("monitor_last_result", v).apply() }
+    var watchlistCache: Set<String>
+        get() = p.getStringSet("watch_cache", emptySet()) ?: emptySet()
+        set(v) { p.edit().putStringSet("watch_cache", v).apply() }
 }

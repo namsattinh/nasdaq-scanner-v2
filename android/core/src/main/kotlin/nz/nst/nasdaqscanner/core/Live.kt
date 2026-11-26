@@ -97,6 +97,14 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.4.0", "2026-11-27", listOf(
+            "Alert center: severity (Info / Warning / Critical), read/unread, filters, mark all read, unread badge",
+            "Optional alert notifications: background check about every 15 min (Android JobScheduler, no paid push service)",
+            "Notification settings: minimum severity, slot-RVOL threshold, watchlist only, cooldown, quiet hours (NZ), sound, vibration",
+            "Tapping a notification opens the stock",
+            "Update check from the server's release metadata (no GitHub token in the app)",
+            "Advanced chart: pinch zoom, pan, crosshair with OHLC/volume, SMA20 and session VWAP (5-min)",
+        )),
         Entry("0.3.0", "2026-11-26", listOf(
             "Backtesting screen: results of the weekly server-side backtest (holding 1/2/3/5/10/20 sessions)",
             "Win rate, average/median net return, 95% confidence interval, profit factor, MFE/MAE, benchmark",
