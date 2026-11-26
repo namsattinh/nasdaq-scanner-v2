@@ -163,6 +163,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "not found")
         return {"id": alert_id, "suppressed": body.suppressed}
 
+    @app.get("/api/backtest", dependencies=auth)
+    def backtest(run_id: int | None = Query(None, ge=1), section: str | None = Query(None, pattern=r"^[a-z_]{1,40}$"),
+                 conn=Depends(ro)):
+        """Stored backtest report (computed weekly on the server; never computed on request).
+        `section` returns one top-level part (e.g. strategy) to keep phone downloads small."""
+        q = "SELECT id, created_at, engine_version, config_key, status, seconds, report_json FROM backtest_runs "
+        row = (conn.execute(q + "WHERE id=?", (run_id,)) if run_id else
+               conn.execute(q + "WHERE status='ok' ORDER BY id DESC LIMIT 1")).fetchone()
+        if row is None:
+            return {"run": None, "report": None, "note": "No backtest yet. It runs weekly after the daily scan."}
+        rep = json.loads(row["report_json"])
+        if section:
+            rep = {section: rep.get(section), "coverage": rep.get("coverage"), "config": rep.get("config"),
+                   "limitations": rep.get("limitations"), "generated_at": rep.get("generated_at")}
+        run = {k: row[k] for k in ("id", "created_at", "engine_version", "config_key", "status", "seconds")}
+        return {"run": run, "report": rep}
+
+    @app.get("/api/backtest/runs", dependencies=auth)
+    def backtest_runs(conn=Depends(ro)):
+        rows = conn.execute("SELECT id, created_at, engine_version, config_key, config_json, status, seconds "
+                            "FROM backtest_runs ORDER BY id DESC LIMIT 20").fetchall()
+        return {"runs": [{**{k: r[k] for k in ("id", "created_at", "engine_version", "config_key", "status", "seconds")},
+                          "config": json.loads(r["config_json"] or "{}")} for r in rows]}
+
     @app.get("/api/market", dependencies=auth)
     def market(conn=Depends(ro)):
         """Light endpoint for frequent polling (mobile): market status + data freshness. No table scans."""

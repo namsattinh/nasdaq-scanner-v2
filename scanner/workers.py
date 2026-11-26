@@ -114,7 +114,41 @@ def run_daily(conn, client, settings, now: datetime | None = None) -> dict:
            "skipped_backoff": len(res.skipped_backoff), "bars": res.bars_written, "batches": res.batches}
     out["scan"] = run_daily_scan(conn, cal, settings, now)
     out["evaluation"] = refresh_evaluation(conn, cal, settings)
+    out["backtest"] = refresh_backtest(conn, cal, settings)
     return out
+
+
+BACKTEST_EVERY_DAYS = 6
+BACKTEST_KEEP = 10
+
+
+def refresh_backtest(conn, cal, settings, force: bool = False, cfg=None) -> dict:
+    """Weekly full backtest after the daily scan (same heavy-job lock). Resumable via a checkpoint file next
+    to the backups. Results are versioned in backtest_runs (last BACKTEST_KEEP kept). Never fails the daily job."""
+    import json as _json
+    import time as _time
+    from pathlib import Path
+    from .backtest import ENGINE_VERSION, BacktestConfig, run_backtest
+    from .db import parse_iso, utcnow, iso as _iso
+    cfg = cfg or BacktestConfig()
+    last = conn.execute("SELECT created_at FROM backtest_runs WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
+    if last and not force and (utcnow() - parse_iso(last[0])).days < BACKTEST_EVERY_DAYS:
+        return {"ok": True, "skipped": "last backtest less than 6 days ago (weekly)"}
+    ck = str(Path(settings.backup_dir).parent / "backtest.checkpoint.json")
+    t0 = _time.monotonic()
+    try:
+        rep = run_backtest(conn, cal, settings, cfg, checkpoint_path=ck)
+        secs = round(_time.monotonic() - t0, 1)
+        status = "ok" if "error" not in rep else "no_data"
+        conn.execute("INSERT INTO backtest_runs(created_at,engine_version,config_key,config_json,status,seconds,report_json) "
+                     "VALUES(?,?,?,?,?,?,?)", (_iso(utcnow()), ENGINE_VERSION, cfg.key(), _json.dumps(rep.get("config", {})),
+                                               status, secs, _json.dumps(rep)))
+        conn.execute("DELETE FROM backtest_runs WHERE id NOT IN (SELECT id FROM backtest_runs ORDER BY id DESC LIMIT ?)",
+                     (BACKTEST_KEEP,))
+        return {"ok": status == "ok", "seconds": secs, "status": status}
+    except Exception as e:  # noqa: BLE001 - recorded; the daily scan result stays valid; checkpoint allows resume
+        log.warning("backtest failed: %s", e)
+        return {"ok": False, "error": str(e)[:300]}
 
 
 EVALUATION_EVERY_DAYS = 6

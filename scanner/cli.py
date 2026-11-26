@@ -72,6 +72,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("selftest", help="live checks: Alpaca SIP entitlement, Nasdaq directory, calendar (read-only)")
     sub.add_parser("health-check", help="freshness/worker/backup checks; exit 1 if unhealthy")
     sub.add_parser("seed-synthetic", help="demo/scratch only: deterministic synthetic data (feed=synthetic)")
+    sp = sub.add_parser("backtest", help="Phase 5A backtest (signal evaluation + strategy); stored in backtest_runs")
+    sp.add_argument("--cost-bps", type=float, default=10.0)
+    sp.add_argument("--slippage-bps", type=float, default=5.0)
+    sp.add_argument("--top-n", type=int, default=5)
+    sp.add_argument("--hold", type=int, default=5, choices=[1, 2, 3, 5, 10, 20])
+    sp.add_argument("--wait-lock", type=float, default=0, metavar="SECONDS")
     sp = sub.add_parser("evaluate", help="point-in-time evaluation of the daily candidate rule (read-only on bars)")
     sp.add_argument("--start", help="first signal session YYYY-MM-DD (default: whole history)")
     sp.add_argument("--end", help="last signal session YYYY-MM-DD")
@@ -140,6 +146,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "seed-synthetic":
             from .synthetic import seed
             print(json.dumps(seed(conn, s), default=str))
+            return 0
+        if args.cmd == "backtest":
+            from .backtest import BacktestConfig
+            from .workers import HEAVY_LOCK, load_calendar, refresh_backtest, single_instance
+            cfg = BacktestConfig(cost_bps=args.cost_bps, slippage_bps=args.slippage_bps, top_n=args.top_n, hold=args.hold)
+            try:
+                with single_instance(s.lock_dir, HEAVY_LOCK, args.wait_lock):
+                    print(json.dumps(refresh_backtest(conn, load_calendar(conn), s, force=True, cfg=cfg)))
+            except AlreadyRunning as e:
+                print(json.dumps({"skipped": str(e)}))
+                return 75
             return 0
         if args.cmd == "evaluate":
             from datetime import date as _date

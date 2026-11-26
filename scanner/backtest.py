@@ -1,0 +1,614 @@
+"""Advanced backtesting engine (Phase 5A). Specification: docs/BACKTESTING_SPEC.md.
+
+Two clearly separated analyses, both point-in-time (only bars up to the signal session are used to
+decide; prices after it are used only to measure the outcome):
+
+1. SIGNAL EVALUATION: for every eligible symbol-session, the production signals and composite score are
+   recomputed (same code as the live scan). Each event is followed forward:
+     entry  = OPEN of the next session (the daily scan runs after the close + the 20-min SIP delay, so the
+              next open is the first price a person could act on — never the signal bar's close);
+     exit_h = CLOSE of session t+h, h in HOLDING_PERIODS;
+     MFE/MAE = max(high)/entry - 1 and min(low)/entry - 1 over sessions t+1 .. t+h;
+     net    = gross - round-trip costs (commission/spread bps + 2 x slippage bps).
+   Results are grouped by signal type, pair combinations, score band, price/RVOL/volume/liquidity/
+   volatility ranges, market regime and market direction. NO portfolio metrics are computed here.
+
+2. STRATEGY BACKTEST (explicit rules, the only place where equity/drawdown/Sharpe/Sortino appear):
+   every `hold` sessions, buy the top-N daily candidates by composite score at the next open with equal
+   weight, exit at the close `hold` sessions later, pay costs; one sleeve, compounding, no leverage.
+   Benchmark: the same schedule applied to ALL eligible stocks (equal weight).
+
+Data integrity: raw (unadjusted) daily bars are stored, so a split shows up as a price jump. A holding
+window containing an overnight move of more than SPLIT_JUMP (or a close-to-open ratio near a common split
+ratio) is excluded and counted as `excluded_corporate_action`. Missing bars give None and are counted.
+
+Memory: one symbol's bars at a time; group statistics use running sums plus fixed-width return
+histograms (0.25 % bins) for medians/percentiles, so memory does not grow with the number of events.
+A deterministic 10 % sample of events is kept for correlations, information coefficients and the
+walk-forward score check. Checkpoint/resume every CHECKPOINT_EVERY symbols.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import sqlite3
+from dataclasses import asdict, dataclass, field
+from datetime import date
+from itertools import combinations, groupby
+from pathlib import Path
+
+from .db import iso, utcnow
+from .market_calendar import MarketCalendar
+from .scan import is_candidate, is_eligible, metrics_for_session
+
+ENGINE_VERSION = "1"
+HOLDING_PERIODS = (1, 2, 3, 5, 10, 20)
+SPLIT_JUMP = 0.45                      # |open/prev_close - 1| above this inside a window = likely corporate action
+SPLIT_RATIOS = (2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 50)
+HIST_MIN, HIST_MAX, HIST_STEP = -1.0, 2.0, 0.0025
+N_BINS = int(round((HIST_MAX - HIST_MIN) / HIST_STEP))
+SAMPLE_MOD = 10                        # keep events whose hash % 10 == 0 (10 % sample)
+MIN_GROUP_N = 30                       # below this a group is reported with "insufficient_sample"
+CHECKPOINT_EVERY = 400
+
+
+@dataclass
+class BacktestConfig:
+    cost_bps: float = 10.0             # round-trip commission + half-spread estimate, basis points
+    slippage_bps: float = 5.0          # per side
+    top_n: int = 5                     # strategy: names per entry
+    hold: int = 5                      # strategy: holding sessions (must be one of HOLDING_PERIODS)
+    in_sample_fraction: float = 0.6    # walk-forward split (chronological)
+    start: str | None = None
+    end: str | None = None
+
+    def round_trip(self) -> float:
+        return (self.cost_bps + 2 * self.slippage_bps) / 1e4
+
+    def key(self) -> str:
+        return hashlib.sha256(json.dumps(asdict(self), sort_keys=True).encode()).hexdigest()[:16]
+
+
+# ------------------------------------------------------------------------------------------- statistics
+class Stat:
+    """Running statistics of net returns + gross mean, MFE/MAE means and a fixed-bin histogram."""
+
+    __slots__ = ("n", "s", "s2", "pos", "neg", "wins", "gross", "mfe", "mae", "hist")
+
+    def __init__(self):
+        self.n = 0; self.s = 0.0; self.s2 = 0.0; self.pos = 0.0; self.neg = 0.0; self.wins = 0
+        self.gross = 0.0; self.mfe = 0.0; self.mae = 0.0; self.hist: list[int] | None = None
+
+    def add(self, net: float, gross: float, mfe: float, mae: float) -> None:
+        self.n += 1; self.s += net; self.s2 += net * net; self.gross += gross; self.mfe += mfe; self.mae += mae
+        if net > 0:
+            self.pos += net; self.wins += 1
+        elif net < 0:
+            self.neg -= net
+        if self.hist is None:
+            self.hist = [0] * N_BINS
+        b = int((min(max(net, HIST_MIN), HIST_MAX - 1e-12) - HIST_MIN) / HIST_STEP)
+        self.hist[b] += 1
+
+    def merge_dict(self) -> dict:
+        return {k: getattr(self, k) for k in self.__slots__}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Stat":
+        st = cls()
+        for k in cls.__slots__:
+            setattr(st, k, d[k])
+        return st
+
+    def quantile(self, q: float) -> float | None:
+        if not self.n or self.hist is None:
+            return None
+        target, acc = q * self.n, 0
+        for i, c in enumerate(self.hist):
+            acc += c
+            if acc >= target:
+                return round(HIST_MIN + (i + 0.5) * HIST_STEP, 6)
+        return None
+
+    def summary(self) -> dict:
+        if self.n == 0:
+            return {"n": 0}
+        mean = self.s / self.n
+        var = (self.s2 - self.n * mean * mean) / (self.n - 1) if self.n > 1 else None
+        sd = math.sqrt(var) if var is not None and var > 0 else None
+        p = self.wins / self.n
+        z = 1.96
+        # Wilson interval for the win rate; normal interval for the mean (large-sample).
+        den = 1 + z * z / self.n
+        centre = (p + z * z / (2 * self.n)) / den
+        half = z * math.sqrt(p * (1 - p) / self.n + z * z / (4 * self.n * self.n)) / den
+        out = {
+            "n": self.n,
+            "mean_net": round(mean, 6), "mean_gross": round(self.gross / self.n, 6),
+            "median_net": self.quantile(0.5),
+            "p10": self.quantile(0.1), "p25": self.quantile(0.25), "p75": self.quantile(0.75), "p90": self.quantile(0.9),
+            "stdev": round(sd, 6) if sd else None,
+            "mean_ci95": [round(mean - z * sd / math.sqrt(self.n), 6), round(mean + z * sd / math.sqrt(self.n), 6)] if sd else None,
+            "win_rate": round(p, 4), "win_rate_ci95": [round(centre - half, 4), round(centre + half, 4)],
+            "profit_factor": round(self.pos / self.neg, 3) if self.neg > 0 else None,
+            "expectancy_net": round(mean, 6),
+            "mfe_mean": round(self.mfe / self.n, 6), "mae_mean": round(self.mae / self.n, 6),
+        }
+        if self.n < MIN_GROUP_N:
+            out["insufficient_sample"] = True
+        return out
+
+    def histogram(self, width: float = 0.01, lo: float = -0.3, hi: float = 0.3) -> dict:
+        """Coarse distribution for charts: counts in `width` buckets between lo and hi, tails pooled."""
+        if not self.hist:
+            return {"edges": [], "counts": []}
+        k = int(round(width / HIST_STEP))
+        edges, counts = [], []
+        under = over = 0
+        for i in range(0, N_BINS, k):
+            left = HIST_MIN + i * HIST_STEP
+            c = sum(self.hist[i:i + k])
+            if left + width <= lo:
+                under += c
+            elif left >= hi:
+                over += c
+            else:
+                edges.append(round(left, 4)); counts.append(c)
+        return {"edges": edges, "counts": counts, "below": under, "above": over, "width": width}
+
+
+def _hset() -> dict[int, Stat]:
+    return {h: Stat() for h in HOLDING_PERIODS}
+
+
+# ------------------------------------------------------------------------------------------- features
+def _bucket(v: float | None, edges: list[float], labels: list[str]) -> str | None:
+    if v is None:
+        return None
+    for e, lab in zip(edges, labels):
+        if v < e:
+            return lab
+    return labels[-1]
+
+
+PRICE_B = ([5, 10, 20, 50, 1e18], ["1-5", "5-10", "10-20", "20-50", "50+"])
+RVOL_B = ([1, 1.5, 2, 3, 5, 1e18], ["<1", "1-1.5", "1.5-2", "2-3", "3-5", "5+"])
+VOL_B = ([2e5, 5e5, 1e6, 5e6, 1e18], ["<200k", "200k-500k", "500k-1M", "1M-5M", "5M+"])
+LIQ_B = ([1e6, 5e6, 2e7, 1e8, 1e18], ["<$1M", "$1-5M", "$5-20M", "$20-100M", "$100M+"])
+ATR_B = ([0.02, 0.04, 0.06, 0.1, 1e18], ["<2%", "2-4%", "4-6%", "6-10%", "10%+"])
+SCORE_B = ([20, 40, 60, 80, 1e18], ["0-20", "20-40", "40-60", "60-80", "80-100"])
+
+
+def signal_flags(m: dict) -> list[str]:
+    """Named signal conditions of one eligible symbol-session (documented in docs/SIGNAL_EVALUATION.md)."""
+    s = m.get("signals") or {}
+    f = []
+    if m.get("candidate"): f.append("daily_candidate")
+    if m.get("rvol") is not None and m["rvol"] >= 3: f.append("rvol_ge_3")
+    if s.get("unusual_volume"): f.append("unusual_volume_z3")
+    if s.get("volume_acceleration") is not None and s["volume_acceleration"] >= 2: f.append("volume_accel_ge_2")
+    cl = m.get("close_location")
+    if cl is not None and cl >= 0.5: f.append("buy_pressure_est")
+    if cl is not None and cl <= -0.5: f.append("sell_pressure_est")
+    if m.get("change_pct") is not None and m["change_pct"] >= 0.05: f.append("momentum_up_5pct")
+    if m.get("change_pct") is not None and m["change_pct"] <= -0.05: f.append("momentum_down_5pct")
+    if s.get("price_acceleration") is not None and s["price_acceleration"] > 0.05: f.append("price_accel_pos")
+    if s.get("cmf20") is not None and s["cmf20"] >= 0.1: f.append("cmf_pos")
+    if s.get("cmf20") is not None and s["cmf20"] <= -0.1: f.append("cmf_neg")
+    mfi = m.get("mfi14")
+    if mfi is not None and mfi >= 80: f.append("mfi_ge_80")
+    if mfi is not None and mfi <= 20: f.append("mfi_le_20")
+    if s.get("breakout_up"): f.append("breakout_up")
+    if s.get("breakout_down"): f.append("breakout_down")
+    if s.get("consolidating"): f.append("after_consolidation")
+    if s.get("gap_up"): f.append("gap_up")
+    if s.get("gap_down"): f.append("gap_down")
+    if s.get("trend_vs_sma20") is not None and s["trend_vs_sma20"] > 0: f.append("above_sma20")
+    if s.get("trend_vs_sma20") is not None and s["trend_vs_sma20"] < 0: f.append("below_sma20")
+    return f
+
+
+SAMPLE_FEATURES = ("rvol", "volume_z", "volume_acceleration", "close_location", "change_pct", "price_acceleration",
+                   "cmf20", "mfi14", "gap_pct", "atr14_pct", "trend_vs_sma20", "score")
+
+
+def _features(m: dict) -> dict:
+    s = m.get("signals") or {}
+    return {"rvol": m.get("rvol"), "volume_z": s.get("volume_z"), "volume_acceleration": s.get("volume_acceleration"),
+            "close_location": m.get("close_location"), "change_pct": m.get("change_pct"),
+            "price_acceleration": s.get("price_acceleration"), "cmf20": s.get("cmf20"), "mfi14": m.get("mfi14"),
+            "gap_pct": s.get("gap_pct"), "atr14_pct": s.get("atr14_pct"), "trend_vs_sma20": s.get("trend_vs_sma20"),
+            "score": (m.get("score") or {}).get("score")}
+
+
+def _is_split_like(prev_close: float, open_: float) -> bool:
+    if not prev_close or not open_:
+        return False
+    r = open_ / prev_close
+    if abs(r - 1) > SPLIT_JUMP:
+        return True
+    for k in SPLIT_RATIOS:                # near-exact split ratios (forward or reverse) even if smaller jumps
+        if abs(r * k - 1) < 0.02 or abs(r / k - 1) < 0.02:
+            return True
+    return False
+
+
+def outcomes(bars: dict, sessions: list[str], i: int, cost: float) -> tuple[dict, str | None]:
+    """Per holding period: (net, gross, mfe, mae) or None, plus an exclusion reason if any."""
+    out: dict[int, tuple | None] = {h: None for h in HOLDING_PERIODS}
+    if i + 1 >= len(sessions):
+        return out, "no_next_session"
+    eb = bars.get(sessions[i + 1])
+    sb = bars.get(sessions[i])
+    if eb is None or not eb["open"] or eb["open"] <= 0:
+        return out, "missing_entry_bar"
+    if sb is not None and _is_split_like(sb["close"], eb["open"]):
+        return out, "corporate_action"
+    entry = eb["open"]
+    hi, lo, prev_close = -1e18, 1e18, None
+    for k in range(1, max(HOLDING_PERIODS) + 1):
+        if i + k >= len(sessions):
+            break
+        b = bars.get(sessions[i + k])
+        if b is None:
+            break                                     # gap in data: stop; longer horizons stay None
+        if prev_close is not None and _is_split_like(prev_close, b["open"]):
+            return {h: v if h < k else None for h, v in out.items()}, "corporate_action"
+        hi = max(hi, b["high"]); lo = min(lo, b["low"]); prev_close = b["close"]
+        if k in out:
+            gross = b["close"] / entry - 1
+            out[k] = (gross - cost, gross, hi / entry - 1, lo / entry - 1)
+    return out, None
+
+
+# ------------------------------------------------------------------------------------------- engine
+@dataclass
+class _State:
+    done_symbols: list = field(default_factory=list)
+    groups: dict = field(default_factory=dict)          # group name -> {h: Stat}
+    pairs: dict = field(default_factory=dict)
+    session_market: dict = field(default_factory=dict)  # session -> [sum change, count]
+    session_bench: dict = field(default_factory=dict)   # session -> {h: [sum net, n]}
+    candidate_events: list = field(default_factory=list)  # (session, score, symbol, {h: net})
+    sample: list = field(default_factory=list)          # (session_idx, features, {h: net})
+    counts: dict = field(default_factory=lambda: {"events": 0, "excluded_corporate_action": 0,
+                                                  "missing_entry_bar": 0, "no_next_session": 0})
+    symbols: int = 0
+
+
+def _add(groups: dict, name: str, h: int, o: tuple) -> None:
+    g = groups.get(name)
+    if g is None:
+        g = groups[name] = _hset()
+    g[h].add(*o)
+
+
+def run_backtest(conn: sqlite3.Connection, cal: MarketCalendar, settings, cfg: BacktestConfig | None = None,
+                 checkpoint_path: str | None = None, stop_after_symbols: int | None = None) -> dict:
+    """Runs the full engine. With `checkpoint_path`, progress is saved every CHECKPOINT_EVERY symbols and
+    resumed if the same config/engine version is found. `stop_after_symbols` simulates an interruption (tests)."""
+    cfg = cfg or BacktestConfig()
+    th, el = settings.thresholds, settings.eligibility
+    lo, hi = conn.execute("SELECT MIN(session_date), MAX(session_date) FROM bars WHERE timeframe='1Day'").fetchone()
+    if lo is None:
+        return {"generated_at": iso(utcnow()), "error": "no daily bars"}
+    sessions = [s.isoformat() for s in cal.sessions_between(date.fromisoformat(lo), date.fromisoformat(hi))]
+    s0, s1 = cfg.start or sessions[0], cfg.end or sessions[-1]
+    sig_idx = [i for i, s in enumerate(sessions) if s0 <= s <= s1 and i >= th.baseline_sessions]
+    windows = {i: sessions[i - th.baseline_sessions:i + 1] for i in sig_idx}
+    cost = cfg.round_trip()
+    ck_key = f"{ENGINE_VERSION}-{cfg.key()}-{lo}-{hi}"
+
+    st = _State()
+    if checkpoint_path and Path(checkpoint_path).exists():
+        try:
+            d = json.loads(Path(checkpoint_path).read_text())
+            if d.get("key") == ck_key:
+                st = _load_state(d["state"])
+        except (ValueError, KeyError):
+            pass
+    done = set(st.done_symbols)
+    since_ck = 0
+    cursor = conn.execute(
+        """SELECT b.symbol, b.session_date, b.open, b.high, b.low, b.close, b.volume, b.feed, b.ts
+           FROM bars b JOIN symbols s ON s.symbol=b.symbol
+           WHERE b.timeframe='1Day' AND s.is_common=1 ORDER BY b.symbol, b.ts""")
+    processed_now = 0
+    for sym, rows in groupby(cursor, key=lambda r: r["symbol"]):
+        if sym in done:
+            for _ in rows:
+                pass
+            continue
+        bars = {r["session_date"]: r for r in rows}
+        st.symbols += 1
+        for i in sig_idx:
+            sess = sessions[i]
+            if sess not in bars:
+                continue
+            m = metrics_for_session(sym, True, bars, windows[i], th, with_flow=True, with_signals=True)
+            if m is None:
+                continue
+            if m["change_pct"] is not None:
+                mk = st.session_market.setdefault(sess, [0.0, 0])
+                mk[0] += m["change_pct"]; mk[1] += 1
+            if not is_eligible(True, m["price"], m["avg20_volume"], el):
+                continue
+            m["candidate"] = is_candidate(m, th)
+            out, why = outcomes(bars, sessions, i, cost)
+            if why == "corporate_action":
+                st.counts["excluded_corporate_action"] += 1
+            elif why:
+                st.counts[why] += 1
+            st.counts["events"] += 1
+            flags = signal_flags(m)
+            feats = _features(m)
+            sc = feats["score"]
+            sig = m.get("signals") or {}
+            dims = {
+                "score": _bucket(sc, *SCORE_B), "price": _bucket(m["price"], *PRICE_B), "rvol": _bucket(m["rvol"], *RVOL_B),
+                "volume": _bucket(m["volume"], *VOL_B), "liquidity": _bucket(sig.get("avg20_dollar_volume"), *LIQ_B),
+                "volatility": _bucket(sig.get("atr14_pct"), *ATR_B),
+            }
+            for h, o in out.items():
+                if o is None:
+                    continue
+                _add(st.groups, "all_eligible", h, o)
+                b = st.session_bench.setdefault(sess, {})
+                bh = b.setdefault(str(h), [0.0, 0]); bh[0] += o[0]; bh[1] += 1
+                for fl in flags:
+                    _add(st.groups, f"signal:{fl}", h, o)
+                for a, c in combinations(sorted(flags), 2):
+                    _add(st.pairs, f"{a}+{c}", h, o)
+                for dim, lab in dims.items():
+                    if lab is not None:
+                        _add(st.groups, f"{dim}:{lab}", h, o)
+            if m["candidate"]:
+                st.candidate_events.append((sess, sc, sym, {str(h): (o[0] if o else None) for h, o in out.items()}))
+            if int(hashlib.md5(f"{sym}{sess}".encode(), usedforsecurity=False).hexdigest(), 16) % SAMPLE_MOD == 0:
+                st.sample.append((i, feats, {str(h): (o[0] if o else None) for h, o in out.items()}))
+        st.done_symbols.append(sym)
+        since_ck += 1; processed_now += 1
+        if checkpoint_path and since_ck >= CHECKPOINT_EVERY:
+            _save_checkpoint(checkpoint_path, ck_key, st); since_ck = 0
+        if stop_after_symbols is not None and processed_now >= stop_after_symbols:
+            if checkpoint_path:
+                _save_checkpoint(checkpoint_path, ck_key, st)
+            return {"interrupted": True, "symbols_done": len(st.done_symbols)}
+
+    report = _report(st, cfg, sessions, sig_idx)
+    if checkpoint_path:
+        Path(checkpoint_path).unlink(missing_ok=True)
+    return report
+
+
+def _save_checkpoint(path: str, key: str, st: _State) -> None:
+    tmp = path + ".tmp"
+    d = asdict(st)
+    for coll in ("groups", "pairs"):
+        d[coll] = {g: {str(h): s.merge_dict() for h, s in hs.items()} for g, hs in getattr(st, coll).items()}
+    Path(tmp).write_text(json.dumps({"key": key, "state": d}))
+    os.replace(tmp, path)
+
+
+def _load_state(d: dict) -> _State:
+    st = _State(**{k: v for k, v in d.items() if k not in ("groups", "pairs")})
+    for coll in ("groups", "pairs"):
+        setattr(st, coll, {g: {int(h): Stat.from_dict(s) for h, s in hs.items()} for g, hs in d[coll].items()})
+    st.candidate_events = [tuple(e) for e in st.candidate_events]
+    st.sample = [tuple(e) for e in st.sample]
+    return st
+
+
+# ------------------------------------------------------------------------------------------- reporting
+def _spearman(xs: list[float], ys: list[float]) -> float | None:
+    n = len(xs)
+    if n < MIN_GROUP_N:
+        return None
+
+    def ranks(v):
+        order = sorted(range(n), key=lambda i: v[i])
+        r = [0.0] * n
+        i = 0
+        while i < n:
+            j = i
+            while j + 1 < n and v[order[j + 1]] == v[order[i]]:
+                j += 1
+            for k in range(i, j + 1):
+                r[order[k]] = (i + j) / 2
+            i = j + 1
+        return r
+    rx, ry = ranks(xs), ranks(ys)
+    mx, my = sum(rx) / n, sum(ry) / n
+    cov = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
+    vx = math.sqrt(sum((a - mx) ** 2 for a in rx)); vy = math.sqrt(sum((b - my) ** 2 for b in ry))
+    return round(cov / (vx * vy), 4) if vx and vy else None
+
+
+def _pearson(xs, ys) -> float | None:
+    n = len(xs)
+    if n < MIN_GROUP_N:
+        return None
+    mx, my = sum(xs) / n, sum(ys) / n
+    vx = math.sqrt(sum((a - mx) ** 2 for a in xs)); vy = math.sqrt(sum((b - my) ** 2 for b in ys))
+    if not vx or not vy:
+        return None
+    return round(sum((a - mx) * (b - my) for a, b in zip(xs, ys)) / (vx * vy), 4)
+
+
+def _regimes(st: _State, sessions: list[str]) -> dict[str, str]:
+    """Market regime per session from the equal-weight mean daily change of all scanned stocks (known at the
+    close of that session): 'uptrend' if the 20-session cumulative mean change > 0, else 'downtrend';
+    direction = sign of that session's mean change."""
+    out, window = {}, []
+    for s in sessions:
+        mk = st.session_market.get(s)
+        if not mk or not mk[1]:
+            continue
+        r = mk[0] / mk[1]
+        window.append(r)
+        window = window[-20:]
+        trend = "uptrend" if sum(window) > 0 else "downtrend"
+        out[s] = f"{trend}|{'up_day' if r > 0 else 'down_day'}"
+    return out
+
+
+def _report(st: _State, cfg: BacktestConfig, sessions: list[str], sig_idx: list[int]) -> dict:
+    H = [str(h) for h in HOLDING_PERIODS]
+
+    def table(groups: dict, min_n: int = 1) -> dict:
+        return {g: {str(h): s.summary() for h, s in hs.items()} for g, hs in sorted(groups.items())
+                if max(s.n for s in hs.values()) >= min_n}
+
+    regimes = _regimes(st, sessions)
+    reg_groups: dict = {}
+    # Regime breakdown from the sample (session index kept per event).
+    for i, feats, rets in st.sample:
+        rg = regimes.get(sessions[i])
+        if not rg:
+            continue
+        for part in rg.split("|"):
+            for h in H:
+                r = rets.get(h)
+                if r is not None:
+                    _add(reg_groups, f"regime:{part}", int(h), (r, r + cfg.round_trip(), 0.0, 0.0))
+
+    # Information coefficient + walk-forward on the sample (chronological split).
+    cut_i = sig_idx[int(len(sig_idx) * cfg.in_sample_fraction)] if sig_idx else 0
+    ic, wf = {}, {}
+    for name in SAMPLE_FEATURES:
+        ic[name] = {}
+        for h in ("1", "5", "10"):
+            pts = [(f[name], r[h]) for _, f, r in st.sample if f.get(name) is not None and r.get(h) is not None]
+            ic[name][h] = _spearman([p[0] for p in pts], [p[1] for p in pts])
+    for part, sel in (("in_sample", lambda i: i < cut_i), ("out_of_sample", lambda i: i >= cut_i)):
+        wf[part] = {}
+        for h in ("1", "5", "10"):
+            pts = [(f["score"], r[h]) for i, f, r in st.sample if sel(i) and f.get("score") is not None and r.get(h) is not None]
+            bands = {}
+            for lab_hi, lab in zip(SCORE_B[0], SCORE_B[1]):
+                lo_v = {"0-20": 0, "20-40": 20, "40-60": 40, "60-80": 60, "80-100": 80}[lab]
+                vals = [r for s_, r in pts if lo_v <= s_ < lab_hi]
+                bands[lab] = {"n": len(vals), "mean_net": round(sum(vals) / len(vals), 6) if vals else None}
+            wf[part][h] = {"ic_score": _spearman([p[0] for p in pts], [p[1] for p in pts]), "bands": bands}
+    # Feature correlation matrix (redundancy) on the sample.
+    corr = {}
+    for a, b in combinations(SAMPLE_FEATURES, 2):
+        pts = [(f[a], f[b]) for _, f, _ in st.sample if f.get(a) is not None and f.get(b) is not None]
+        c = _pearson([p[0] for p in pts], [p[1] for p in pts])
+        if c is not None:
+            corr[f"{a}~{b}"] = c
+    redundant = sorted([k for k, v in corr.items() if abs(v) >= 0.8])
+    # Weight sensitivity: IC of the score with each component removed is not computable from stored scores
+    # alone, so report the per-component IC (above) and the score IC per split instead (documented).
+
+    strategy = _strategy(st, cfg, sessions)
+    all_elig = st.groups.get("all_eligible", _hset())
+    sig_tables = table({k[7:]: v for k, v in st.groups.items() if k.startswith("signal:")})
+    for name, hs in sig_tables.items():          # excess over the all-eligible benchmark (same horizon)
+        for h, s in hs.items():
+            b = all_elig[int(h)].summary()
+            if s.get("n") and b.get("n"):
+                s["excess_vs_all_eligible"] = round(s["mean_net"] - b["mean_net"], 6)
+    dims = {}
+    for k, v in st.groups.items():
+        if ":" in k and not k.startswith("signal:"):
+            d, lab = k.split(":", 1)
+            dims.setdefault(d, {})[lab] = {str(h): s.summary() for h, s in v.items()}
+    pairs = {k: v for k, v in table(st.pairs, MIN_GROUP_N).items()}
+    top_pairs = sorted(pairs.items(), key=lambda kv: -(kv[1]["5"].get("mean_net") or -1e9) if kv[1]["5"].get("n", 0) >= MIN_GROUP_N else 1e9)[:25]
+
+    return {
+        "engine_version": ENGINE_VERSION, "config": asdict(cfg), "config_key": cfg.key(),
+        "generated_at": iso(utcnow()),
+        "coverage": {
+            "sessions_total": len(sessions), "signal_sessions": len(sig_idx),
+            "first_signal_session": sessions[sig_idx[0]] if sig_idx else None,
+            "last_signal_session": sessions[sig_idx[-1]] if sig_idx else None,
+            "symbols": st.symbols, **st.counts, "sample_events": len(st.sample),
+            "candidate_events": len(st.candidate_events),
+        },
+        "holding_periods": list(HOLDING_PERIODS),
+        "signal_evaluation": {
+            "all_eligible": {h: all_elig[int(h)].summary() for h in H},
+            "distribution_5d_all_eligible": all_elig[5].histogram(),
+            "by_signal": sig_tables,
+            "by_dimension": dims,
+            "by_regime": {g: {h: {k: v for k, v in x.items() if k not in ("mfe_mean", "mae_mean", "mean_gross")}
+                                 for h, x in hs.items()} for g, hs in table(reg_groups).items()},
+            "top_combinations_5d": dict(top_pairs),
+        },
+        "score_analysis": {
+            "information_coefficient": ic, "walk_forward": wf,
+            "split_session": sessions[cut_i] if sig_idx else None,
+            "feature_correlation": corr, "redundant_pairs_abs_ge_0_8": redundant,
+            "note": ("Production weights are NOT changed by this report. A change needs better out-of-sample "
+                     "results across several weekly runs (docs/SIGNAL_EVALUATION.md)."),
+        },
+        "strategy": strategy,
+        "integrity": {
+            "point_in_time": True, "entry": "next session open (signal known after close + data delay)",
+            "prices": "raw (unadjusted) Alpaca SIP daily bars; windows with split-like jumps are excluded",
+            "survivorship": "universe = common stocks in this database incl. archived; stocks delisted before collection began are missing",
+            "classification": "today's classification (common/ADR), not historical",
+            "costs": f"round trip {cfg.cost_bps} bps + slippage {cfg.slippage_bps} bps per side",
+        },
+        "limitations": [
+            "Past results only; not a guarantee or a prediction. No trading is done by this system.",
+            "History is limited to the collected window (about one year of daily bars); results by regime are therefore few.",
+            "Survivorship and point-in-time universe are approximate (see integrity).",
+            "Medians/percentiles come from 0.25 % histogram bins (approximate to ±0.125 %).",
+            "Regime, IC, walk-forward and correlations use a deterministic 10 % sample of events.",
+            "Groups with fewer than 30 events are marked insufficient_sample and must not be interpreted.",
+        ],
+    }
+
+
+def _strategy(st: _State, cfg: BacktestConfig, sessions: list[str]) -> dict:
+    h = str(cfg.hold)
+    by_sess: dict[str, list] = {}
+    for sess, sc, sym, rets in st.candidate_events:
+        if rets.get(h) is not None and sc is not None:
+            by_sess.setdefault(sess, []).append((sc, sym, rets[h]))
+    entries = [s for s in sessions if s in by_sess or s in st.session_bench]
+    eq, bench, curve, rets_s, rets_b = 1.0, 1.0, [], [], []
+    for k in range(0, len(entries), cfg.hold):                # non-overlapping: one cohort every `hold` sessions
+        s = entries[k]
+        picks = sorted(by_sess.get(s, []), key=lambda t: (-t[0], t[1]))[:cfg.top_n]
+        r = sum(p[2] for p in picks) / len(picks) if picks else 0.0          # no picks -> cash (0 %)
+        bh = st.session_bench.get(s, {}).get(h)
+        rb = (bh[0] / bh[1]) if bh and bh[1] else 0.0
+        eq *= 1 + r; bench *= 1 + rb
+        rets_s.append(r); rets_b.append(rb)
+        curve.append({"session": s, "equity": round(eq, 6), "benchmark": round(bench, 6), "picks": [p[1] for p in picks]})
+
+    def dd(series):
+        peak, worst = -1e18, 0.0
+        for v in series:
+            peak = max(peak, v); worst = min(worst, v / peak - 1)
+        return round(worst, 6)
+
+    def ratio(rs, downside=False):
+        if len(rs) < 8:
+            return None
+        m = sum(rs) / len(rs)
+        dev = [min(0.0, x) for x in rs] if downside else [x - m for x in rs]
+        sd = math.sqrt(sum(d * d for d in dev) / (len(rs) - 1))
+        return round(m / sd * math.sqrt(252 / cfg.hold), 3) if sd else None
+
+    periods = len(rets_s)
+    return {
+        "rules": (f"Every {cfg.hold} sessions: buy the top {cfg.top_n} daily candidates by composite score at the next "
+                  f"open (equal weight), sell at the close {cfg.hold} sessions later; costs included; one sleeve, "
+                  "no leverage, cash when there are no candidates. Benchmark: same schedule, all eligible stocks."),
+        "periods": periods,
+        "total_return": round(eq - 1, 6), "benchmark_total_return": round(bench - 1, 6),
+        "max_drawdown": dd([c["equity"] for c in curve]) if curve else None,
+        "benchmark_max_drawdown": dd([c["benchmark"] for c in curve]) if curve else None,
+        "win_rate_periods": round(sum(1 for r in rets_s if r > 0) / periods, 4) if periods else None,
+        "sharpe_annualised": ratio(rets_s), "sortino_annualised": ratio(rets_s, downside=True),
+        "benchmark_sharpe_annualised": ratio(rets_b),
+        "equity_curve": curve,
+        "note": "Sharpe/Sortino need at least 8 periods; with about one year of data they are indicative only.",
+    }
