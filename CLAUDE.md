@@ -60,3 +60,4 @@ Ops: `health.py` (selftest, health-check). Deploy: `deploy/oci/cloudshell_setup.
 - GitHub Free private repo: use repository secrets (no environments). Deploy only from `master`.
 - Every `rm` in `deploy/` must be on the allowlist in `tests/test_validation.py`.
 - Update `PROJECT_HANDOVER.md` and `DEVELOPMENT_ROADMAP.md` at the end of every session.
+- Autonomous operating directive
