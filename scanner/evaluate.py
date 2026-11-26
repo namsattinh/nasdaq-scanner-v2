@@ -30,6 +30,7 @@ from .market_calendar import MarketCalendar
 from .scan import is_candidate, is_eligible, metrics_for_session
 
 HORIZONS = (1, 5, 10)
+SCORE_BUCKETS = ("0-20", "20-40", "40-60", "60-80", "80-100")
 
 
 class _Agg:
@@ -98,6 +99,7 @@ def evaluate(conn: sqlite3.Connection, cal: MarketCalendar, settings, start: dat
 
     groups = {k: {h: _Agg(keep=True) for h in HORIZONS} for k in ("all", "up", "down")}
     base = {h: _Agg(keep=False) for h in HORIZONS}
+    buckets = {b: {h: _Agg(keep=False) for h in HORIZONS} for b in SCORE_BUCKETS}
     per_session: dict[str, int] = {}
     n_symbols = 0
     cursor = conn.execute(
@@ -110,13 +112,17 @@ def evaluate(conn: sqlite3.Connection, cal: MarketCalendar, settings, start: dat
         for i in signal_idx:
             if all_sessions[i] not in bars:
                 continue
-            m = metrics_for_session(sym, True, bars, windows[i], th, with_flow=False)
+            m = metrics_for_session(sym, True, bars, windows[i], th, with_flow=False, with_signals=True)
             if m is None or not is_eligible(True, m["price"], m["avg20_volume"], el):
                 continue
             fr = forward_returns(bars, all_sessions, i)
+            sc = m["score"]["score"]
+            bk = None if sc is None else SCORE_BUCKETS[min(int(sc // 20), len(SCORE_BUCKETS) - 1)]
             for h, r in fr.items():
                 if r is not None:
                     base[h].add(r)
+                    if bk is not None:
+                        buckets[bk][h].add(r)
             if not is_candidate(m, th):
                 continue
             per_session[all_sessions[i]] = per_session.get(all_sessions[i], 0) + 1
@@ -136,6 +142,9 @@ def evaluate(conn: sqlite3.Connection, cal: MarketCalendar, settings, start: dat
         "horizons_sessions": list(HORIZONS),
         "candidates": {k: {str(h): a.summary() for h, a in v.items()} for k, v in groups.items()},
         "baseline_eligible": {str(h): a.summary() for h, a in base.items()},
+        # Composite score (scanner.signals) of every eligible symbol-session, bucketed. Shows how each
+        # score band behaved in the past; it does not turn the score into a probability.
+        "score_buckets": {b: {str(h): a.summary() for h, a in v.items()} for b, v in buckets.items()},
         "candidates_per_session": {
             "sessions_with_candidates": len(counts),
             "mean": round(sum(counts) / len(counts), 2) if counts else None,

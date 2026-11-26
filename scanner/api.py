@@ -151,6 +151,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "not found")
         return {"id": alert_id, "suppressed": body.suppressed}
 
+    @app.get("/api/market", dependencies=auth)
+    def market(conn=Depends(ro)):
+        """Light endpoint for frequent polling (mobile): market status + data freshness. No table scans."""
+        return build_market(conn, settings)
+
+    @app.get("/api/ranking", dependencies=auth)
+    def ranking(date: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=5000), conn=Depends(ro)):
+        """Stored eligible rows of a daily run ordered by composite score (explainable; not a probability)."""
+        if date:
+            run = conn.execute("SELECT * FROM scan_runs WHERE run_id=?", (f"daily-{date}",)).fetchone()
+        else:
+            run = conn.execute("SELECT * FROM scan_runs WHERE kind='daily' ORDER BY session_date DESC LIMIT 1").fetchone()
+        if not run:
+            return {"run": None, "rows": [], "total": 0}
+        rows = [_result(r) for r in conn.execute("SELECT * FROM scan_results WHERE run_id=? AND eligible=1",
+                                                 (run["run_id"],))]
+        rows.sort(key=lambda r: (-(((r["metrics"].get("score") or {}).get("score")) or -1), r["symbol"]))
+        for i, r in enumerate(rows, 1):
+            r["score_rank"] = i
+        return {"run": _run(run), "total": len(rows), "rows": rows[offset:offset + limit],
+                "note": "score = heuristic rank 0-100 from documented components; not a probability of success"}
+
+    @app.get("/api/symbols", dependencies=auth)
+    def search(q: str = Query(..., min_length=1, max_length=40), limit: int = Query(20, ge=1, le=50),
+               conn=Depends(ro)):
+        term = q.strip()
+        up = term.upper()
+        like = "%" + term.replace("\\", "").replace("%", "").replace("_", "") + "%"
+        rows = conn.execute(
+            "SELECT symbol,name,classification,is_common,active FROM symbols "
+            "WHERE symbol LIKE ? OR name LIKE ? ORDER BY (symbol=?) DESC, (symbol LIKE ?) DESC, active DESC, symbol "
+            "LIMIT ?", (up + "%", like, up, up + "%", limit)).fetchall()
+        return {"results": [dict(r) for r in rows]}
+
     @app.get("/api/evaluation", dependencies=auth)
     def evaluation(conn=Depends(ro)):
         row = conn.execute("SELECT value, updated_at FROM kv WHERE key='evaluation.latest'").fetchone()
@@ -207,6 +242,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
+_COUNTS_CACHE: dict[str, tuple[float, dict]] = {}
+COUNTS_TTL_SECONDS = 60
+
+
+def _cached_counts(conn, db_path: str) -> dict:
+    """Table counts scan ~1M rows; cache them for 60 s so dashboards/phones polling status stay cheap."""
+    import time
+    hit = _COUNTS_CACHE.get(db_path)
+    if hit and time.monotonic() - hit[0] < COUNTS_TTL_SECONDS:
+        return dict(hit[1])
+    counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+              for t in ("symbols", "bars", "alerts", "watchlist")}
+    counts["active_common"] = conn.execute("SELECT COUNT(*) FROM symbols WHERE active=1 AND is_common=1").fetchone()[0]
+    _COUNTS_CACHE[db_path] = (time.monotonic(), counts)
+    return dict(counts)
+
+
 def build_status(conn, settings: Settings) -> dict:
     now = utcnow()
     workers = {}
@@ -225,9 +277,7 @@ def build_status(conn, settings: Settings) -> dict:
     if last_intraday and last_intraday[0]:
         lag = int((now - parse_iso(last_intraday[0])) / timedelta(minutes=1))
     backup = conn.execute("SELECT created_at,sha256,integrity_ok,uploaded FROM backups ORDER BY id DESC LIMIT 1").fetchone()
-    counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-              for t in ("symbols", "bars", "alerts", "watchlist")}
-    counts["active_common"] = conn.execute("SELECT COUNT(*) FROM symbols WHERE active=1 AND is_common=1").fetchone()[0]
+    counts = _cached_counts(conn, settings.db_path)
     storage = {}
     try:
         import os
@@ -248,6 +298,43 @@ def build_status(conn, settings: Settings) -> dict:
         "workers": workers, "counts": counts,
         "licence": {"alpaca_storage_confirmed": kv_get(conn, "licence.alpaca_storage.confirmed", "false") == "true",
                     "note": kv_get(conn, "licence.alpaca_storage.note"), "at": kv_get(conn, "licence.alpaca_storage.at")}, "last_backup": dict(backup) if backup else None,
+    }
+
+
+def build_market(conn, settings: Settings) -> dict:
+    from .market_calendar import ET, MarketCalendar
+    from .workers import load_calendar
+    now = utcnow()
+    try:
+        cal = load_calendar(conn)
+    except Exception:  # noqa: BLE001 - calendar overrides table missing on very old DBs
+        cal = MarketCalendar()
+    today = now.astimezone(ET).date()
+    s = cal.session(today)
+    if s is not None and s.open_utc <= now < s.close_utc:
+        state = "open"
+    elif s is not None and now < s.open_utc:
+        state = "pre_open"
+    else:
+        state = "closed"
+    nxt = s if (s is not None and now < s.open_utc) else cal.session(cal.next_trading_day(today))
+    daily = conn.execute("SELECT session_date, data_through FROM scan_runs WHERE kind='daily' "
+                         "ORDER BY session_date DESC LIMIT 1").fetchone()
+    intr = conn.execute("SELECT data_through FROM scan_runs WHERE kind='intraday' "
+                        "ORDER BY data_through DESC LIMIT 1").fetchone()
+    lag = int((now - parse_iso(intr[0])) / timedelta(minutes=1)) if intr and intr[0] else None
+    return {
+        "server_time_utc": iso(now), "version": __version__,
+        "market": {"state": state, "session_date": today.isoformat() if s else None,
+                   "open_utc": iso(s.open_utc) if s else None, "close_utc": iso(s.close_utc) if s else None,
+                   "early_close": bool(s.early_close) if s else False,
+                   "next_open_utc": iso(nxt.open_utc) if nxt else None, "timezone": "America/New_York"},
+        "data": {"feed": settings.feed, "realtime": False, "feed_delay_minutes": settings.feed_delay_minutes,
+                 "latest_daily_session": daily[0] if daily else None,
+                 "latest_daily_data_through": daily[1] if daily else None,
+                 "latest_intraday_data_through": intr[0] if intr else None,
+                 "intraday_lag_minutes": lag},
+        "display_tz": settings.display_tz,
     }
 
 

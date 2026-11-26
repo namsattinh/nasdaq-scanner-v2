@@ -1,0 +1,91 @@
+"""Phase 4 signals: every formula, the None rules and the explainable score."""
+import math
+
+import pytest
+
+from scanner import signals as sig
+from scanner.indicators import Bar
+
+
+def bars(closes, vols=None, spread=0.02, opens=None):
+    vols = vols or [100_000] * len(closes)
+    out = []
+    for i, c in enumerate(closes):
+        o = opens[i] if opens else c
+        out.append(Bar(f"t{i}", o, max(o, c) * (1 + spread), min(o, c) * (1 - spread), c, vols[i]))
+    return out
+
+
+def test_atr_true_range_and_insufficient():
+    b = [Bar("a", 10, 11, 9, 10, 1), Bar("b", 12, 13, 11.5, 12.5, 1)]
+    assert sig.true_range(b[1], 10) == pytest.approx(3.0)          # high - prev close
+    assert sig.atr(b, period=14) is None
+    seq = bars([10.0] * 15, spread=0.01)
+    assert sig.atr(seq) == pytest.approx(10.1 - 9.9)
+
+
+def test_volume_zscore():
+    prior = [100, 200] * 10
+    m, sd = 150, math.sqrt(sum((v - 150) ** 2 for v in prior) / 19)
+    assert sig.volume_zscore(500, prior) == pytest.approx((500 - m) / sd)
+    assert sig.volume_zscore(500, [100] * 20) is None                  # stdev 0 -> unavailable, not 0
+    assert sig.volume_zscore(500, prior[:10]) is None                  # < 20 sessions
+
+
+def test_gap_roc_and_acceleration():
+    assert sig.gap_pct(10.5, 10) == pytest.approx(0.05)
+    assert sig.gap_pct(None, 10) is None and sig.gap_pct(10, 0) is None
+    closes = [10, 10, 10, 10, 10, 10, 11, 12, 13, 14, 15]
+    assert sig.roc(closes, 5) == pytest.approx(15 / 10 - 1)
+    assert sig.roc(closes, 5, offset=5) == pytest.approx(0.0)
+    assert sig.roc(closes[:3], 5) is None
+
+
+def test_daily_signals_breakout_consolidation_and_flags():
+    closes = [10.0] * 20 + [11.0]
+    vols = [100_000] * 20 + [600_000]
+    opens = [10.0] * 20 + [10.4]
+    s = sig.daily_signals(bars(closes, vols, spread=0.005, opens=opens), complete=True)
+    assert s["breakout_up"] is True and s["breakout_down"] is False
+    assert s["gap_pct"] == pytest.approx(0.04) and s["gap_up"] is True and s["gap_down"] is False
+    assert s["consolidating"] is True                                  # flat 10 sessions before today
+    assert s["volume_acceleration"] == pytest.approx((100_000 * 2 + 600_000) / 3 / 100_000)
+    assert s["avg20_dollar_volume"] == pytest.approx(10.0 * 100_000)
+    assert s["trend_vs_sma20"] == pytest.approx(0.1)
+    assert s["volume_z"] is None and s["unusual_volume"] is None       # flat prior volume: stdev 0
+    incomplete = sig.daily_signals(bars(closes[-5:], vols[-5:]), complete=False)
+    assert incomplete["volume_acceleration"] is None and incomplete["breakout_up"] is None
+    assert incomplete["cmf20"] is None and incomplete["atr14_pct"] is None
+
+
+def test_daily_signals_use_only_given_bars():
+    seq = bars([10.0] * 20 + [11.0])
+    a = sig.daily_signals(seq, True)
+    b = sig.daily_signals(list(seq), True)
+    assert a == b                                     # pure function of the past window
+
+
+def test_score_explainable_bounded_and_not_probability():
+    s = {"volume_z": 8.0, "breakout_up": True, "breakout_down": False, "volume_acceleration": 5.0,
+         "cmf20": 0.5, "avg20_dollar_volume": 50_000_000}
+    out = sig.score(rvol=10, change_pct=0.2, close_location=1.0, sig=s)
+    assert out["score"] == 100 and out["coverage"] == 1.0 and out["direction"] == "up"
+    assert sum(out["components"].values()) == pytest.approx(out["score"])
+    assert "not a probability" in out["note"]
+    weak = sig.score(rvol=1.0, change_pct=0.001, close_location=-1.0, sig={})
+    assert 0 <= weak["score"] < 10 and weak["coverage"] < 1
+    assert weak["components"]["breakout"] is None                       # unknown, not 0
+    down = sig.score(rvol=10, change_pct=-0.2, close_location=-1.0,
+                     sig={**s, "breakout_up": False, "breakout_down": True, "cmf20": -0.5})
+    assert down["score"] == 100 and down["direction"] == "down"         # symmetric: activity, not a buy signal
+    assert sig.score(5, None, 0.5, s)["score"] is None
+
+
+def test_vwap():
+    b = [Bar("a", 10, 11, 9, 10, 100), Bar("b", 10, 13, 11, 12, 300)]
+    assert sig.vwap(b) == pytest.approx((10 * 100 + 12 * 300) / 400)
+    assert sig.vwap([]) is None and sig.vwap([Bar("a", 1, 1, 1, 1, 0)]) is None
+
+
+def test_weights_sum_to_100():
+    assert sum(sig.WEIGHTS.values()) == 100
