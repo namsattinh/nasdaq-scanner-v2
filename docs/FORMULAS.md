@@ -127,3 +127,71 @@ Unread state: ids ≤ "read up to", plus at most 500 individually read ids.
 - One row per **eligible** symbol and session, with `feature_version` "1", `score_version`, `computed_at`, `data_through`, `coverage`, `candidate`, and the compact features JSON (6 significant digits; missing = null).
 - `INSERT OR IGNORE`: the first computation is the point-in-time record; re-scans never rewrite it.
 - Purpose: out-of-sample validation and the Phase 6 data set. Size is about 1,800 rows/day, about 0.6 KB each.
+
+## Setups — experimental research layer (R2, v0.12.0, `scanner/setups.py`, SETUP_VERSION "x1")
+Computed in the daily scan for every eligible symbol, from the same point-in-time window (signal session + 20 prior sessions).
+
+These are **research labels**:
+- not trading instructions;
+- not probabilities;
+- not used by the default ranking;
+- `validation: NOT VALIDATED` until the backtest (flags `early:*`, `state:*`) says otherwise.
+
+Unavailable data is listed and never guessed: quote/spread, float, market cap, fundamentals, news/earnings calendar.
+
+**Early / risk flags** (None when inputs are missing):
+
+| Flag | Rule |
+|---|---|
+| volatility_contraction | ATR5 / ATR14 < 0.7 |
+| volume_dry_up | volume < 0.6 × avg20 while consolidating |
+| near_resistance | close ≥ 97 % of the 20-session high, no breakout today |
+| quiet_accumulation | \|move\| < 3 %, CMF20 > 0.05, volume acceleration ≥ 1.2, consolidating, close location > 0, at/above SMA20 |
+| early_volume_expansion | RVOL ≥ 2 with \|move\| < 2 % |
+| improving_money_flow | CMF10 now − CMF10 five sessions earlier > 0.1 |
+| pre_breakout_setup | near_resistance AND (volatility_contraction OR consolidating) AND CMF20 ≥ 0 |
+| breakout_confirmation | yesterday closed above its prior 19-session high, and today still closes ≥ that level on volume ≥ avg20 |
+| failed_breakout | yesterday broke out, and today closes back below the level |
+| gap_fade | gap ≥ +8 % and close location ≤ −0.3 |
+| trend_continuation | close > SMA20, rising SMA (last 10 vs first 10), higher lows, not overextended |
+| distribution_proxy | ≥ 3 high-volume closes in the bottom quarter of the range in 10 sessions |
+| chase_risk | overextended_up, OR (MFI ≥ 85 AND extension ≥ 2.5 ATR AND ≥ 8 % above SMA20) |
+| pullback_retest | **not computed** (needs a lookback longer than the 20-session window): always None |
+
+**Scores (0–100 each, heuristic):**
+- **bullish / bearish:** mirrored components: trend 15, close location 10, money flow (CMF) 15, breakout/breakdown 15, setup 15, acceleration 10, move 10, volume confirmation on an up/down day 10.
+- **strength** (how unusual, direction-free) = 40·RVOL/5 + 30·z/4 + 30·(VA−1)/2.
+- **risk:**
+  - liquidity: $ volume < $1M → 25; < $5M → 15;
+  - low price: < $2 → 25; < $5 → 15;
+  - volatility: ATR% > 8 % → 15; > 5 % → 8;
+  - chase: 20, or 8 when extension ≥ 2.5;
+  - gap: > 10 % → 10, plus 15 for a gap fade;
+  - abnormal move: RVOL ≥ 10 and \|move\| ≥ 30 % → 15;
+  - capped at 100.
+- **coverage** = share of bullish components with data.
+
+**States** (first match wins): INSUFFICIENT DATA → AVOID → FAILED SETUP → CHASE RISK → BEARISH SETUP → EXIT WATCH → BULLISH SETUP → TREND CONTINUATION → SETUP FORMING → EARLY WATCH → none.
+
+| State | Condition |
+|---|---|
+| INSUFFICIENT DATA | fewer than 20 prior sessions, or bullish coverage < 0.6 |
+| AVOID | price < $2, OR $ volume < $1M, OR risk ≥ 60 |
+| FAILED SETUP | failed_breakout or gap_fade |
+| CHASE RISK | chase_risk |
+| BEARISH SETUP | bearish ≥ 60 and bearish > bullish + 15 |
+| EXIT WATCH | previous state BULLISH SETUP / TREND CONTINUATION AND (close < SMA20 OR distribution_proxy) |
+| BULLISH SETUP | breakout_confirmation, OR (breakout_up AND bullish ≥ 60) |
+| TREND CONTINUATION | trend_continuation AND bullish ≥ 45 |
+| SETUP FORMING | pre_breakout_setup (or pullback_retest) |
+| EARLY WATCH | quiet_accumulation, OR early_volume_expansion, OR (volume_dry_up AND near_resistance) |
+
+**Each state carries:**
+- supporting reasons, contradicting reasons and risks;
+- the invalidation rule and level (breakout level, SMA20, or breakout level − 1 ATR);
+- `since`, `age` (consecutive sessions in that state) and the previous state.
+
+**Storage and alerts:**
+- Stored once per (session, symbol, version) in `signal_states` (migration 0004).
+- A `setup` alert is created only on a transition **into** BULLISH SETUP, SETUP FORMING, FAILED SETUP, CHASE RISK, EXIT WATCH or BEARISH SETUP.
+- **API:** `/api/setups` (latest session, counts per state; filter `state`) and `/api/symbols/{s}/setup` (latest + 20-session history).
