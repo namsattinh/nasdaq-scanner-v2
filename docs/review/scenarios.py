@@ -18,6 +18,9 @@ def run(name, bars):
     keep.update({k: s[k] for k in ("volume_z","volume_acceleration","roc5","price_acceleration","breakout_up","breakout_down","consolidating","consolidation_range_atr","trend_vs_sma20","atr14_pct","gap_pct","avg20_dollar_volume","extension_atr","overextended_up")})
     keep["score"] = sc["score"]; keep["direction"] = sc["direction"]; keep["components"] = sc["components"]; keep["coverage"] = sc["coverage"]
     keep["flags"] = signal_flags(m)
+    su = m.get("setup") or {}
+    keep["state"] = (su.get("state") or {}).get("state")
+    keep["exp_scores"] = {k: (su.get("scores") or {}).get(k) for k in ("bullish", "bearish", "risk", "strength")}
     print(json.dumps({"scenario": name, **{k: (round(v,4) if isinstance(v,float) else v) for k,v in keep.items()}}))
 def noisy(base, n, vol, drift=0.0, spread=0.01, vjit=0.15):
     out=[]; p=base
@@ -40,3 +43,18 @@ b.append((p, p*1.35, p*0.98, p*1.08, 2_400_000)); run("4_unreliable_spike_low_pr
 # 5 distribution / loss of momentum: uptrend then high volume, close near low, failing
 b = noisy(50, 20, 900_000, 0.004, 0.008); p=b[-1][3]
 b.append((p*1.01, p*1.025, p*0.955, p*0.958, 2_700_000)); run("5_distribution_momentum_loss", b)
+
+# --- R2 additions: false positives / negatives, gaps, failed breakouts
+# 6 failed breakout: yesterday broke out, today closes back below the level
+b = noisy(20, 19, 700_000, 0.0, 0.005); hi = max(x[1] for x in b); p = b[-1][3]
+b.append((p, hi * 1.04, p, hi * 1.03, 2_000_000)); b.append((hi * 1.02, hi * 1.02, hi * 0.96, hi * 0.97, 1_500_000))
+run("6_failed_breakout", b)
+# 7 gap up on news with weak close (false positive candidate: big move, closes near the low)
+b = noisy(40, 20, 900_000, 0.0, 0.008); p = b[-1][3]
+b.append((p * 1.18, p * 1.20, p * 1.06, p * 1.07, 5_000_000)); run("7_gap_up_weak_close", b)
+# 8 slow steady uptrend, no volume event (false negative for a volume scanner)
+b = noisy(30, 20, 1_200_000, 0.004, 0.004); p = b[-1][3]
+b.append((p, p * 1.008, p * 0.998, p * 1.006, 1_250_000)); run("8_quiet_uptrend_no_volume_event", b)
+# 9 illiquid low-priced stock with a volume pop
+b = noisy(3.0, 20, 120_000, 0.0, 0.02); p = b[-1][3]
+b.append((p, p * 1.12, p * 0.99, p * 1.10, 900_000)); run("9_illiquid_low_price_pop", b)

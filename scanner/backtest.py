@@ -45,7 +45,7 @@ from .db import iso, utcnow
 from .market_calendar import MarketCalendar
 from .scan import is_candidate, is_eligible, metrics_for_session
 
-ENGINE_VERSION = "3"   # v3: session-clustered validation (NW t, BH-FDR, verdicts), QQQ, cost/spread sensitivity,
+ENGINE_VERSION = "4"   # v4: + R2 experimental flags/states (early:*, state:*). v3: session-clustered validation (NW t, BH-FDR, verdicts), QQQ, cost/spread sensitivity,
                       #     rolling walk-forward, split detection with dollar-volume check. v2: long-only strategy
 HOLDING_PERIODS = (1, 2, 3, 5, 10, 20)
 SPLIT_JUMP = 0.45                      # |open/prev_close - 1| above this inside a window = likely corporate action
@@ -222,6 +222,13 @@ def signal_flags(m: dict) -> list[str]:
     if s.get("gap_down"): f.append("gap_down")
     if s.get("overextended_up"): f.append("overextended_up")
     if s.get("overextended_down"): f.append("overextended_down")
+    su = m.get("setup") or {}
+    for k, v in (su.get("flags") or {}).items():          # R2 experimental early/risk flags -> "early:<flag>"
+        if v is True and k != "available":
+            f.append(f"early:{k}")
+    stt = (su.get("state") or {}).get("state")            # R2 research state (no previous state in a backtest)
+    if stt:
+        f.append("state:" + stt.lower().replace(" ", "_"))
     if s.get("trend_vs_sma20") is not None and s["trend_vs_sma20"] > 0: f.append("above_sma20")
     if s.get("trend_vs_sma20") is not None and s["trend_vs_sma20"] < 0: f.append("below_sma20")
     return f

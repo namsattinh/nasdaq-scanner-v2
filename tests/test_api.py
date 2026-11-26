@@ -242,3 +242,27 @@ def test_ranking_missing_score_is_not_zero_and_legacy_rows_flagged(client, conn)
     conn.execute("DELETE FROM scan_results WHERE symbol='CCC'")
     out = client.get("/api/ranking", headers=H).json()
     assert out["scored"] == 0 and "NO SCORES" in out["note"] and out["rows"][0]["symbol"] == "BBB"
+
+
+def test_setups_endpoints(settings, conn):
+    from datetime import date, datetime, timezone
+    from scanner.collector import Collector
+    from scanner.market_calendar import MarketCalendar
+    from scanner.scan import run_daily_scan
+    from tests.conftest import FakeAlpaca, synth_daily
+    cal = MarketCalendar()
+    d = date(2025, 11, 26)
+    seed_symbols(conn, ["HOT", "FLAT"])
+    store = {("HOT", "1Day"): synth_daily(cal, "HOT", d, 30, last_vol=1_000_000, last_close=11.0),
+             ("FLAT", "1Day"): synth_daily(cal, "FLAT", d, 30)}
+    now = datetime(2025, 11, 26, 22, 0, tzinfo=timezone.utc)
+    Collector(conn, FakeAlpaca(store), cal, settings).collect("1Day", ["HOT", "FLAT"], now)
+    run_daily_scan(conn, cal, settings, now)
+    s = dataclasses.replace(settings, api_token_sha256=hashlib.sha256(TOKEN.encode()).hexdigest())
+    c = TestClient(create_app(s))
+    out = c.get("/api/setups", headers=H).json()
+    assert out["session_date"] == "2025-11-26" and "EXPERIMENTAL" in out["note"]
+    assert all("supporting" in r["detail"]["state"] for r in out["rows"])
+    one = c.get("/api/symbols/HOT/setup", headers=H).json()
+    assert one["symbol"] == "HOT" and one["latest"]["session_date"] == "2025-11-26"
+    assert c.get("/api/setups", params={"state": "bad;"}, headers=H).status_code == 422
