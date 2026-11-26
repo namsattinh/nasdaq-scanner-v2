@@ -88,6 +88,10 @@ class ScannerApi(
     suspend fun evaluation() = get<EvaluationResponse>("api/evaluation")
     suspend fun backtest() = get<BacktestResponse>("api/backtest")
     suspend fun appLatest() = get<AppLatestResponse>("api/app/latest")
+    suspend fun status() = get<StatusLite>("api/status")
+    suspend fun setups(state: String? = null, limit: Int = 300) =
+        get<SetupsResponse>("api/setups", buildMap { state?.let { put("state", it) }; put("limit", limit.toString()) })
+    suspend fun symbolSetup(symbol: String) = get<SymbolSetupResponse>("api/symbols/${Symbols.normalize(symbol)}/setup")
 
     /** Checks a token without storing it: true only for HTTP 200 on an authenticated endpoint. */
     suspend fun verifyToken(token: String): ApiResult<MarketResponse> =

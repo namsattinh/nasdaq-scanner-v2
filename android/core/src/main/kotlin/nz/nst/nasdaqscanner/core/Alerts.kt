@@ -37,6 +37,9 @@ object AlertRules {
 
     private fun num(a: Alert, key: String): Double? = (a.details?.get(key) as? JsonPrimitive)?.doubleOrNull
 
+    /** Research state named by a `setup` alert (e.g. "BULLISH SETUP"), else null. */
+    fun setupState(a: Alert): String? = (a.details?.get("state") as? JsonPrimitive)?.content
+
     fun rvolSlot(a: Alert): Double? = num(a, "rvol_slot") ?: if (a.kind == "intraday_volume") a.score else null
 
     /**
@@ -51,6 +54,7 @@ object AlertRules {
                 val r = rvolSlot(a); val sp = num(a, "spike")
                 if ((r != null && r >= CRITICAL_RVOL) || (sp != null && sp >= CRITICAL_SPIKE)) Severity.CRITICAL else Severity.WARNING
             }
+            "setup" -> Severity.WARNING              // research-state transition (backend ≥ 0.12.0)
             else -> Severity.INFO
         }
         return if (a.quality != "normal" && base == Severity.CRITICAL) Severity.WARNING else base

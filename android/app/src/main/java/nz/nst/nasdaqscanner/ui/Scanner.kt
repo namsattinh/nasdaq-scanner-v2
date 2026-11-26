@@ -26,9 +26,6 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -53,15 +50,18 @@ import nz.nst.nasdaqscanner.core.ScanFilter
 fun ScannerScreen(vm: AppViewModel) {
     val mode by vm.scannerMode.collectAsState()
     Column(Modifier.fillMaxSize()) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-            ScannerMode.entries.forEachIndexed { i, m ->
-                SegmentedButton(selected = mode == m, onClick = { vm.setScannerMode(m) },
-                    shape = SegmentedButtonDefaults.itemShape(i, ScannerMode.entries.size)) {
-                    Text(if (m == ScannerMode.DAILY) "Daily ranking" else "Intraday top 10")
-                }
+        // One consistent, scrollable tab row for all modes (no squeezed segmented buttons on narrow screens).
+        androidx.compose.material3.ScrollableTabRow(selectedTabIndex = mode.ordinal, edgePadding = 8.dp) {
+            ScannerMode.entries.forEach { m ->
+                androidx.compose.material3.Tab(selected = mode == m, onClick = { vm.setScannerMode(m) },
+                    text = { Text(m.label, maxLines = 1, softWrap = false) })
             }
         }
-        if (mode == ScannerMode.DAILY) DailyScanner(vm) else IntradayScanner(vm)
+        when {
+            mode.usesSetups -> SetupModeList(vm, mode)
+            mode == ScannerMode.DAILY -> DailyScanner(vm)
+            else -> IntradayScanner(vm)
+        }
     }
 }
 
@@ -85,12 +85,12 @@ private fun DailyScanner(vm: AppViewModel) {
                         Text("No scores in this scan: it was computed before the score existed. Rows are ordered by RVOL; " +
                                 "the next daily scan recomputes them. A dash means \"not computed\", never zero.",
                             style = MaterialTheme.typography.labelSmall, color = LocalMarketColors.current.warn)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        FilterChip(f.candidatesOnly, { vm.filter.value = f.copy(candidatesOnly = !f.candidatesOnly) }, { Text("Candidates") })
-                        Spacer(Modifier.width(6.dp))
-                        FilterChip(f.breakoutOnly, { vm.filter.value = f.copy(breakoutOnly = !f.breakoutOnly) }, { Text("Breakouts") })
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { showFilters = !showFilters }) { Text(if (f.activeCount > 0) "Filters (${f.activeCount})" else "Filters") }
+                    // FlowRow: chips wrap to a new line instead of squeezing their text letter by letter.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
+                        FilterChip(f.candidatesOnly, { vm.filter.value = f.copy(candidatesOnly = !f.candidatesOnly) }, { Text("Candidates", maxLines = 1, softWrap = false) })
+                        FilterChip(f.breakoutOnly, { vm.filter.value = f.copy(breakoutOnly = !f.breakoutOnly) }, { Text("Breakouts", maxLines = 1, softWrap = false) })
+                        TextButton(onClick = { showFilters = !showFilters }) {
+                            Text(if (f.activeCount > 0) "Filters (${f.activeCount})" else "Filters", maxLines = 1, softWrap = false) }
                     }
                     PresetRow(vm)
                     if (showFilters) FilterPanel(vm, f) { vm.filter.value = it }
@@ -138,16 +138,27 @@ fun StockRow(r: ResultRow, intraday: Boolean, vm: AppViewModel) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp).animateContentSize().clickable { expanded = !expanded },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            // Level 1: identity + research state (left), price + change (right), score badge.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(((if (intraday) r.rank else r.scoreRank ?: r.rank)?.let { "#$it" } ?: ""), modifier = Modifier.width(34.dp),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(r.symbol, style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(62.dp))
-                FlashText("$p|${r.symbol}|price", Fmt.num(r.price), modifier = Modifier.width(74.dp))
-                val chg = if (intraday) m.momentum15m else r.changePct
-                FlashText("$p|${r.symbol}|change", arrowPct(chg), color = changeColor(chg), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                if (!intraday) ScoreBadge(r.score, "$p|${r.symbol}|score")
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.symbol, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        Spacer(Modifier.width(6.dp))
+                        StateBadge(m.setup?.state?.state)
+                    }
+                    Text(((if (intraday) r.rank else r.scoreRank ?: r.rank)?.let { "#$it" } ?: "unranked") +
+                            (if (r.candidate) " · candidate" else ""),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    FlashText("$p|${r.symbol}|price", Fmt.num(r.price))
+                    val chg = if (intraday) m.momentum15m else r.changePct
+                    FlashText("$p|${r.symbol}|change", arrowPct(chg), color = changeColor(chg), fontWeight = FontWeight.SemiBold)
+                }
+                if (!intraday) { Spacer(Modifier.width(8.dp)); ScoreBadge(r.score, "$p|${r.symbol}|score") }
             }
-            Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Level 2: key numbers; wraps instead of truncating at large font scales.
+            FlowRow(Modifier.padding(top = 3.dp), verticalArrangement = Arrangement.Center) {
                 Lbl("RVOL"); FlashText("$p|${r.symbol}|rvol", Fmt.ratio(if (intraday) m.rvolSlot else r.rvol), style = MaterialTheme.typography.bodySmall)
                 Lbl(if (intraday) "Spike" else "Vol z"); FlashText("$p|${r.symbol}|spike", if (intraday) Fmt.ratio(m.spike) else Fmt.num(m.signals?.volumeZ, 1), style = MaterialTheme.typography.bodySmall)
                 Lbl("Press.(est)"); FlashText("$p|${r.symbol}|pressure", Fmt.num(m.closeLocation), color = changeColor(m.closeLocation), style = MaterialTheme.typography.bodySmall)

@@ -176,6 +176,16 @@ fun AboutScreen(vm: AppViewModel) {
                 MetricLine("Technology", "Kotlin · Jetpack Compose · Python · FastAPI · SQLite")
             }
         }
+        SystemStatusBlock(vm)
+        AboutBlock("Signal definitions", "Research states (experimental): Early watch, Setup forming, Bullish setup, Trend " +
+                "continuation, Chase risk, Failed setup, Exit watch, Bearish setup, Avoid, Insufficient data. Each state lists " +
+                "its supporting and contradicting reasons, risks and an invalidation rule. Formulas: docs/FORMULAS.md.")
+        AboutBlock("Score methodology", "Composite score 0–100 = sum of documented components (RVOL, unusual volume, move, " +
+                "close location, breakout, volume acceleration, money flow, liquidity). Experimental bullish / bearish / risk " +
+                "scores are separate heuristics. None of them is a probability of success, and none has been validated yet.")
+        AboutBlock("Backtest limitations", "About one year of daily history, one market regime, raw (unadjusted) prices, " +
+                "survivorship bias for stocks delisted before collection, assumed costs and spreads. Labels: INSUFFICIENT " +
+                "EVIDENCE / NOT VALIDATED until statistically supported out of sample.")
         AboutBlock("Main features", "Daily ranking with an explainable score · intraday top 10 · RVOL, volume spike, " +
                 "buy/sell pressure estimate, momentum, CMF, MFI, A/D, breakout, gap · charts · watchlist · alerts · historical signal analysis.")
         AboutBlock("Data limitations", "Market data is delayed SIP, never realtime. Buy/sell pressure is an estimate from OHLC bars, " +
@@ -368,4 +378,25 @@ fun UpdateStatus(vm: AppViewModel) {
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     OutlinedButton(onClick = { vm.checkForUpdates() }) { Text("Check for updates") }
+}
+
+
+@Composable
+private fun SystemStatusBlock(vm: AppViewModel) {
+    val st by vm.status.collectAsState()
+    val market by vm.market.collectAsState()
+    val ranking by vm.ranking.collectAsState()
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Text("System status", style = MaterialTheme.typography.titleSmall)
+        val d = st.data
+        MetricLine("Server health", when (d?.integrityOk) { true -> "OK (database integrity checked)"; false -> "PROBLEM"; null -> Fmt.NA })
+        MetricLine("Backend version", d?.version ?: market.data?.version ?: Fmt.NA)
+        MetricLine("Data source / delay", "Alpaca SIP, delayed ≥${market.data?.data?.feedDelayMinutes ?: 20} min (not realtime)")
+        MetricLine("Last successful daily scan", Fmt.bothZones(ranking.data?.run?.finishedAt ?: d?.workers?.get("daily")?.lastRun?.finishedAt, NZ))
+        MetricLine("Last intraday run", Fmt.bothZones(d?.workers?.get("intraday")?.lastRun?.finishedAt, NZ))
+        MetricLine("Last backtest", Fmt.bothZones(d?.workers?.get("backtest")?.lastRun?.startedAt, NZ))
+        MetricLine("Last backup", Fmt.bothZones(d?.lastBackup?.createdAt, NZ) +
+                (if (d?.lastBackup?.uploaded == 1) " · off-site copy OK" else ""))
+        if (st.error != null) Text(st.error!!, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+    }
 }

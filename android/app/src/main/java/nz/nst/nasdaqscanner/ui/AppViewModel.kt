@@ -50,8 +50,19 @@ data class Load<T>(
     val updatedAt: Instant? = null,
 )
 
-enum class Tab(val label: String) { DASHBOARD("Dashboard"), SCANNER("Scanner"), WATCHLIST("Watchlist"), ALERTS("Alerts"), SETTINGS("Settings") }
-enum class ScannerMode { DAILY, INTRADAY }
+/** Short labels so the bottom bar never truncates at large font scales. */
+enum class Tab(val label: String, val title: String) {
+    DASHBOARD("Home", "NASDAQ Scanner"), SCANNER("Scan", "Scanner"), WATCHLIST("Watch", "Watchlist"),
+    ALERTS("Alerts", "Alerts"), SETTINGS("Settings", "Settings")
+}
+
+/** Scanner modes: research-state lists (backend ≥ 0.12.0) plus the original daily ranking and intraday top 10. */
+enum class ScannerMode(val label: String, val states: Set<String>?) {
+    OPPORTUNITIES("Opportunities", null), EARLY("Early watch", nz.nst.nasdaqscanner.core.States.EARLY),
+    BULLISH("Bullish", nz.nst.nasdaqscanner.core.States.BULLISH), BEARISH("Bearish", nz.nst.nasdaqscanner.core.States.BEARISH),
+    RISK("Risk", nz.nst.nasdaqscanner.core.States.RISK), DAILY("Daily ranking", null), INTRADAY("Intraday", null);
+    val usesSetups: Boolean get() = this != DAILY && this != INTRADAY
+}
 
 sealed interface Route {
     data class Detail(val symbol: String) : Route
@@ -67,6 +78,7 @@ data class DetailState(
     val timeframe: String = "1Day",
     val bars: Load<BarsResponse> = Load(loading = true),
     val alerts: List<Alert> = emptyList(),
+    val setup: nz.nst.nasdaqscanner.core.SymbolSetupResponse? = null,
 )
 
 /** Cells that changed in the last refresh: key "D|SYM|metric" (daily) or "I|SYM|metric" (intraday). */
@@ -96,10 +108,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- navigation (state kept while switching tabs)
     val tab = MutableStateFlow(Tab.DASHBOARD)
-    val scannerMode = MutableStateFlow(ScannerMode.DAILY)
+    val scannerMode = MutableStateFlow(ScannerMode.OPPORTUNITIES)
+    val setups = MutableStateFlow(Load<nz.nst.nasdaqscanner.core.SetupsResponse>())
+    /** Stock detail: Simple (setup card) or Advanced (all indicators). Persisted. */
+    val detailAdvanced = MutableStateFlow(prefs.detailAdvanced)
+    /** Alerts list shows important alerts (Warning/Critical) by default; Info (daily candidates) on demand. */
+    val alertsImportantOnly = MutableStateFlow(true)
     val routes = MutableStateFlow<List<Route>>(emptyList())
     val dashboardList = LazyListState()
     val dailyList = LazyListState()
+    val setupList = LazyListState()
     val intradayList = LazyListState()
     val watchList = LazyListState()
     val alertList = LazyListState()
@@ -236,6 +254,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun checkForUpdates() = load("app_latest", appLatest, { api.appLatest() }) { it }
     fun refreshEvaluation() = load("evaluation", evaluation, { api.evaluation() }) { it }
     fun refreshBacktest() = load("backtest", backtest, { api.backtest() }) { it }
+    fun refreshSetups() = load("setups", setups, { api.setups() }) { it }
+    val status = MutableStateFlow(Load<nz.nst.nasdaqscanner.core.StatusLite>())
+    fun refreshStatus() = load("status", status, { api.status() }) { it }
+
+    /** Watchlist sparklines: last 30 daily closes per watched symbol (≤ 20 symbols, at most every 30 min; ETag). */
+    val watchSparks = MutableStateFlow<Map<String, List<Double>>>(emptyMap())
+    private var sparksAt: Instant? = null
+    fun loadSparks() {
+        val syms = watchlist.value.data.orEmpty().map { it.symbol }.take(20)
+        if (syms.isEmpty() || !stale(sparksAt, 30) || !policy.shouldStart("sparks")) return
+        viewModelScope.launch {
+            try {
+                val out = HashMap<String, List<Double>>()
+                for (sym in syms) {
+                    val r = api.bars(sym, "1Day", 30)
+                    if (r is ApiResult.Success) out[sym] = r.value.bars.map { it.close }
+                }
+                watchSparks.value = out; sparksAt = Instant.now()
+            } finally { policy.finished("sparks") }
+        }
+    }
+    fun setDetailAdvanced(on: Boolean) { prefs.detailAdvanced = on; detailAdvanced.value = on }
+    fun setAlertsImportantOnly(on: Boolean) { alertsImportantOnly.value = on }
 
     private fun stale(at: Instant?, minutes: Long) = at == null || Duration.between(at, Instant.now()).toMinutes() >= minutes
 
@@ -245,17 +286,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val top = routes.value.lastOrNull()
         when {
             top is Route.Detail -> Unit
-            top is Route.About -> if (stale(appLatest.value.updatedAt, 60)) checkForUpdates()
+            top is Route.About -> { if (stale(appLatest.value.updatedAt, 60)) checkForUpdates(); refreshStatus() }
             top is Route.Analytics -> refreshEvaluation()
             top is Route.Backtest -> if (stale(backtest.value.updatedAt, 10)) refreshBacktest()
             top != null -> Unit
             else -> when (tab.value) {
                 Tab.DASHBOARD -> {
-                    refreshRanking(); refreshIntraday(); refreshAlerts(); refreshWatchlist()
+                    refreshRanking(); refreshIntraday(); refreshAlerts(); refreshWatchlist(); refreshSetups()
                     if (stale(evaluation.value.updatedAt, 30)) refreshEvaluation()
                 }
-                Tab.SCANNER -> if (scannerMode.value == ScannerMode.DAILY) refreshRanking() else refreshIntraday()
-                Tab.WATCHLIST -> refreshWatchlist()
+                Tab.SCANNER -> when {
+                    scannerMode.value.usesSetups -> refreshSetups()
+                    scannerMode.value == ScannerMode.DAILY -> refreshRanking()
+                    else -> refreshIntraday()
+                }
+                Tab.WATCHLIST -> { refreshWatchlist(); refreshSetups(); if (stale(ranking.value.updatedAt, 5)) refreshRanking() }
                 Tab.ALERTS -> refreshAlerts()
                 Tab.SETTINGS -> if (stale(appLatest.value.updatedAt, 60)) checkForUpdates()
             }
@@ -337,6 +382,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (watchlist.value.data == null) refreshWatchlist()
         loadDetailBars()
         viewModelScope.launch {
+            val su = api.symbolSetup(sym)
+            if (su is ApiResult.Success) detail.update { if (it?.symbol == sym) it.copy(setup = su.value) else it }
             val r = api.alerts(symbol = sym, limit = 20)
             if (r is ApiResult.Success) detail.update { if (it?.symbol == sym) it.copy(alerts = r.value.alerts) else it }
         }

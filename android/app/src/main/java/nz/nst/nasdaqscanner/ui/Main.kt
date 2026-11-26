@@ -139,7 +139,7 @@ fun MainScreen(vm: AppViewModel) {
                             Route.Backtest -> "Backtesting"
                             Route.About -> "About"
                             Route.ReleaseNotes -> "Release Notes"
-                            null -> if (tab == Tab.DASHBOARD) "NASDAQ Scanner" else tab.label
+                            null -> tab.title
                         }, fontWeight = FontWeight.SemiBold)
                     }
                 },
@@ -155,7 +155,8 @@ fun MainScreen(vm: AppViewModel) {
         bottomBar = {
             NavigationBar {
                 Tab.entries.forEach { t ->
-                    NavigationBarItem(selected = tab == t && top == null, onClick = { vm.selectTab(t) }, label = { Text(t.label) },
+                    NavigationBarItem(selected = tab == t && top == null, onClick = { vm.selectTab(t) },
+                        label = { Text(t.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                         icon = {
                             val ic = when (t) {
                                 Tab.DASHBOARD -> Icons.Filled.Home; Tab.SCANNER -> Icons.AutoMirrored.Filled.List

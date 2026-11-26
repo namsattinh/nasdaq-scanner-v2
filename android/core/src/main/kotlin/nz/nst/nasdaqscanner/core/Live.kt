@@ -97,6 +97,16 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.6.0", "2026-11-27", listOf(
+            "Redesigned dashboard: market and data delay first, then Top opportunities, Early watch, Bullish, Bearish and Chase-risk sections (experimental research states)",
+            "Scanner modes: Opportunities, Early watch, Bullish, Bearish, Risk, Daily ranking, Intraday; scrollable tabs; filters wrap instead of breaking",
+            "Stock detail: Simple mode with the setup card (why, against, risks, invalidation level) and Advanced mode with every indicator",
+            "Position-size calculator: you enter capital and risk; nothing is assumed; gap risk is stated",
+            "Watchlist: change, RVOL, state, score, risk, 30-day sparkline, sorting",
+            "Alerts: 'Important only' by default with a daily summary of daily-candidate notices; research-state alerts",
+            "About: system status, signal definitions, score methodology, backtest limitations",
+            "Readable status bar in dark mode; bottom bar labels never cut",
+        )),
         Entry("0.5.1", "2026-11-27", listOf(
             "Daily ranking: a missing score is shown as missing (never as 0) and explained when a scan predates the score",
             "Score sort matches the server: scored rows first, then unscored rows by RVOL",
