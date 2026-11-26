@@ -118,3 +118,16 @@ def test_fresh_breakout_from_tight_base_is_not_flagged_but_multi_day_stretch_is(
     assert fresh["extension_atr"] >= sig.OVEREXTENDED_ATR and fresh["overextended_up"] is False
     run = sig.daily_signals(bars(base[:-3] + [11.0, 12.0, 13.0, 14.0], spread=0.005), complete=True)
     assert run["extension_atr_prev"] >= sig.OVEREXTENDED_PREV_ATR and run["overextended_up"] is True
+
+
+def test_trade_count_features_use_executed_trades_and_need_full_baseline():
+    base = [Bar(f"t{i}", 10, 10.2, 9.8, 10, 100_000, trades=1_000) for i in range(20)]
+    cur = Bar("t20", 10, 10.5, 9.9, 10.4, 300_000, trades=4_000)
+    out = sig.trade_count_signals(base + [cur], complete=True)
+    assert out["relative_trade_count"] == pytest.approx(4.0)
+    assert out["avg_trade_size"] == pytest.approx(75.0) and out["relative_trade_size"] == pytest.approx(0.75)
+    assert out["trade_count_accel"] == pytest.approx((1000 + 1000 + 4000) / 3 / 1000)
+    assert out["trade_count_z"] is None                              # zero variance baseline -> None, never infinite
+    gap = base[:5] + [Bar("x", 10, 10, 10, 10, 1, trades=None)] + base[6:]
+    assert sig.trade_count_signals(gap + [cur], complete=True)["relative_trade_count"] is None
+    assert sig.trade_count_signals(base + [cur], complete=False)["relative_trade_count"] is None

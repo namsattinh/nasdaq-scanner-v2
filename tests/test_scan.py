@@ -195,7 +195,7 @@ def test_daily_features_snapshot_point_in_time(conn, cal, settings):
                         "FROM daily_features ORDER BY symbol").fetchall()
     assert out["features_written"] == 2 and [r[0] for r in rows] == ["FLAT", "HOT"]
     hot = json.loads(rows[1][6])
-    assert rows[1][1] == "1" and rows[1][4] == 1 and hot["rvol"] > 1 and "components" in hot and "extension_atr" in hot
+    assert rows[1][1] == "2" and rows[1][4] == 1 and "relative_trade_count" in hot and hot["rvol"] > 1 and "components" in hot and "extension_atr" in hot
     first_at = rows[1][5]
     again = run_daily_scan(conn, cal, settings, NOW)                       # re-scan: kept, not rewritten
     assert again["features_written"] == 0

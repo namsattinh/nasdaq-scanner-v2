@@ -19,6 +19,7 @@ class Bar:
     close: float
     volume: int
     vwap: float | None = None      # the bar's own volume-weighted price from the feed (Alpaca "vw"), if any
+    trades: int | None = None      # number of EXECUTED trades in the bar (Alpaca "n"); NOT the number of orders
 
 
 def mean(values: Sequence[float]) -> float | None:

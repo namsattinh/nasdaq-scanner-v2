@@ -220,6 +220,8 @@ def signal_flags(m: dict) -> list[str]:
     if s.get("consolidating"): f.append("after_consolidation")
     if s.get("gap_up"): f.append("gap_up")
     if s.get("gap_down"): f.append("gap_down")
+    if s.get("relative_trade_count") is not None and s["relative_trade_count"] >= 2: f.append("rel_trade_count_ge_2")
+    if s.get("trade_count_accel") is not None and s["trade_count_accel"] >= 1.5: f.append("trade_count_accel_ge_1_5")
     if s.get("overextended_up"): f.append("overextended_up")
     if s.get("overextended_down"): f.append("overextended_down")
     su = m.get("setup") or {}
@@ -235,7 +237,8 @@ def signal_flags(m: dict) -> list[str]:
 
 
 SAMPLE_FEATURES = ("rvol", "volume_z", "volume_acceleration", "close_location", "change_pct", "price_acceleration",
-                   "cmf20", "mfi14", "gap_pct", "atr14_pct", "trend_vs_sma20", "extension_atr", "score")
+                   "cmf20", "mfi14", "gap_pct", "atr14_pct", "trend_vs_sma20", "extension_atr", "relative_trade_count",
+                   "trade_count_accel", "relative_trade_size", "score")
 
 
 def _features(m: dict) -> dict:
@@ -244,7 +247,8 @@ def _features(m: dict) -> dict:
             "close_location": m.get("close_location"), "change_pct": m.get("change_pct"),
             "price_acceleration": s.get("price_acceleration"), "cmf20": s.get("cmf20"), "mfi14": m.get("mfi14"),
             "gap_pct": s.get("gap_pct"), "atr14_pct": s.get("atr14_pct"), "trend_vs_sma20": s.get("trend_vs_sma20"),
-            "extension_atr": s.get("extension_atr"),
+            "extension_atr": s.get("extension_atr"), "relative_trade_count": s.get("relative_trade_count"),
+            "trade_count_accel": s.get("trade_count_accel"), "relative_trade_size": s.get("relative_trade_size"),
             "score": (m.get("score") or {}).get("score")}
 
 

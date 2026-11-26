@@ -41,7 +41,7 @@ def rank_key(m: dict):
 def _to_bar(r) -> ind.Bar:
     keys = r.keys() if hasattr(r, "keys") else ()
     return ind.Bar(r["ts"], r["open"], r["high"], r["low"], r["close"], r["volume"],
-                   r["vwap"] if "vwap" in keys else None)
+                   r["vwap"] if "vwap" in keys else None, r["trade_count"] if "trade_count" in keys else None)
 
 
 def daily_metrics(conn: sqlite3.Connection, cal: MarketCalendar, d: date, th) -> list[dict]:
@@ -156,12 +156,13 @@ def run_daily_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, now:
             "top": [m["symbol"] for m in cands[: settings.intraday_top_n]]}
 
 
-FEATURE_VERSION = "1"
+FEATURE_VERSION = "2"     # v2 (v0.13.0): + executed-trade-count features
 _FEATURE_KEYS = ("price", "volume", "rvol", "avg20_volume", "change_pct", "close_location", "cmf20", "mfi14")
 _SIGNAL_KEYS = ("gap_pct", "atr14_pct", "volume_z", "volume_acceleration", "avg20_dollar_volume", "breakout_up",
                 "breakout_down", "trend_vs_sma20", "roc5", "price_acceleration", "consolidation_range_atr",
                 "consolidating", "unusual_volume", "extension_atr", "extension_atr_prev", "overextended_up",
-                "overextended_down")
+                "overextended_down", "trades", "relative_trade_count", "trade_count_z", "trade_count_accel",
+                "avg_trade_size", "relative_trade_size")
 
 
 def _compact(v):
@@ -298,9 +299,9 @@ class _IntradayContext:
         self.rows, self.settings = rows, settings
         self.bars = [_to_bar(r) for r in rows]
         self.slots = [slot_of(parse_iso(r["ts"])) for r in rows]
-        self.by_slot: dict[str, list[tuple[str, int]]] = {}
+        self.by_slot: dict[str, list[tuple[str, int, int | None]]] = {}
         for r, sl in zip(rows, self.slots):
-            self.by_slot.setdefault(sl, []).append((r["session_date"], r["volume"]))
+            self.by_slot.setdefault(sl, []).append((r["session_date"], r["volume"], r["trade_count"]))
         self.sessions = sorted({r["session_date"] for r in rows})
 
     def metrics_at(self, k: int, symbol: str) -> dict:
@@ -314,7 +315,10 @@ class _IntradayContext:
         same_session = rows[first:k + 1]
         slot = self.slots[k]
         ps = set([x for x in self.sessions if x < sd][-st.intraday_slot_lookback_sessions:])
-        slot_hist = [v for (sess, v) in self.by_slot.get(slot, ()) if sess in ps]
+        slot_rows = [(v, n) for (sess, v, n) in self.by_slot.get(slot, ()) if sess in ps]
+        slot_hist = [v for v, _ in slot_rows]
+        slot_trades = [n for _, n in slot_rows if n]
+        n_now = last["trade_count"]
         prev_bars = same_session[:-1][-INTRADAY_SPIKE_LOOKBACK:]
         t15 = iso(parse_iso(last["ts"]) - timedelta(minutes=15))
         c15 = next((r["close"] for r in same_session if r["ts"] == t15), None)
@@ -324,6 +328,10 @@ class _IntradayContext:
             "price": last["close"], "volume": last["volume"], "feed": last["feed"],
             "rvol_slot": ind.intraday_slot_rvol(last["volume"], slot_hist, st.intraday_slot_min_samples),
             "slot_samples": len(slot_hist),
+            # Executed trades in this 5-min bar vs the same ET slot of prior sessions (>= 10 samples; else None).
+            "trades": n_now,
+            "rel_trade_count_slot": (n_now / (sum(slot_trades) / len(slot_trades)))
+                                    if (n_now and len(slot_trades) >= st.intraday_slot_min_samples) else None,
             "spike": ind.volume_spike(last["volume"], [r["volume"] for r in prev_bars]),
             "momentum_15m": ind.momentum(last["close"], c15),
             "close_location": ind.close_location(last["high"], last["low"], last["close"]),
