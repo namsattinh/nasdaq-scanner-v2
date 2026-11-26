@@ -232,3 +232,109 @@ data class EvaluationReport(
 
 @Serializable
 data class EvaluationResponse(val report: EvaluationReport? = null, val note: String? = null, val storedAt: String? = null)
+
+// ------------------------------------------------------------------ Phase 5A backtest (GET /api/backtest)
+@Serializable
+data class BtStat(
+    val n: Int = 0,
+    val meanNet: Double? = null,
+    val meanGross: Double? = null,
+    val medianNet: Double? = null,
+    val p10: Double? = null,
+    val p90: Double? = null,
+    val stdev: Double? = null,
+    val meanCi95: List<Double>? = null,
+    val winRate: Double? = null,
+    val winRateCi95: List<Double>? = null,
+    val profitFactor: Double? = null,
+    val expectancyNet: Double? = null,
+    val mfeMean: Double? = null,
+    val maeMean: Double? = null,
+    val insufficientSample: Boolean = false,
+    val excessVsAllEligible: Double? = null,
+)
+
+@Serializable
+data class BtDistribution(
+    val edges: List<Double> = emptyList(),
+    val counts: List<Int> = emptyList(),
+    val below: Int = 0,
+    val above: Int = 0,
+    val width: Double = 0.01,
+)
+
+@Serializable
+data class BtSignalEvaluation(
+    val allEligible: Map<String, BtStat> = emptyMap(),
+    @SerialName("distribution_5d_all_eligible") val distribution5d: BtDistribution = BtDistribution(),
+    val bySignal: Map<String, Map<String, BtStat>> = emptyMap(),
+    val byDimension: Map<String, Map<String, Map<String, BtStat>>> = emptyMap(),
+    val byRegime: Map<String, Map<String, BtStat>> = emptyMap(),
+    @SerialName("top_combinations_5d") val topCombinations: Map<String, Map<String, BtStat>> = emptyMap(),
+)
+
+@Serializable
+data class BtEquityPoint(val session: String, val equity: Double, val benchmark: Double)
+
+@Serializable
+data class BtStrategy(
+    val rules: String = "",
+    val periods: Int = 0,
+    val totalReturn: Double? = null,
+    val benchmarkTotalReturn: Double? = null,
+    val maxDrawdown: Double? = null,
+    val benchmarkMaxDrawdown: Double? = null,
+    val sharpeAnnualised: Double? = null,
+    val sortinoAnnualised: Double? = null,
+    val benchmarkSharpeAnnualised: Double? = null,
+    val equityCurve: List<BtEquityPoint> = emptyList(),
+    val note: String = "",
+)
+
+@Serializable
+data class BtBand(val n: Int = 0, val meanNet: Double? = null)
+
+@Serializable
+data class BtWalkForward(val icScore: Double? = null, val bands: Map<String, BtBand> = emptyMap())
+
+@Serializable
+data class BtScoreAnalysis(
+    val walkForward: Map<String, Map<String, BtWalkForward>> = emptyMap(),
+    val splitSession: String? = null,
+    @SerialName("redundant_pairs_abs_ge_0_8") val redundantPairs: List<String> = emptyList(),
+    val note: String = "",
+)
+
+@Serializable
+data class BtCoverage(
+    val sessionsTotal: Int = 0,
+    val signalSessions: Int = 0,
+    val firstSignalSession: String? = null,
+    val lastSignalSession: String? = null,
+    val symbols: Int = 0,
+    val events: Int = 0,
+    val excludedCorporateAction: Int = 0,
+    val missingEntryBar: Int = 0,
+)
+
+@Serializable
+data class BtConfig(val costBps: Double = 0.0, val slippageBps: Double = 0.0, val topN: Int = 0, val hold: Int = 0)
+
+@Serializable
+data class BacktestReport(
+    val generatedAt: String? = null,
+    val error: String? = null,
+    val coverage: BtCoverage = BtCoverage(),
+    val config: BtConfig = BtConfig(),
+    val holdingPeriods: List<Int> = listOf(1, 2, 3, 5, 10, 20),
+    val signalEvaluation: BtSignalEvaluation = BtSignalEvaluation(),
+    val scoreAnalysis: BtScoreAnalysis = BtScoreAnalysis(),
+    val strategy: BtStrategy = BtStrategy(),
+    val limitations: List<String> = emptyList(),
+)
+
+@Serializable
+data class BacktestRun(val id: Int, val createdAt: String, val status: String, val seconds: Double? = null)
+
+@Serializable
+data class BacktestResponse(val run: BacktestRun? = null, val report: BacktestReport? = null, val note: String? = null)

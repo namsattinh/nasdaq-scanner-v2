@@ -147,7 +147,7 @@ fun DashboardScreen(vm: AppViewModel) {
             }
             item {
                 val rep = eval.data?.report
-                SectionCard("Backtesting summary", action = { TextButton(onClick = { vm.open(Route.Analytics) }) { Text("Details →") } }) {
+                SectionCard("Backtesting summary", action = { TextButton(onClick = { vm.open(Route.Backtest) }) { Text("Backtest →") } }) {
                     val c5 = rep?.candidates?.get("all")?.get("5")
                     val b5 = rep?.baselineEligible?.get("5")
                     if (rep == null || rep.error != null) Text(eval.data?.note ?: rep?.error ?: "Not calculated yet (weekly).", style = MaterialTheme.typography.bodySmall)

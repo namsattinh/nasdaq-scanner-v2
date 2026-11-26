@@ -12,6 +12,10 @@
   const fmtTs = (iso, tz) => iso ? new Date(iso).toLocaleString("en-NZ", { timeZone: tz, hour12: false, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
   const both = (iso) => iso ? `${fmtTs(iso, "America/New_York")} ET / ${fmtTs(iso, displayTz)} NZ` : "—";
   const cls = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
+  // Direction is never shown by colour alone.
+  const arrowPct = (v) => v === null || v === undefined ? "—" : (v > 0 ? "▲ " : v < 0 ? "▼ " : "■ ") + fmtPct(v);
+  const FLASH_KEY = "scanner.flash";
+  const flashOn = () => { try { return localStorage.getItem(FLASH_KEY) !== "off"; } catch (e) { return true; } };
 
   async function api(path, opts = {}) {
     const r = await fetch(path, { ...opts, headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json", ...(opts.headers || {}) } });
@@ -30,7 +34,19 @@
     if (typeof a === "number" && typeof b === "number") return a - b;
     return String(a).localeCompare(String(b), undefined, { numeric: true });
   }
-  function table(el, cols, rows) {
+  // Smart Value Flash: remember the last value per table|symbol|metric; on a DATA refresh (not sort/filter)
+  // a changed cell flashes blue (up) or red (down) for ~600 ms. First load and null<->value never flash.
+  const prevVals = new Map();
+  function flashClass(el, r, c, fresh) {
+    if (!c.fk || !r || !r.symbol) return null;
+    const raw = c.s ? c.s(r) : r[c.k];
+    if (typeof raw !== "number" || !Number.isFinite(raw)) { return null; }
+    const key = `${el.id}|${r.symbol}|${c.fk}`, old = prevVals.get(key);
+    prevVals.set(key, raw);
+    if (!fresh || old === undefined || old === raw || !flashOn()) return null;
+    return raw > old ? "flash-up" : "flash-down";
+  }
+  function table(el, cols, rows, fresh = true) {
     const st = state.get(el) || {}; st.cols = cols; st.rows = rows; state.set(el, st);
     if (st.sortCol !== undefined && cols[st.sortCol] && cols[st.sortCol].h) {
       const c = cols[st.sortCol];
@@ -43,7 +59,7 @@
       if (c.h) {
         th.classList.add("sortable"); th.tabIndex = 0; th.title = "Sort";
         if (st.sortCol === i) { th.textContent += st.desc ? " ▼" : " ▲"; th.setAttribute("aria-sort", st.desc ? "descending" : "ascending"); }
-        const go = () => { st.desc = st.sortCol === i ? !st.desc : true; st.sortCol = i; table(el, st.cols, st.rows); };
+        const go = () => { st.desc = st.sortCol === i ? !st.desc : true; st.sortCol = i; table(el, st.cols, st.rows, false); };
         th.addEventListener("click", go); th.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
       }
       thead.appendChild(th);
@@ -58,6 +74,7 @@
         if (v instanceof Node) td.appendChild(v); else td.textContent = v ?? "—";
         if (c.l) td.className = "l";
         if (c.c) td.classList.add(c.c(r) || "x");
+        const fl = flashClass(el, r, c, fresh); if (fl) td.classList.add(fl);
       });
     });
   }
@@ -86,8 +103,8 @@
     $("cand-meta").textContent = data.run ? `Session ${data.run.session_date} (ET) · feed ${data.run.feed} · realtime=${data.run.realtime} · data through ${both(data.run.data_through)} · ${data.run.stats.candidates} candidates / ${data.run.stats.eligible} eligible` : "No scan yet.";
     table($("cand-table"), [
       { h: "#", f: r => r.rank ?? "", s: r => r.rank }, { h: "Symbol", l: 1, f: r => symLink(r.symbol), s: r => r.symbol },
-      { h: "Price", f: r => fmtNum(r.price), s: r => r.price }, { h: "Change", f: r => fmtPct(r.change_pct), c: r => cls(r.change_pct), s: r => r.change_pct },
-      { h: "Volume", f: r => fmtInt(r.volume), s: r => r.volume }, { h: "RVOL", f: r => fmtNum(r.rvol), s: r => r.rvol }, { h: "Avg20 vol", f: r => r.avg20_volume == null ? "—" : fmtInt(Math.round(r.avg20_volume)), s: r => r.avg20_volume },
+      { h: "Price", f: r => fmtNum(r.price), s: r => r.price, fk: "price" }, { h: "Change", f: r => arrowPct(r.change_pct), c: r => cls(r.change_pct), s: r => r.change_pct, fk: "change" },
+      { h: "Volume", f: r => fmtInt(r.volume), s: r => r.volume, fk: "volume" }, { h: "RVOL", f: r => fmtNum(r.rvol), s: r => r.rvol, fk: "rvol" }, { h: "Avg20 vol", f: r => r.avg20_volume == null ? "—" : fmtInt(Math.round(r.avg20_volume)), s: r => r.avg20_volume },
       { h: "Buy/sell pressure (est.)", f: r => fmtNum(r.metrics.close_location), s: r => r.metrics.close_location }, { h: "CMF20", f: r => fmtNum(r.metrics.cmf20), s: r => r.metrics.cmf20 }, { h: "MFI14", f: r => fmtNum(r.metrics.mfi14, 1), s: r => r.metrics.mfi14 },
       { h: "Candidate", f: r => r.is_candidate ? "yes" : "eligible" },
       { h: "", f: r => btn("+watch", () => addWatch(r.symbol, "")) },
@@ -99,8 +116,8 @@
     $("intra-meta").textContent = data.run ? `Data through ${both(data.run.data_through)} · feed ${data.run.feed} · realtime=false · tracking ${data.tracked.length}` : `Tracking ${data.tracked.length} symbols; no intraday scan yet.`;
     table($("intra-table"), [
       { h: "#", k: "rank" }, { h: "Symbol", l: 1, f: r => symLink(r.symbol), s: r => r.symbol }, { h: "Bar (ET/NZ)", l: 1, f: r => both(r.metrics.bar_ts), s: r => r.metrics.bar_ts },
-      { h: "Price", f: r => fmtNum(r.price), s: r => r.price }, { h: "5m vol", f: r => fmtInt(r.volume), s: r => r.volume },
-      { h: "Slot RVOL", f: r => fmtNum(r.metrics.rvol_slot), s: r => r.metrics.rvol_slot }, { h: "Spike", f: r => fmtNum(r.metrics.spike), s: r => r.metrics.spike },
+      { h: "Price", f: r => fmtNum(r.price), s: r => r.price, fk: "price" }, { h: "5m vol", f: r => fmtInt(r.volume), s: r => r.volume, fk: "volume" },
+      { h: "Slot RVOL", f: r => fmtNum(r.metrics.rvol_slot), s: r => r.metrics.rvol_slot, fk: "rvol" }, { h: "Spike", f: r => fmtNum(r.metrics.spike), s: r => r.metrics.spike, fk: "spike" },
       { h: "Mom 15m", f: r => fmtPct(r.metrics.momentum_15m), c: r => cls(r.metrics.momentum_15m), s: r => r.metrics.momentum_15m },
       { h: "Buy/sell pressure (est.)", f: r => fmtNum(r.metrics.close_location), s: r => r.metrics.close_location }, { h: "CMF20", f: r => fmtNum(r.metrics.cmf20), s: r => r.metrics.cmf20 }, { h: "MFI14", f: r => fmtNum(r.metrics.mfi14, 1), s: r => r.metrics.mfi14 },
       { h: "Eligible", f: r => r.eligible ? "yes" : "no" },
@@ -150,6 +167,74 @@
     (rep.limitations || []).forEach(t => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
   }
 
+  async function loadBacktest() {
+    const data = await api("/api/backtest");
+    const rep = data.report;
+    if (!rep) { $("bt-meta").textContent = data.note || "No backtest yet."; return; }
+    const h = $("bt-h").value, cov = rep.coverage, se = rep.signal_evaluation, all = se.all_eligible[h] || {};
+    $("bt-meta").textContent = `Run #${data.run.id} · computed ${both(rep.generated_at)} · signals ${cov.first_signal_session} → ${cov.last_signal_session} ` +
+      `(${cov.signal_sessions} sessions, ${cov.symbols} symbols, ${fmtInt(cov.events)} events; ${fmtInt(cov.excluded_corporate_action)} excluded as likely splits). ` +
+      `Past results only, net of costs. NOT a guarantee.`;
+    const cand = (se.by_signal.daily_candidate || {})[h] || {}, st = rep.strategy;
+    const card = (k, v) => `<div class="card"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+    $("bt-cards").innerHTML = [
+      card("Candidate signals (n)", fmtInt(cand.n)), card(`Win rate, ${h}d`, cand.win_rate != null ? fmtPct(cand.win_rate) : "—"),
+      card(`Average net, ${h}d`, arrowPct(cand.mean_net)), card(`Median net, ${h}d`, arrowPct(cand.median_net)),
+      card("Profit factor", cand.profit_factor ?? "—"), card(`All eligible, ${h}d`, arrowPct(all.mean_net)),
+      card("Strategy total return", arrowPct(st.total_return)), card("Strategy max drawdown", arrowPct(st.max_drawdown)),
+    ].join("");
+    const dim = $("bt-dim").value;
+    let rows = [];
+    if (dim === "by_signal") rows = Object.entries(se.by_signal).map(([g, v]) => ({ group: g, ...(v[h] || {}) }));
+    else if (dim === "by_regime") rows = Object.entries(se.by_regime).map(([g, v]) => ({ group: g, ...(v[h] || {}) }));
+    else if (dim === "combos") rows = Object.entries(se.top_combinations_5d).map(([g, v]) => ({ group: g, ...(v[h] || {}) }));
+    else rows = Object.entries(se.by_dimension[dim] || {}).map(([g, v]) => ({ group: g, ...(v[h] || {}) }));
+    const ci = (r) => r.mean_ci95 ? `${fmtPct(r.mean_ci95[0])} … ${fmtPct(r.mean_ci95[1])}` : "—";
+    table($("bt-table"), [
+      { h: "Group", l: 1, k: "group" }, { h: "n", f: r => fmtInt(r.n), s: r => r.n },
+      { h: "Win rate", f: r => r.win_rate != null ? fmtPct(r.win_rate) : "—", s: r => r.win_rate },
+      { h: "Mean net", f: r => arrowPct(r.mean_net), c: r => cls(r.mean_net), s: r => r.mean_net },
+      { h: "95% CI (mean)", f: ci }, { h: "Median", f: r => arrowPct(r.median_net), s: r => r.median_net },
+      { h: "Profit factor", f: r => r.profit_factor ?? "—", s: r => r.profit_factor },
+      { h: "MFE / MAE", f: r => r.mfe_mean != null ? `${fmtPct(r.mfe_mean)} / ${fmtPct(r.mae_mean)}` : "—" },
+      { h: "vs all eligible", f: r => arrowPct(r.excess_vs_all_eligible), c: r => cls(r.excess_vs_all_eligible), s: r => r.excess_vs_all_eligible },
+      { h: "Sample", l: 1, f: r => r.insufficient_sample ? "too small (n<30)" : "ok" },
+    ], rows, false);
+    $("bt-rules").textContent = `${st.rules} Periods: ${st.periods}. Sharpe ${st.sharpe_annualised ?? "—"}, Sortino ${st.sortino_annualised ?? "—"} (benchmark Sharpe ${st.benchmark_sharpe_annualised ?? "—"}). ${st.note}`;
+    drawLines($("bt-equity"), st.equity_curve.map(p => p.equity), st.equity_curve.map(p => p.benchmark));
+    drawHist($("bt-dist"), se.distribution_5d_all_eligible);
+    const wf = rep.score_analysis.walk_forward;
+    const wrow = (part) => ({ part, ic: wf[part]?.[h === "1" || h === "10" ? h : "5"]?.ic_score, bands: wf[part]?.[h === "1" || h === "10" ? h : "5"]?.bands || {} });
+    table($("bt-wf"), [
+      { h: "Period", l: 1, k: "part" }, { h: "Score IC", f: r => r.ic ?? "—" },
+      ...["0-20", "20-40", "40-60", "60-80", "80-100"].map(b => ({ h: `Score ${b}`, f: r => r.bands[b] ? `${arrowPct(r.bands[b].mean_net)} (n=${r.bands[b].n})` : "—" })),
+    ], [wrow("in_sample"), wrow("out_of_sample")], false);
+    $("bt-config").textContent = JSON.stringify({ config: rep.config, coverage: cov, integrity: rep.integrity, split_session: rep.score_analysis.split_session }, null, 2);
+    const ul = $("bt-limits"); ul.textContent = "";
+    (rep.limitations || []).concat([rep.score_analysis.note]).forEach(t => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+  }
+
+  function drawLines(svg, a, b) {
+    svg.textContent = ""; if (!a.length) return;
+    const ns = "http://www.w3.org/2000/svg", W = 800, H = 220, all = a.concat(b), hi = Math.max(...all), lo = Math.min(...all);
+    const x = i => a.length === 1 ? W / 2 : i * W / (a.length - 1), y = v => hi === lo ? H / 2 : 10 + (hi - v) / (hi - lo) * (H - 20);
+    [[b, "bm"], [a, "eq"]].forEach(([s, c]) => { const p = document.createElementNS(ns, "path"); p.setAttribute("d", s.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ")); p.setAttribute("class", c); svg.appendChild(p); });
+    [["Strategy", "eq", 14], ["Benchmark (all eligible)", "bm", 28]].forEach(([t, c, yy]) => { const e = document.createElementNS(ns, "text"); e.setAttribute("x", 6); e.setAttribute("y", yy); e.textContent = t + (c === "eq" ? " ━" : " ┅"); svg.appendChild(e); });
+  }
+
+  function drawHist(svg, d) {
+    svg.textContent = ""; if (!d || !d.counts || !d.counts.length) return;
+    const ns = "http://www.w3.org/2000/svg", W = 800, H = 160, m = Math.max(...d.counts) || 1, bw = W / d.counts.length;
+    d.counts.forEach((c, i) => { const r = document.createElementNS(ns, "rect"); const h = c / m * (H - 20); r.setAttribute("x", i * bw + 1); r.setAttribute("y", H - h); r.setAttribute("width", Math.max(1, bw - 2)); r.setAttribute("height", h); r.setAttribute("class", d.edges[i] < 0 ? "neg" : "bar"); svg.appendChild(r); });
+    const t = document.createElementNS(ns, "text"); t.setAttribute("x", 6); t.setAttribute("y", 14); t.textContent = `${(d.edges[0] * 100).toFixed(0)}% … ${((d.edges[d.edges.length - 1] + d.width) * 100).toFixed(0)}% (tails: ${d.below} below, ${d.above} above)`; svg.appendChild(t);
+  }
+
+  async function loadAbout() {
+    const m = await api("/api/market");
+    $("ab-year").textContent = Math.max(2026, new Date().getFullYear());
+    $("ab-version").textContent = `Backend version ${m.version} · web dashboard served by the same backend`;
+  }
+
   function drawChart(bars) {
     const svg = $("chart"); svg.textContent = "";
     if (!bars.length) return;
@@ -187,11 +272,29 @@
     if (ws) ws.close();
     ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
     ws.onopen = () => ws.send(JSON.stringify({ token }));
-    ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type === "snapshot") { renderStatus(m.status); refreshActive(); } };
-    ws.onclose = (e) => { if (token && e.code !== 4401) setTimeout(connectWs, 30000); };
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === "snapshot") {
+        renderStatus(m.status); setConn(true); nextAt = Date.now() + 30000;
+        if ($("auto").checked && active !== "backtest" && active !== "about") refreshActive();
+      }
+    };
+    ws.onclose = (e) => { setConn(false); if (token && e.code !== 4401) setTimeout(connectWs, 30000); };
   }
 
-  const loaders = { candidates: loadCandidates, intraday: loadIntraday, alerts: loadAlerts, watchlist: loadWatchlist, evaluation: loadEvaluation, status: loadStatus, symbol: () => {} };
+  // Connection badge + countdown to the next server snapshot (every 30 s). 30 s refresh != realtime data.
+  let nextAt = null;
+  function setConn(ok) { const c = $("conn"); c.textContent = ok ? "● connected" : "● reconnecting"; c.classList.toggle("stale", !ok); }
+  setInterval(() => {
+    const c = $("countdown");
+    if (!$("auto").checked) { c.textContent = "auto refresh off"; return; }
+    c.textContent = nextAt ? `next refresh ${Math.max(0, Math.round((nextAt - Date.now()) / 1000))}s` : "";
+  }, 1000);
+  $("auto").addEventListener("change", () => { try { localStorage.setItem("scanner.auto", $("auto").checked ? "on" : "off"); } catch (e) { /* ignore */ } });
+  try { $("auto").checked = localStorage.getItem("scanner.auto") !== "off"; } catch (e) { /* ignore */ }
+  ["bt-h", "bt-dim"].forEach(id => $(id).addEventListener("change", () => loadBacktest().catch(err => console.warn(err))));
+
+  const loaders = { candidates: loadCandidates, intraday: loadIntraday, alerts: loadAlerts, watchlist: loadWatchlist, evaluation: loadEvaluation, backtest: loadBacktest, about: loadAbout, status: loadStatus, symbol: () => {} };
   let active = "candidates";
   function switchTab(name) {
     active = name;
@@ -217,10 +320,10 @@
   document.querySelectorAll("button[data-csv]").forEach(b => b.addEventListener("click", () => exportCsv($(b.dataset.csv), b.dataset.name)));
   // Theme: auto (follows the device) -> light -> dark. Remembered per browser when storage is available.
   const THEME_KEY = "scanner.theme";
-  const applyTheme = (t) => { if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; $("theme").textContent = "Theme: " + t; };
-  let theme = "auto"; try { theme = localStorage.getItem(THEME_KEY) || "auto"; } catch (e) { /* storage blocked */ }
+  const applyTheme = (t) => { document.documentElement.dataset.theme = t; $("theme").textContent = "Theme: " + t; };
+  let theme = "dark"; try { theme = localStorage.getItem(THEME_KEY) || "dark"; } catch (e) { /* storage blocked */ }
   applyTheme(theme);
-  $("theme").addEventListener("click", () => { theme = { auto: "light", light: "dark", dark: "auto" }[theme] || "auto"; applyTheme(theme); try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* ignore */ } });
+  $("theme").addEventListener("click", () => { theme = { dark: "light", light: "auto", auto: "dark" }[theme] || "dark"; applyTheme(theme); try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* ignore */ } });
   $("tzname").textContent = displayTz;
   if (token) start();
 })();

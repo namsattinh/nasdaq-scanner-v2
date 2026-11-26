@@ -3,12 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NASDAQ Scanner V2</title>
+<title>NASDAQ Scanner</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header>
-  <h1>NASDAQ Scanner V2</h1>
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 108 108" aria-hidden="true"><rect width="108" height="108" rx="24" fill="#0B1A33"/><rect x="38" y="62" width="6" height="10" fill="#7FB2FF"/><rect x="47" y="55" width="6" height="17" fill="#9EC5FF"/><rect x="56" y="46" width="6" height="26" fill="#fff"/><circle cx="51" cy="58" r="20" fill="none" stroke="#fff" stroke-width="4"/><path d="M66 73L76 83" stroke="#3B82F6" stroke-width="6" stroke-linecap="round"/><path d="M34 50L68 50" stroke="#3B82F6" stroke-width="2" stroke-linecap="round"/></svg>
+    <div><h1>NASDAQ Scanner</h1><div class="tagline">Intelligent Market Analysis</div></div>
+  </div>
+  <div id="conn" class="badge" title="Connection">● connecting</div>
+  <div id="countdown" class="badge" title="Next automatic refresh"></div>
+  <label class="muted"><input id="auto" type="checkbox" checked> Auto refresh</label>
   <div id="feedbadge" class="badge">not connected</div>
   <button id="theme" type="button">Theme: auto</button>
   <button id="logout" class="hidden">Log out</button>
@@ -27,6 +33,8 @@
   <button data-tab="watchlist">Watchlist</button>
   <button data-tab="symbol">Symbol</button>
   <button data-tab="evaluation">Evaluation</button>
+  <button data-tab="backtest">Backtesting</button>
+  <button data-tab="about">About</button>
   <button data-tab="status">Status</button>
 </nav>
 <main id="main" class="hidden">
@@ -71,6 +79,34 @@
     <div class="scroll"><table id="ev-table"></table></div>
     <p class="muted">Past results only, before costs and slippage. Not a trading recommendation.</p>
     <ul id="ev-limits" class="muted"></ul>
+  </section>
+  <section id="tab-backtest" class="tab hidden">
+    <p id="bt-meta" class="muted"></p>
+    <div id="bt-cards" class="cards"></div>
+    <div class="toolbar"><label>Holding period <select id="bt-h"><option>1</option><option>2</option><option>3</option><option selected>5</option><option>10</option><option>20</option></select> sessions</label>
+      <label>Breakdown <select id="bt-dim"><option value="by_signal">Signal type</option><option value="score">Score range</option><option value="price">Price range</option><option value="rvol">RVOL range</option><option value="volume">Volume range</option><option value="liquidity">Liquidity</option><option value="volatility">Volatility (ATR)</option><option value="by_regime">Market regime</option><option value="combos">Signal combinations</option></select></label>
+      <button type="button" data-csv="bt-table" data-name="backtest">Export CSV</button></div>
+    <div class="scroll"><table id="bt-table"></table></div>
+    <h3>Strategy backtest (simulated rules)</h3>
+    <p id="bt-rules" class="muted"></p>
+    <svg id="bt-equity" class="chart" viewBox="0 0 800 220" preserveAspectRatio="none" role="img" aria-label="equity curve vs benchmark"></svg>
+    <h3>Return distribution (all eligible, 5 sessions, net)</h3>
+    <svg id="bt-dist" class="chart" viewBox="0 0 800 160" preserveAspectRatio="none" role="img" aria-label="return distribution"></svg>
+    <h3>Composite score: walk-forward check</h3>
+    <div class="scroll"><table id="bt-wf"></table></div>
+    <h3>Configuration, coverage and limitations</h3>
+    <pre id="bt-config"></pre>
+    <ul id="bt-limits" class="muted"></ul>
+  </section>
+  <section id="tab-about" class="tab hidden">
+    <div class="about">
+      <svg class="logo big" viewBox="0 0 108 108" aria-hidden="true"><rect width="108" height="108" rx="24" fill="#0B1A33"/><rect x="38" y="62" width="6" height="10" fill="#7FB2FF"/><rect x="47" y="55" width="6" height="17" fill="#9EC5FF"/><rect x="56" y="46" width="6" height="26" fill="#fff"/><circle cx="51" cy="58" r="20" fill="none" stroke="#fff" stroke-width="4"/><path d="M66 73L76 83" stroke="#3B82F6" stroke-width="6" stroke-linecap="round"/><path d="M34 50L68 50" stroke="#3B82F6" stroke-width="2" stroke-linecap="round"/></svg>
+      <h2>NASDAQ Scanner</h2><div class="tagline">Intelligent Market Analysis</div>
+      <p>Designed &amp; Developed by <b>Johnny_Vu</b><br>&copy; <span id="ab-year">2026</span> Johnny_Vu</p>
+      <p id="ab-version" class="muted"></p>
+      <p class="muted">Market data: Alpaca · SIP delayed (≥20 min), NOT realtime · Infrastructure: Oracle Cloud (Always Free) · Python, FastAPI, SQLite, Kotlin/Jetpack Compose (Android).</p>
+      <p class="muted">For personal research only — not financial advice. Past results do not guarantee future returns. No trading is performed.</p>
+    </div>
   </section>
   <section id="tab-status" class="tab hidden"><pre id="status-pre"></pre></section>
 </main>
