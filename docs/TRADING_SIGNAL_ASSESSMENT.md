@@ -2,8 +2,9 @@
 
 *Chất lượng tín hiệu, phát hiện sớm, hỗ trợ quyết định, rủi ro, bối cảnh, backtesting, ví dụ.*
 
-> **Thời điểm audit:** 2026-11-26, khoảng 19:00–21:00 NZDT (06:00–08:00 UTC; thị trường Mỹ đóng cửa, 26/11 là ngày lễ Thanksgiving).
-> **Commit được audit:** `master` @ `e8b9915` (sau PR #21). Backend production **v0.9.0**, Android **0.4.0**.
+> **Thời điểm audit:** lần 1: 2026-11-26 19:00–21:00 NZDT (v0.9.0). **Cập nhật lần 2: 2026-11-27 ~00:00 NZDT (2026-11-26 ~11:00 UTC)**. Thị trường Mỹ đóng cửa; 26/11 là ngày lễ Thanksgiving.
+> **Commit được audit:** `master` @ `66f4ada` (sau PR #24). Backend production **v0.10.0**, Android **0.5.0** (chủ sở hữu xác nhận đã cài trên điện thoại thật, chạy tốt).
+> **Thay đổi từ lần 1 sang lần 2** (PR #23): intraday đánh giá mọi nến 5 phút; alert ghi độ trễ; cờ `overextended` (chỉ thông tin); chiến lược backtest chỉ mua mã tăng (engine v2). Các mục bị ảnh hưởng ghi chú "(cập nhật v0.10.0)".
 > **Người thực hiện:** Claude (AI agent đã xây dựng hệ thống). Vì người audit cũng là người xây dựng, mọi kết luận đều gắn với bằng chứng (file, hàm, GitHub Actions run, log). Những gì chưa đo được thì ghi rõ là ước tính hoặc chưa xác minh.
 > **Không có trong tài liệu:** secrets, API keys, private keys, tokens, mật khẩu, IP VM hoặc dữ liệu thị trường thô có bản quyền. Mọi ví dụ số liệu tính toán đều là **SYNTHETIC** (dữ liệu tổng hợp), có nhãn rõ ràng.
 
@@ -36,15 +37,15 @@ Hệ thống **không** tự động giao dịch, **không** có chức năng đ
 ### 1.2 Phiên bản và trạng thái production (thời điểm audit)
 | Thành phần | Phiên bản | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| Backend (FastAPI + workers) | **v0.9.0** (trước đó v0.8.0 vẫn được giữ để rollback) | ✅ LIVE | Verify run 45768036650: `current=v0.9.0`, `previous=v0.8.0`, `integrity_ok=true`, `problems=[]` |
-| Web Dashboard | Đi kèm backend v0.9.0 (`scanner/static/`) | ✅ LIVE | https://nst-nasdaq-scanner.duckdns.org (cần token) |
-| Android App | **0.4.0** (versionCode 400) | ✅ LIVE: đã cài trên điện thoại thật; chủ sở hữu xác nhận chạy tốt | Release `android-v0.4.0`. Thông báo nền chưa được xác nhận trên máy thật |
+| Backend (FastAPI + workers) | **v0.10.0** (v0.9.0 được giữ để rollback) | ✅ LIVE | Verify run 45805057487 (2026-11-26 10:51 UTC): `current=v0.10.0`, `previous=v0.9.0`, `integrity_ok=true`, `problems=[]` |
+| Web Dashboard | Đi kèm backend v0.10.0 (`scanner/static/`) | ✅ LIVE | https://nst-nasdaq-scanner.duckdns.org (cần token) |
+| Android App | **0.5.0** (versionCode 500) | ✅ LIVE: đã cài trên điện thoại thật; chủ sở hữu xác nhận chạy tốt | Release `android-v0.5.0`. Thông báo nền chưa được xác nhận trên máy thật |
 | Database schema | v2 (migration 0001 + 0002) | ✅ | `schema_version: 2` |
 | Daily collector + daily scan | v0.1.x logic, đã chạy 1 lần thật (phiên 25/11/2026) | ✅ LIVE | 3,160 mã yêu cầu / 3,160 OK / 0 lỗi |
 | Intraday scanner | Có code từ v0.1.0 | ⏳ PENDING-LIVE: **chưa chạy lần nào trên production** (`intraday.last_run = null`). Phiên thật đầu tiên là 27/11/2026 (đóng cửa sớm 13:00 ET) | Verify log |
 | Signal evaluation (hàng tuần) | v0.3.0+ | 🟨 CODE-ONLY: chưa có lần chạy production | Các bản ≥ v0.2.0 được deploy *sau* lần daily scan duy nhất |
 | Backtesting engine (hàng tuần) | v0.7.0+ | 🟨 CODE-ONLY: **chưa có kết quả production** | như trên |
-| Backup cục bộ + off-VM + restore drill | v0.4.0+ | ✅ LIVE | backup 33.4 MB (gz), `uploaded=true`, `restore_drill.ok=true` |
+| Backup cục bộ + off-VM + restore drill | v0.4.0+ | ✅ LIVE | backup 33.4 MB (gz) lúc 10:44 UTC, `uploaded=true`, `restore_drill.ok=true` |
 
 ### 1.3 Các phase
 | Phase | Nội dung | Trạng thái |
@@ -56,15 +57,15 @@ Hệ thống **không** tự động giao dịch, **không** có chức năng đ
 
 ### 1.4 Quy mô chức năng
 Kiểm kê theo bảng Feature Gap Matrix (§23, 60 nhóm chức năng):
-- **39 đã triển khai**, gồm:
+- **40 đã triển khai** (v0.10.0), gồm:
   - 15 đã chạy thật và được xác nhận vận hành;
-  - 14 đang chạy nhưng hiệu quả đầu tư **chưa kiểm định**;
+  - 15 đang chạy nhưng hiệu quả đầu tư **chưa kiểm định** (gồm cờ overextended mới);
   - 7 chưa kiểm chứng thực tế (intraday, thông báo nền…);
   - 3 có code nhưng chưa có kết quả production (evaluation, backtest, DR drill).
-- **20 chưa triển khai**: chủ yếu là hỗ trợ quyết định mua/bán, quản lý rủi ro và bối cảnh thị trường.
+- **19 chưa triển khai**: chủ yếu là hỗ trợ quyết định mua/bán, quản lý rủi ro và bối cảnh thị trường.
 - **1** vấn đề pháp lý mở: giấy phép dữ liệu Alpaca.
 
-Kiểm thử phần mềm: **175 test backend** và **32 unit test Android core** đều pass. Android lint/build pass trong CI. Các test này chỉ chứng minh phần mềm chạy đúng logic, **không** chứng minh tín hiệu có khả năng dự báo.
+Kiểm thử phần mềm: **179 test backend** và **32 unit test Android core** đều pass. Android lint/build pass trong CI. Các test này chỉ chứng minh phần mềm chạy đúng logic, **không** chứng minh tín hiệu có khả năng dự báo.
 
 ### 1.5 Điểm mạnh nhất
 1. **Kỷ luật dữ liệu**:
@@ -94,7 +95,8 @@ Kiểm thử phần mềm: **175 test backend** và **32 unit test Android core*
    - trong thử nghiệm synthetic (§26), kịch bản "đã tăng quá cao, nguy cơ mua đuổi" đạt **92.5/100**, điểm cao nhất; kịch bản "tích luỹ sớm" chỉ đạt 36 và **không** được chọn làm candidate.
 3. **Không có mô hình hỗ trợ quyết định**: không có trạng thái WATCH/BUY SETUP/EXIT/AVOID, không có điều kiện vô hiệu tín hiệu, không có tham chiếu stop/risk-reward.
 4. **Composite score không phân biệt hướng**: một cổ phiếu giảm mạnh có thể xếp hạng ngang cổ phiếu tăng mạnh. Daily candidates xếp theo RVOL, nên mã penny/thanh khoản thấp với RVOL rất cao có thể đứng đầu.
-5. **Intraday chỉ theo dõi 10 mã** chọn từ hôm trước. Mã bất ngờ tăng mạnh trong phiên sẽ bị bỏ sót hoàn toàn. Độ trễ thực tế từ lúc hình thành tín hiệu đến lúc tới điện thoại là **≥ 20–50 phút**.
+5. **Intraday chỉ theo dõi 10 mã** chọn từ hôm trước. Mã bất ngờ tăng mạnh trong phiên sẽ bị bỏ sót hoàn toàn. Độ trễ ước tính từ lúc hình thành tín hiệu đến lúc tới điện thoại là **≥ 20–50 phút**. Từ v0.10.0 độ trễ được ghi trên từng alert, nên sẽ có số đo thật sau phiên đầu tiên.
+   - *(Đã sửa ở v0.10.0)*: trước đây mỗi lần chạy chỉ xét nến 5 phút mới nhất, bỏ qua 2/3 số nến. Nay hệ thống xét mọi nến mới.
 6. **Thiếu bối cảnh**: không có QQQ/SPY, không có relative strength so với thị trường, không có lịch earnings, tin tức hay sector.
 
 ### 1.7 Giới hạn quan trọng
@@ -121,8 +123,10 @@ Kiểm thử phần mềm: **175 test backend** và **32 unit test Android core*
 
 ### 1.9 Việc phải làm trước khi tin vào tín hiệu (tóm tắt, chi tiết ở §25)
 1. **P0**: chạy backtest trên dữ liệu thật và công bố kết quả theo score band, signal và holding period, có chi phí. Lưu **point-in-time snapshot** các tín hiệu hằng ngày để có out-of-sample thật về sau.
-2. **P0**: tách score thành hai hướng (bullish/bearish) và thêm **cờ rủi ro "overextended / chase"** (khoảng cách tới SMA20 theo ATR, ROC5, MFI > 80, gap).
-3. **P0**: kiểm chứng intraday trong phiên thật. Đo độ trễ đầu-cuối.
+2. **P0**:
+   - tách score thành hai hướng (bullish/bearish);
+   - cờ "overextended" **đã có từ v0.10.0**, nhưng mới chỉ để thông tin và **ngưỡng 3 ATR cần hiệu chỉnh**: trong thử nghiệm synthetic nó cũng gắn cờ một breakout sạch sau giai đoạn tích luỹ, vì ATR lúc đó rất nhỏ (§26).
+3. **P0**: kiểm chứng intraday trong phiên thật (phiên đầu: 27/11/2026). Đo độ trễ đầu-cuối; phần đo ở backend đã có từ v0.10.0.
 4. **P1**:
    - thêm benchmark QQQ/SPY và relative strength;
    - thêm trạng thái phân tích (EARLY WATCH → CONFIRMED SETUP → EXTENDED → EXIT REVIEW / AVOID), mỗi trạng thái có điều kiện vô hiệu;
@@ -152,6 +156,7 @@ Kiểm thử phần mềm: **175 test backend** và **32 unit test Android core*
 | 12 | Momentum 15m (intraday) | C_t / C_{t−15′} − 1 (cùng phiên) | `indicators.py::momentum` | 5-min close | 15′ | — | ℝ |
 | 13 | Price acceleration | ROC5(d) − ROC5(d−5) | `signals.py::daily_signals` | close | 11 phiên | flag > 0.05 | ℝ |
 | 14 | SMA20 / Trend | C_d / mean(C 20 phiên trước) − 1 | `signals.py::daily_signals` | close | 20 | flag above/below | ℝ |
+| 14b | **Extension / Overextended** (v0.10.0) | (C_d − SMA20 của 20 phiên trước) / ATR14; `overextended_up` ≥ +3, `overextended_down` ≤ −3. **Không** vào score | `signals.py::daily_signals`, `OVEREXTENDED_ATR` | OHLC | 20 + 15 | ±3 ATR | ℝ (đơn vị ATR) |
 | 15 | ATR14 % | mean(TR 14 phiên gần nhất, gồm d) / C_d; TR = max(H−L, \|H−C₋₁\|, \|L−C₋₁\|) | `signals.py::atr` | OHLC | 15 bars | backtest bucket | ≥ 0 |
 | 16 | Gap up/down | O_d / C_{d−1} − 1 | `signals.py::gap_pct` | O, C | 1 | ≥ +3% / ≤ −3% | ℝ |
 | 17 | Breakout (daily) | C_d > max(H 20 phiên trước) / C_d < min(L 20 phiên trước) | `signals.py::daily_signals` | OHLC | 20 | boolean | bool |
@@ -183,6 +188,7 @@ Ghi chú về hai cách tính VWAP: overlay VWAP trên chart Android (`core/Char
 | ROC5 / Momentum 15m | Đà giá ngắn hạn | đảo chiều sau tin | — | Không (chỉ hiển thị/sort) | — | ⬜ | unit test |
 | Price accel | Đà đang tăng tốc | mean reversion | — | Không | — | ⬜ | unit test |
 | SMA20 trend | Trên/dưới trung bình 20 ngày | sideway | — | Không | — | ⬜ | unit test |
+| Extension (ATR) | Giá đã "kéo" xa trung bình bao nhiêu lần biến động; ≥ 3 nghĩa là nguy cơ mua đuổi | **Sau tích luỹ chặt, ATR rất nhỏ nên breakout sạch cũng ≥ 3** (§26, kịch bản #2) | ATR nhỏ hoặc mã mới | Không (chỉ thông tin) | — | Cảnh báo "Stretched" trên app | unit test; backtest đo `overextended_up` |
 | ATR14% | Biến động trung bình | — | sau split | Không | — | ⬜ (có thể dùng cho stop tham chiếu) | unit test |
 | Gap | Khoảng trống qua đêm | split, tin | — | Không | — | ⬜ | unit test |
 | Breakout | Đóng cửa vượt đỉnh/đáy 20 phiên | **failed breakout** (không có xác nhận phiên sau) | thanh khoản thấp | Score 15 (theo hướng) | — | ⬜ | unit test |
@@ -234,7 +240,7 @@ d = dấu của biến động hôm nay (+1 nếu change ≥ 0, ngược lại �
   - Close location và CMF đều dựa trên MFM. Move và breakout cùng phản ánh biến động hôm nay.
   - Backtest có phát hiện cặp tương quan |ρ| ≥ 0.8, nhưng chưa có kết quả.
 - **Volume chiếm trọng số quá lớn?** Có: 45 điểm volume + 5 thanh khoản.
-- **Điểm cao chỉ phản ánh cổ phiếu đã tăng mạnh?** **Có, theo cấu trúc:**
+- **Điểm cao chỉ phản ánh cổ phiếu đã tăng mạnh?** **Có, theo cấu trúc.** Từ v0.10.0 có cờ `overextended` hiển thị song song, nhưng score không đổi:
   - Move (15) và breakout (15) chỉ có sau khi giá đã chạy.
   - Không có thành phần nào phạt "quá xa SMA20/ATR", "MFI > 80" hay "ROC5 quá lớn".
   - Kịch bản synthetic #3 (§26): mã đã tăng ~44% trong 5 phiên và +12% hôm nay đạt **92.47**, cao nhất.
@@ -277,7 +283,7 @@ d = dấu của biến động hôm nay (+1 nếu change ≥ 0, ngược lại �
 | VWAP reclaim | ⬜ | Có VWAP và `price_vs_vwap`, không có logic "reclaim" | 5-min (chỉ top 10) | 20–50′ | Universe nhỏ | Hạn chế (chỉ 60 ngày intraday) | Cờ: dưới VWAP → trên VWAP với spike |
 | Trend continuation | ⬜ | trend vs SMA20 | daily | — | — | Có | SMA20 > SMA50, higher lows |
 | Momentum exhaustion | ⬜ | MFI ≥ 80 chỉ hiển thị | daily | — | — | Có | MFI > 85 + ROC5 > 3 ATR + volume giảm |
-| Overextended price | ⬜ **(thiếu nghiêm trọng)** | Không có. Score còn **thưởng** cho mã đã tăng mạnh | daily | — | Kịch bản #3 đạt 92.5 điểm | Có | `extension_atr = (C − SMA20)/ATR14`; cảnh báo > 3 |
+| Overextended price | 🟦 **v0.10.0: cờ thông tin** | `extension_atr = (C − SMA20)/ATR14`; ≥ 3 thì gắn nhãn "Stretched" trên app. Score **vẫn thưởng** mã đã tăng mạnh (kịch bản #3 vẫn 92.5 điểm) | daily | sau đóng cửa | Ngưỡng 3 ATR bắt cả breakout sạch sau tích luỹ chặt (kịch bản #2: 4.4 ATR) | Có (flag `overextended_up` trong backtest) | Hiệu chỉnh ngưỡng theo backtest; kết hợp ROC5/ATR, MFI; ATR dài hơn (ATR50) |
 | Distribution | 🟦 một phần | close location ≤ −0.5 + volume cao (flag `sell_pressure_est`), CMF âm | daily | — | Không có logic gộp | Có | Ngày volume cao đóng cửa yếu ≥ 3 lần/10 phiên |
 | Pump-and-dump risk | ⬜ | Chỉ nhãn `low_price` (< $2) và `low_liquidity` cho alert | daily + (lý tưởng) tin tức, float | — | Không có float/share count | Một phần | Cờ: giá < $5, dollar vol < $2M, RVOL > 10, move > 30%, gap > 20% |
 
@@ -303,7 +309,7 @@ Không có trạng thái nào trong danh sách yêu cầu được triển khai.
 | POTENTIAL BUY SETUP | ⬜ | Làm được, cần kiểm định |
 | CONFIRMED BUY SETUP | ⬜ | Làm được (xác nhận phiên sau), cần kiểm định |
 | HOLD / MONITOR | ⬜ | Cần biết người dùng đang nắm mã nào (watchlist có thể dùng làm proxy) |
-| TAKE-PROFIT REVIEW | ⬜ | Làm được (extension_atr, MFI) |
+| TAKE-PROFIT REVIEW | ⬜ | Làm được: extension_atr đã có từ v0.10.0, cộng MFI |
 | EXIT / SELL REVIEW | ⬜ | Làm được (đóng cửa dưới SMA20, failed breakout, distribution) |
 | AVOID | ⬜ | Làm được (pump risk, thanh khoản thấp, overextended) |
 | INSUFFICIENT DATA | 🟦 một phần | Hệ thống trả `None` và `coverage`, nhưng không gắn nhãn trạng thái |
@@ -314,7 +320,7 @@ Không có trạng thái nào trong danh sách yêu cầu được triển khai.
 |---|---|
 | Sắp hình thành cơ hội | ⬜ |
 | Đang breakout | 🟦 có cờ `breakout_up` (chưa xác nhận) |
-| Đã tăng quá cao | ⬜ (score còn thưởng) |
+| Đã tăng quá cao | 🟦 cờ `overextended_up` (v0.10.0, chỉ thông tin, chưa kiểm định); score vẫn thưởng |
 | Đang mất động lượng | ⬜ (có price_acceleration, chưa có logic) |
 | Tín hiệu phân phối | 🟦 rời rạc (CL, CMF) |
 | Nguy cơ đảo chiều | ⬜ |
@@ -336,7 +342,7 @@ Không có trạng thái nào trong danh sách yêu cầu được triển khai.
 | Spread risk | ⛔ | Cần dữ liệu quote (NBBO). Gói Basic: realtime chỉ IEX; **chưa kiểm tra** quote lịch sử SIP có được phép hay không |
 | False breakout risk | ⬜ | Có (thống kê failed breakout theo mã/nhóm) |
 | Low-volume risk | 🟦 nhãn `low_liquidity` (bar volume < 5,000) cho alert intraday | Có |
-| Overextended price | ⬜ | Có |
+| Overextended price | 🟦 cờ thông tin (v0.10.0) | Hiệu chỉnh ngưỡng |
 | Penny stock | 🟦 giá < $1 không eligible; < $2 thì nhãn `low_price` (alert) | Có |
 | Pump-and-dump warning | ⬜ | Một phần (không có float, tin tức) |
 | Earnings risk | ⛔ với nguồn hiện tại | Cần lịch earnings (§14) |
@@ -381,7 +387,7 @@ Không có trạng thái nào trong danh sách yêu cầu được triển khai.
 | Thành phần | Trạng thái |
 |---|---|
 | Signal evaluation (`evaluate.py`, v0.3.0) | 🟨 Code + test; **chưa có lần chạy production** |
-| Backtest engine (`backtest.py`, v0.7.0, ENGINE_VERSION "1") | 🟨 Code + 11 test; **chưa có kết quả trên dữ liệu thật** |
+| Backtest engine (`backtest.py`, v0.7.0; **ENGINE_VERSION "2" từ v0.10.0**) | 🟨 Code + 13 test; **chưa có kết quả trên dữ liệu thật** |
 | Lịch chạy | Hằng tuần sau daily scan. Lần đầu dự kiến ở lần daily kế tiếp (26/11 17:35 ET hoặc 27/11), tuỳ việc có phiên mới để scan |
 | Dashboards | ✅ Web tab "Backtesting", Android "Backtesting" (0.3.0+). Hiển thị "chưa có kết quả" cho tới khi engine chạy |
 
@@ -420,7 +426,7 @@ Engine **đã tính được** tất cả các chỉ số này (code + test synt
   - mua (long) top N = 5 **daily candidates xếp theo composite score**, cohort **không chồng lấn** mỗi `hold` = 5 phiên; không có candidate thì giữ tiền mặt (0%);
   - kết quả: equity curve, total return, max drawdown, Sharpe/Sortino annualised (khi ≥ 8 kỳ);
   - benchmark: trung bình mọi mã eligible cùng phiên;
-  - ⚠ **Lỗi thiết kế:** candidates gồm cả mã **giảm mạnh** (\|move\| ≥ 3%), và score không phân biệt hướng. Vì vậy chiến lược có thể "mua" mã vừa giảm 10%. Kết quả strategy hiện tại trộn hai giả thuyết ngược nhau (momentum và mean reversion). Cần tách hướng trước khi diễn giải (§24, §25).
+  - **Engine v2 (v0.10.0):** chỉ mua candidate có biến động **tăng** trong ngày tín hiệu. Engine v1 mua cả mã giảm mạnh, vì score không phân biệt hướng, làm trộn hai giả thuyết momentum và mean reversion; lỗi này đã được sửa. Candidate giảm vẫn được đo trong signal evaluation.
 - **Daily vs Intraday:** chỉ daily. **Intraday backtest ⬜** (lịch sử 5-min ≤ 60 ngày, chỉ 10 mã).
 
 ### 15.4 Bias và giới hạn
@@ -448,33 +454,33 @@ Hai phân tích được tách riêng trong code và báo cáo.
 **Vì sao dùng dữ liệu synthetic:**
 - Dữ liệu SIP thật nằm trên VM. Gói review **không** được chứa dữ liệu thị trường có bản quyền, và Claude không truy cập được DB production (không có token trong sandbox).
 - Vì vậy 5 ví dụ dưới đây là **dữ liệu SYNTHETIC**: chuỗi 21 phiên OHLCV được dựng có chủ đích bằng script `docs/review/scenarios.py` (mã giả "SYN"; chạy lại được: `python docs/review/scenarios.py` từ gốc repo).
-- Chúng được chạy qua **đúng code production**: `scanner.scan.metrics_for_session`, `is_eligible`, `is_candidate` và `scanner.backtest.signal_flags` (commit `e8b9915`).
+- Chúng được chạy qua **đúng code production**: `scanner.scan.metrics_for_session`, `is_eligible`, `is_candidate` và `scanner.backtest.signal_flags` (commit `66f4ada`, v0.10.0).
 - Mọi giá trị dưới đây do hệ thống **thực sự tính ra**. **Không có kết quả lịch sử (historical outcome)** vì dữ liệu là synthetic.
 
 **Trường không có trong daily:**
 - A/D chỉ tính cho intraday (trong phiên). Ở daily: "—".
 - Volume spike là chỉ số intraday. Ở daily, dùng z-score thay thế.
 
-| # | Kịch bản (synthetic) | Giá | Volume | RVOL | z-score | Pressure est. (CL) | ROC5 | CMF20 | MFI14 | Score (hướng) | Candidate? | Ghi chú tính toán |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | Tích luỹ yên lặng, tín hiệu sớm | 19.95 | 1,200,000 | 1.61 | 3.66 | +0.83 | +1.5% | −0.02 | 35.5 | **36.27** (up) | **Không** (move 2% < 3%) | consolidating, range/ATR 1.94 |
-| 2 | Đang breakout | 32.40 | 3,600,000 | 4.41 | 49.4 | +0.77 | +7.1% | +0.18 | 71.1 | **83.33** (up) | Có | breakout_up, after_consolidation |
-| 3 | Tăng mạnh, nguy cơ mua đuổi | 16.28 | 6,000,000 | 4.08 | 6.08 | +0.82 | **+44.0%** | +0.46 | **83.6** | **92.47** (up), cao nhất | Có | trend vs SMA20 **+54%**, range/ATR 8.3, gap +3% |
-| 4 | Volume spike không đáng tin (giá thấp, thanh khoản kém) | **1.01** | 2,400,000 | **18.36** | 45.3 | −0.46 | +5.5% | −0.32 | 76.7 | **59.70** (up) | Có (RVOL cao nhất, nên **hạng 1** trong rank theo RVOL) | avg20 $ volume **$129,716** |
-| 5 | Mất động lượng / phân phối | 52.61 | 2,700,000 | 2.94 | 23.0 | **−0.91** | −2.2% | +0.11 | 63.2 | **48.90** (down) | Có (move −4.2%) | price accel −5.5%, sell_pressure_est |
+| # | Kịch bản (synthetic) | Giá | Volume | RVOL | z-score | Pressure est. (CL) | ROC5 | CMF20 | MFI14 | Extension (ATR), v0.10.0 | Score (hướng) | Candidate? | Ghi chú tính toán |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Tích luỹ yên lặng, tín hiệu sớm | 19.95 | 1,200,000 | 1.61 | 3.66 | +0.83 | +1.5% | −0.02 | 35.5 | 1.14 | **36.27** (up) | **Không** (move 2% < 3%) | consolidating, range/ATR 1.94 |
+| 2 | Đang breakout | 32.40 | 3,600,000 | 4.41 | 49.4 | +0.77 | +7.1% | +0.18 | 71.1 | **4.43 → "Stretched"** | **83.33** (up) | Có | breakout_up, after_consolidation; ATR14 chỉ 1.5% nên cờ overextended bật |
+| 3 | Tăng mạnh, nguy cơ mua đuổi | 16.28 | 6,000,000 | 4.08 | 6.08 | +0.82 | **+44.0%** | +0.46 | **83.6** | **9.34 → "Stretched"** | **92.47** (up), cao nhất | Có | trend vs SMA20 **+54%**, range/ATR 8.3, gap +3% |
+| 4 | Volume spike không đáng tin (giá thấp, thanh khoản kém) | **1.01** | 2,400,000 | **18.36** | 45.3 | −0.46 | +5.5% | −0.32 | 76.7 | 0.28 | **59.70** (up) | Có (RVOL cao nhất, nên **hạng 1** trong rank theo RVOL) | avg20 $ volume **$129,716** |
+| 5 | Mất động lượng / phân phối | 52.61 | 2,700,000 | 2.94 | 23.0 | **−0.91** | −2.2% | +0.11 | 63.2 | 0.28 | **48.90** (down) | Có (move −4.2%) | price accel −5.5%, sell_pressure_est |
 
 ### Giải thích từng ví dụ
 | # | Hệ thống giải thích được gì | Rủi ro thực tế | Trạng thái phân tích *nên* có (đề xuất, hệ thống **chưa có**) | Điều kiện vô hiệu (đề xuất) |
 |---|---|---|---|---|
 | 1 | Flags: `unusual_volume_z3`, `buy_pressure_est`, `after_consolidation`, `above_sma20`. **Không** vào danh sách candidate, score thấp | Có thể chỉ là nhiễu | EARLY WATCH | Đóng cửa dưới đáy vùng tích luỹ |
-| 2 | 11 flags, gồm breakout_up, cmf_pos, volume_accel_ge_2 | Breakout 1 ngày có thể thất bại; vào lệnh ở open hôm sau có thể sau gap | WAIT FOR CONFIRMATION (cần phiên sau giữ trên mức breakout) | Đóng cửa lại dưới đỉnh 20 phiên cũ |
-| 3 | 12 flags, gồm mfi_ge_80, gap_up. **Score cao nhất, không có cảnh báo nào về mua đuổi** | Mua đỉnh; mean reversion | TAKE-PROFIT REVIEW / AVOID NEW ENTRY | — |
+| 2 | 12 flags, gồm breakout_up, cmf_pos, volume_accel_ge_2, **và overextended_up**: cờ bắt nhầm vì ATR nhỏ sau tích luỹ | Breakout 1 ngày có thể thất bại; vào lệnh ở open hôm sau có thể sau gap | WAIT FOR CONFIRMATION (cần phiên sau giữ trên mức breakout) | Đóng cửa lại dưới đỉnh 20 phiên cũ |
+| 3 | 13 flags, gồm mfi_ge_80, gap_up, **overextended_up (v0.10.0, nhãn "Stretched")**. Score vẫn cao nhất | Mua đỉnh; mean reversion | TAKE-PROFIT REVIEW / AVOID NEW ENTRY | — |
 | 4 | Candidate, RVOL 18× nên đứng đầu. Nếu là alert sẽ có nhãn `low_price` (< $2). CMF âm, CL âm | Pump-and-dump, spread lớn, khó thoát lệnh | AVOID | — |
 | 5 | Flags: `sell_pressure_est`, `unusual_volume_z3`; score hướng "down" 48.9; **vẫn nằm trong cùng danh sách candidate với mã tăng** | Phân phối, đảo chiều | EXIT / SELL REVIEW (nếu đang nắm giữ) | Đóng cửa trên đỉnh phiên phân phối |
 
 **Bài học từ 5 ví dụ:**
 1. Score đo **cường độ sự kiện đã xảy ra**.
-2. Score ưu tiên kịch bản mua đuổi (#3) hơn breakout sạch (#2).
+2. Score ưu tiên kịch bản mua đuổi (#3) hơn breakout sạch (#2). Cờ overextended mới (v0.10.0) bắt đúng #3 nhưng cũng bắt nhầm #2, nên ngưỡng cần hiệu chỉnh.
 3. Kịch bản sớm (#1) bị bỏ qua.
 4. Mã rác (#4) xếp hạng 1 theo RVOL.
 5. Mã đang phân phối (#5) vẫn là "candidate".
@@ -487,11 +493,11 @@ Dữ liệu đầy đủ (JSON từng kịch bản, gồm mọi component): Ph�
 
 ### Phụ lục C. Kết quả 5 kịch bản SYNTHETIC (output của `docs/review/scenarios.py`)
 ```json
-{"scenario": "1_quiet_accumulation", "price": 19.9467, "volume": 1200000, "rvol": 1.6145, "avg20_volume": 743268.9, "change_pct": 0.02, "close_location": 0.8333, "cmf20": -0.0184, "mfi14": 35.477, "eligible": true, "candidate": false, "volume_z": 3.6591, "volume_acceleration": 1.3768, "roc5": 0.0151, "price_acceleration": 0.0196, "breakout_up": false, "breakout_down": false, "consolidating": true, "consolidation_range_atr": 1.9414, "trend_vs_sma20": 0.0114, "atr14_pct": 0.0099, "gap_pct": 0.0, "avg20_dollar_volume": 14645336.6837, "score": 36.27, "direction": "up", "components": {"rvol": 8.07, "unusual_volume": 9.15, "move": 3.0, "close_location": 9.17, "breakout": 0.0, "volume_acceleration": 1.88, "money_flow": 0.0, "liquidity": 5}, "coverage": 1.0, "flags": ["unusual_volume_z3", "buy_pressure_est", "after_consolidation", "above_sma20"]}
-{"scenario": "2_breakout", "price": 32.3995, "volume": 3600000, "rvol": 4.4059, "avg20_volume": 817091.8, "change_pct": 0.0726, "close_location": 0.7692, "cmf20": 0.1767, "mfi14": 71.0945, "eligible": true, "candidate": true, "volume_z": 49.4316, "volume_acceleration": 2.1341, "roc5": 0.0707, "price_acceleration": 0.0686, "breakout_up": true, "breakout_down": false, "consolidating": true, "consolidation_range_atr": 1.2759, "trend_vs_sma20": 0.0725, "atr14_pct": 0.0153, "gap_pct": 0.0, "avg20_dollar_volume": 24685787.9892, "score": 83.33, "direction": "up", "components": {"rvol": 22.03, "unusual_volume": 10.0, "move": 10.89, "close_location": 8.85, "breakout": 15, "volume_acceleration": 5.67, "money_flow": 5.89, "liquidity": 5}, "coverage": 1.0, "flags": ["daily_candidate", "rvol_ge_3", "unusual_volume_z3", "volume_accel_ge_2", "buy_pressure_est", "momentum_up_5pct", "price_accel_pos", "cmf_pos", "breakout_up", "after_consolidation", "above_sma20"]}
-{"scenario": "3_overextended_chase_risk", "price": 16.2767, "volume": 6000000, "rvol": 4.0824, "avg20_volume": 1469733.45, "change_pct": 0.12, "close_location": 0.8182, "cmf20": 0.46, "mfi14": 83.6238, "eligible": true, "candidate": true, "volume_z": 6.0759, "volume_acceleration": 2.5931, "roc5": 0.4399, "price_acceleration": 0.274, "breakout_up": true, "breakout_down": false, "consolidating": false, "consolidation_range_atr": 8.2858, "trend_vs_sma20": 0.5439, "atr14_pct": 0.0377, "gap_pct": 0.03, "avg20_dollar_volume": 16407706.9179, "score": 92.47, "direction": "up", "components": {"rvol": 20.41, "unusual_volume": 10.0, "move": 15.0, "close_location": 9.09, "breakout": 15, "volume_acceleration": 7.97, "money_flow": 10.0, "liquidity": 5}, "coverage": 1.0, "flags": ["daily_candidate", "rvol_ge_3", "unusual_volume_z3", "volume_accel_ge_2", "buy_pressure_est", "momentum_up_5pct", "price_accel_pos", "cmf_pos", "mfi_ge_80", "breakout_up", "gap_up", "above_sma20"]}
-{"scenario": "4_unreliable_spike_low_price", "price": 1.013, "volume": 2400000, "rvol": 18.3572, "avg20_volume": 130739.05, "change_pct": 0.08, "close_location": -0.4595, "cmf20": -0.322, "mfi14": 76.7139, "eligible": true, "candidate": true, "volume_z": 45.2701, "volume_acceleration": 6.8861, "roc5": 0.0554, "price_acceleration": 0.0518, "breakout_up": false, "breakout_down": false, "consolidating": true, "consolidation_range_atr": 1.1504, "trend_vs_sma20": 0.0176, "atr14_pct": 0.0624, "gap_pct": 0.0, "avg20_dollar_volume": 129716.4351, "score": 59.7, "direction": "up", "components": {"rvol": 25.0, "unusual_volume": 10.0, "move": 12.0, "close_location": 2.7, "breakout": 0.0, "volume_acceleration": 10.0, "money_flow": 0.0, "liquidity": 0.0}, "coverage": 1.0, "flags": ["daily_candidate", "rvol_ge_3", "unusual_volume_z3", "volume_accel_ge_2", "momentum_up_5pct", "price_accel_pos", "cmf_neg", "after_consolidation", "above_sma20"]}
-{"scenario": "5_distribution_momentum_loss", "price": 52.6082, "volume": 2700000, "rvol": 2.9428, "avg20_volume": 917507.85, "change_pct": -0.042, "close_location": -0.9143, "cmf20": 0.1066, "mfi14": 63.2459, "eligible": true, "candidate": true, "volume_z": 22.9904, "volume_acceleration": 1.6622, "roc5": -0.0217, "price_acceleration": -0.0553, "breakout_up": false, "breakout_down": false, "consolidating": false, "consolidation_range_atr": 3.5283, "trend_vs_sma20": 0.0051, "atr14_pct": 0.0179, "gap_pct": 0.01, "avg20_dollar_volume": 48017669.197, "score": 48.9, "direction": "down", "components": {"rvol": 14.71, "unusual_volume": 10.0, "move": 6.3, "close_location": 9.57, "breakout": 0.0, "volume_acceleration": 3.31, "money_flow": 0.0, "liquidity": 5}, "coverage": 1.0, "flags": ["daily_candidate", "unusual_volume_z3", "sell_pressure_est", "cmf_pos", "above_sma20"]}
+{"scenario": "1_quiet_accumulation", "price": 19.9467, "volume": 1200000, "rvol": 1.6145, "avg20_volume": 743268.9, "change_pct": 0.02, "close_location": 0.8333, "cmf20": -0.0184, "mfi14": 35.477, "eligible": true, "candidate": false, "volume_z": 3.6591, "volume_acceleration": 1.3768, "roc5": 0.0151, "price_acceleration": 0.0196, "breakout_up": false, "breakout_down": false, "consolidating": true, "consolidation_range_atr": 1.9414, "trend_vs_sma20": 0.0114, "atr14_pct": 0.0099, "gap_pct": 0.0, "avg20_dollar_volume": 14645336.6837, "extension_atr": 1.1372, "overextended_up": false, "score": 36.27, "direction": "up", "components": {"rvol": 8.07, "unusual_volume": 9.15, "move": 3.0, "close_location": 9.17, "breakout": 0.0, "volume_acceleration": 1.88, "money_flow": 0.0, "liquidity": 5}, "coverage": 1.0, "flags": ["unusual_volume_z3", "buy_pressure_est", "after_consolidation", "above_sma20"]}
+{"scenario": "2_breakout", "price": 32.3995, "volume": 3600000, "rvol": 4.4059, "avg20_volume": 817091.8, "change_pct": 0.0726, "close_location": 0.7692, "cmf20": 0.1767, "mfi14": 71.0945, "eligible": true, "candidate": true, "volume_z": 49.4316, "volume_acceleration": 2.1341, "roc5": 0.0707, "price_acceleration": 0.0686, "breakout_up": true, "breakout_down": false, "consolidating": true, "consolidation_range_atr": 1.2759, "trend_vs_sma20": 0.0725, "atr14_pct": 0.0153, "gap_pct": 0.0, "avg20_dollar_volume": 24685787.9892, "extension_atr": 4.4257, "overextended_up": true, "score": 83.33, "direction": "up", "components": {"rvol": 22.03, "unusual_volume": 10.0, "move": 10.89, "close_location": 8.85, "breakout": 15, "volume_acceleration": 5.67, "money_flow": 5.89, "liquidity": 5}, "coverage": 1.0, "flags": ["daily_candidate", "rvol_ge_3", "unusual_volume_z3", "volume_accel_ge_2", "buy_pressure_est", "momentum_up_5pct", "price_accel_pos", "cmf_pos", "breakout_up", "after_consolidation", "overextended_up", "above_sma20"]}
+{"scenario": "3_overextended_chase_risk", "price": 16.2767, "volume": 6000000, "rvol": 4.0824, "avg20_volume": 1469733.45, "change_pct": 0.12, "close_location": 0.8182, "cmf20": 0.46, "mfi14": 83.6238, "eligible": true, "candidate": true, "volume_z": 6.0759, "volume_acceleration": 2.5931, "roc5": 0.4399, "price_acceleration": 0.274, "breakout_up": true, "breakout_down": false, "consolidating": false, "consolidation_range_atr": 8.2858, "trend_vs_sma20": 0.5439, "atr14_pct": 0.0377, "gap_pct": 0.03, "avg20_dollar_volume": 16407706.9179, "extension_atr": 9.3391, "overextended_up": true, "score": 92.47, "direction": "up", "components": {"rvol": 20.41, "unusual_volume": 10.0, "move": 15.0, "close_location": 9.09, "breakout": 15, "volume_acceleration": 7.97, "money_flow": 10.0, "liquidity": 5}, "coverage": 1.0, "flags": ["daily_candidate", "rvol_ge_3", "unusual_volume_z3", "volume_accel_ge_2", "buy_pressure_est", "momentum_up_5pct", "price_accel_pos", "cmf_pos", "mfi_ge_80", "breakout_up", "gap_up", "overextended_up", "above_sma20"]}
+{"scenario": "4_unreliable_spike_low_price", "price": 1.013, "volume": 2400000, "rvol": 18.3572, "avg20_volume": 130739.05, "change_pct": 0.08, "close_location": -0.4595, "cmf20": -0.322, "mfi14": 76.7139, "eligible": true, "candidate": true, "volume_z": 45.2701, "volume_acceleration": 6.8861, "roc5": 0.0554, "price_acceleration": 0.0518, "breakout_up": false, "breakout_down": false, "consolidating": true, "consolidation_range_atr": 1.1504, "trend_vs_sma20": 0.0176, "atr14_pct": 0.0624, "gap_pct": 0.0, "avg20_dollar_volume": 129716.4351, "extension_atr": 0.278, "overextended_up": false, "score": 59.7, "direction": "up", "components": {"rvol": 25.0, "unusual_volume": 10.0, "move": 12.0, "close_location": 2.7, "breakout": 0.0, "volume_acceleration": 10.0, "money_flow": 0.0, "liquidity": 0.0}, "coverage": 1.0, "flags": ["daily_candidate", "rvol_ge_3", "unusual_volume_z3", "volume_accel_ge_2", "momentum_up_5pct", "price_accel_pos", "cmf_neg", "after_consolidation", "above_sma20"]}
+{"scenario": "5_distribution_momentum_loss", "price": 52.6082, "volume": 2700000, "rvol": 2.9428, "avg20_volume": 917507.85, "change_pct": -0.042, "close_location": -0.9143, "cmf20": 0.1066, "mfi14": 63.2459, "eligible": true, "candidate": true, "volume_z": 22.9904, "volume_acceleration": 1.6622, "roc5": -0.0217, "price_acceleration": -0.0553, "breakout_up": false, "breakout_down": false, "consolidating": false, "consolidation_range_atr": 3.5283, "trend_vs_sma20": 0.0051, "atr14_pct": 0.0179, "gap_pct": 0.01, "avg20_dollar_volume": 48017669.197, "extension_atr": 0.2816, "overextended_up": false, "score": 48.9, "direction": "down", "components": {"rvol": 14.71, "unusual_volume": 10.0, "move": 6.3, "close_location": 9.57, "breakout": 0.0, "volume_acceleration": 3.31, "money_flow": 0.0, "liquidity": 5}, "coverage": 1.0, "flags": ["daily_candidate", "unusual_volume_z3", "sell_pressure_est", "cmf_pos", "above_sma20"]}
 ```
 
 ### Phụ lục H. Cấu hình ranking hiện tại (không có secrets)

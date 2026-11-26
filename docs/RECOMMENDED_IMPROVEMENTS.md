@@ -2,8 +2,9 @@
 
 *Feature gap matrix, điểm yếu nghiêm trọng, lộ trình cải tiến và mức sẵn sàng AI/ML.*
 
-> **Thời điểm audit:** 2026-11-26, khoảng 19:00–21:00 NZDT (06:00–08:00 UTC; thị trường Mỹ đóng cửa, 26/11 là ngày lễ Thanksgiving).
-> **Commit được audit:** `master` @ `e8b9915` (sau PR #21). Backend production **v0.9.0**, Android **0.4.0**.
+> **Thời điểm audit:** lần 1: 2026-11-26 19:00–21:00 NZDT (v0.9.0). **Cập nhật lần 2: 2026-11-27 ~00:00 NZDT (2026-11-26 ~11:00 UTC)**. Thị trường Mỹ đóng cửa; 26/11 là ngày lễ Thanksgiving.
+> **Commit được audit:** `master` @ `66f4ada` (sau PR #24). Backend production **v0.10.0**, Android **0.5.0** (chủ sở hữu xác nhận đã cài trên điện thoại thật, chạy tốt).
+> **Thay đổi từ lần 1 sang lần 2** (PR #23): intraday đánh giá mọi nến 5 phút; alert ghi độ trễ; cờ `overextended` (chỉ thông tin); chiến lược backtest chỉ mua mã tăng (engine v2). Các mục bị ảnh hưởng ghi chú "(cập nhật v0.10.0)".
 > **Người thực hiện:** Claude (AI agent đã xây dựng hệ thống). Vì người audit cũng là người xây dựng, mọi kết luận đều gắn với bằng chứng (file, hàm, GitHub Actions run, log). Những gì chưa đo được thì ghi rõ là ước tính hoặc chưa xác minh.
 > **Không có trong tài liệu:** secrets, API keys, private keys, tokens, mật khẩu, IP VM hoặc dữ liệu thị trường thô có bản quyền. Mọi ví dụ số liệu tính toán đều là **SYNTHETIC** (dữ liệu tổng hợp), có nhãn rõ ràng.
 
@@ -36,15 +37,15 @@ Hệ thống **không** tự động giao dịch, **không** có chức năng đ
 ### 1.2 Phiên bản và trạng thái production (thời điểm audit)
 | Thành phần | Phiên bản | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| Backend (FastAPI + workers) | **v0.9.0** (trước đó v0.8.0 vẫn được giữ để rollback) | ✅ LIVE | Verify run 45768036650: `current=v0.9.0`, `previous=v0.8.0`, `integrity_ok=true`, `problems=[]` |
-| Web Dashboard | Đi kèm backend v0.9.0 (`scanner/static/`) | ✅ LIVE | https://nst-nasdaq-scanner.duckdns.org (cần token) |
-| Android App | **0.4.0** (versionCode 400) | ✅ LIVE: đã cài trên điện thoại thật; chủ sở hữu xác nhận chạy tốt | Release `android-v0.4.0`. Thông báo nền chưa được xác nhận trên máy thật |
+| Backend (FastAPI + workers) | **v0.10.0** (v0.9.0 được giữ để rollback) | ✅ LIVE | Verify run 45805057487 (2026-11-26 10:51 UTC): `current=v0.10.0`, `previous=v0.9.0`, `integrity_ok=true`, `problems=[]` |
+| Web Dashboard | Đi kèm backend v0.10.0 (`scanner/static/`) | ✅ LIVE | https://nst-nasdaq-scanner.duckdns.org (cần token) |
+| Android App | **0.5.0** (versionCode 500) | ✅ LIVE: đã cài trên điện thoại thật; chủ sở hữu xác nhận chạy tốt | Release `android-v0.5.0`. Thông báo nền chưa được xác nhận trên máy thật |
 | Database schema | v2 (migration 0001 + 0002) | ✅ | `schema_version: 2` |
 | Daily collector + daily scan | v0.1.x logic, đã chạy 1 lần thật (phiên 25/11/2026) | ✅ LIVE | 3,160 mã yêu cầu / 3,160 OK / 0 lỗi |
 | Intraday scanner | Có code từ v0.1.0 | ⏳ PENDING-LIVE: **chưa chạy lần nào trên production** (`intraday.last_run = null`). Phiên thật đầu tiên là 27/11/2026 (đóng cửa sớm 13:00 ET) | Verify log |
 | Signal evaluation (hàng tuần) | v0.3.0+ | 🟨 CODE-ONLY: chưa có lần chạy production | Các bản ≥ v0.2.0 được deploy *sau* lần daily scan duy nhất |
 | Backtesting engine (hàng tuần) | v0.7.0+ | 🟨 CODE-ONLY: **chưa có kết quả production** | như trên |
-| Backup cục bộ + off-VM + restore drill | v0.4.0+ | ✅ LIVE | backup 33.4 MB (gz), `uploaded=true`, `restore_drill.ok=true` |
+| Backup cục bộ + off-VM + restore drill | v0.4.0+ | ✅ LIVE | backup 33.4 MB (gz) lúc 10:44 UTC, `uploaded=true`, `restore_drill.ok=true` |
 
 ### 1.3 Các phase
 | Phase | Nội dung | Trạng thái |
@@ -56,15 +57,15 @@ Hệ thống **không** tự động giao dịch, **không** có chức năng đ
 
 ### 1.4 Quy mô chức năng
 Kiểm kê theo bảng Feature Gap Matrix (§23, 60 nhóm chức năng):
-- **39 đã triển khai**, gồm:
+- **40 đã triển khai** (v0.10.0), gồm:
   - 15 đã chạy thật và được xác nhận vận hành;
-  - 14 đang chạy nhưng hiệu quả đầu tư **chưa kiểm định**;
+  - 15 đang chạy nhưng hiệu quả đầu tư **chưa kiểm định** (gồm cờ overextended mới);
   - 7 chưa kiểm chứng thực tế (intraday, thông báo nền…);
   - 3 có code nhưng chưa có kết quả production (evaluation, backtest, DR drill).
-- **20 chưa triển khai**: chủ yếu là hỗ trợ quyết định mua/bán, quản lý rủi ro và bối cảnh thị trường.
+- **19 chưa triển khai**: chủ yếu là hỗ trợ quyết định mua/bán, quản lý rủi ro và bối cảnh thị trường.
 - **1** vấn đề pháp lý mở: giấy phép dữ liệu Alpaca.
 
-Kiểm thử phần mềm: **175 test backend** và **32 unit test Android core** đều pass. Android lint/build pass trong CI. Các test này chỉ chứng minh phần mềm chạy đúng logic, **không** chứng minh tín hiệu có khả năng dự báo.
+Kiểm thử phần mềm: **179 test backend** và **32 unit test Android core** đều pass. Android lint/build pass trong CI. Các test này chỉ chứng minh phần mềm chạy đúng logic, **không** chứng minh tín hiệu có khả năng dự báo.
 
 ### 1.5 Điểm mạnh nhất
 1. **Kỷ luật dữ liệu**:
@@ -94,7 +95,8 @@ Kiểm thử phần mềm: **175 test backend** và **32 unit test Android core*
    - trong thử nghiệm synthetic (§26), kịch bản "đã tăng quá cao, nguy cơ mua đuổi" đạt **92.5/100**, điểm cao nhất; kịch bản "tích luỹ sớm" chỉ đạt 36 và **không** được chọn làm candidate.
 3. **Không có mô hình hỗ trợ quyết định**: không có trạng thái WATCH/BUY SETUP/EXIT/AVOID, không có điều kiện vô hiệu tín hiệu, không có tham chiếu stop/risk-reward.
 4. **Composite score không phân biệt hướng**: một cổ phiếu giảm mạnh có thể xếp hạng ngang cổ phiếu tăng mạnh. Daily candidates xếp theo RVOL, nên mã penny/thanh khoản thấp với RVOL rất cao có thể đứng đầu.
-5. **Intraday chỉ theo dõi 10 mã** chọn từ hôm trước. Mã bất ngờ tăng mạnh trong phiên sẽ bị bỏ sót hoàn toàn. Độ trễ thực tế từ lúc hình thành tín hiệu đến lúc tới điện thoại là **≥ 20–50 phút**.
+5. **Intraday chỉ theo dõi 10 mã** chọn từ hôm trước. Mã bất ngờ tăng mạnh trong phiên sẽ bị bỏ sót hoàn toàn. Độ trễ ước tính từ lúc hình thành tín hiệu đến lúc tới điện thoại là **≥ 20–50 phút**. Từ v0.10.0 độ trễ được ghi trên từng alert, nên sẽ có số đo thật sau phiên đầu tiên.
+   - *(Đã sửa ở v0.10.0)*: trước đây mỗi lần chạy chỉ xét nến 5 phút mới nhất, bỏ qua 2/3 số nến. Nay hệ thống xét mọi nến mới.
 6. **Thiếu bối cảnh**: không có QQQ/SPY, không có relative strength so với thị trường, không có lịch earnings, tin tức hay sector.
 
 ### 1.7 Giới hạn quan trọng
@@ -121,8 +123,10 @@ Kiểm thử phần mềm: **175 test backend** và **32 unit test Android core*
 
 ### 1.9 Việc phải làm trước khi tin vào tín hiệu (tóm tắt, chi tiết ở §25)
 1. **P0**: chạy backtest trên dữ liệu thật và công bố kết quả theo score band, signal và holding period, có chi phí. Lưu **point-in-time snapshot** các tín hiệu hằng ngày để có out-of-sample thật về sau.
-2. **P0**: tách score thành hai hướng (bullish/bearish) và thêm **cờ rủi ro "overextended / chase"** (khoảng cách tới SMA20 theo ATR, ROC5, MFI > 80, gap).
-3. **P0**: kiểm chứng intraday trong phiên thật. Đo độ trễ đầu-cuối.
+2. **P0**:
+   - tách score thành hai hướng (bullish/bearish);
+   - cờ "overextended" **đã có từ v0.10.0**, nhưng mới chỉ để thông tin và **ngưỡng 3 ATR cần hiệu chỉnh**: trong thử nghiệm synthetic nó cũng gắn cờ một breakout sạch sau giai đoạn tích luỹ, vì ATR lúc đó rất nhỏ (§26).
+3. **P0**: kiểm chứng intraday trong phiên thật (phiên đầu: 27/11/2026). Đo độ trễ đầu-cuối; phần đo ở backend đã có từ v0.10.0.
 4. **P1**:
    - thêm benchmark QQQ/SPY và relative strength;
    - thêm trạng thái phân tích (EARLY WATCH → CONFIRMED SETUP → EXTENDED → EXIT REVIEW / AVOID), mỗi trạng thái có điều kiện vô hiệu;
@@ -196,12 +200,12 @@ Cột Implemented / Deployed / Tested / Validated:
 | 17 | Support/Resistance | ⬜ | ⬜ | ⬜ | ⬜ | — | Đỉnh/đáy 20/50, pivot | P2 |
 | 18 | Relative strength vs QQQ/SPY | ⬜ | ⬜ | ⬜ | ⬜ | Không có benchmark | Thêm QQQ/SPY vào collector | P1 |
 | 19 | Market breadth / regime live | ⬜ (chỉ backtest) | ⬜ | ⬜ | ⬜ | — | % mã > SMA50, A/D line | P1 |
-| 20 | Intraday collector + scan top 10 | ✅ | ✅ | ✅ synthetic | ⏳ | 10 mã; chỉ bar mới nhất | Đánh giá mọi bar mới; mở rộng universe | P0 |
+| 20 | Intraday collector + scan top 10 (v0.10.0: mọi bar mới) | ✅ | ✅ | ✅ synthetic | ⏳ | 10 mã | Mở rộng universe | P1 |
 | 21 | Slot RVOL, spike, momentum 15m, VWAP | ✅ | ✅ | ✅ | ⏳❌ | — | — | — |
-| 22 | Intraday alerts + cooldown | ✅ | ✅ | ✅ | ⏳ | Trễ 20–50′ | Đo độ trễ thật | P0 |
+| 22 | Intraday alerts + cooldown + ghi độ trễ (v0.10.0) | ✅ | ✅ | ✅ | ⏳ | Trễ 20–50′ (ước tính) | Đọc độ trễ thật sau phiên 27/11 | P0 |
 | 23 | Daily candidate alerts | ✅ | ✅ | ✅ | ✅ vận hành | 53/ngày (nhiễu) | Chỉ alert theo trạng thái | P2 |
 | 24 | Early opportunity rules (accumulation, contraction…) | ⬜ | ⬜ | ⬜ | ⬜ | — | §11 | P1 |
-| 25 | Overextended / chase-risk flag | ⬜ | ⬜ | ⬜ | ⬜ | — | extension_atr, MFI > 80, ROC5 | **P0** |
+| 25 | Overextended / chase-risk flag (v0.10.0, chỉ thông tin) | ✅ | ✅ | ✅ | ❌ | Ngưỡng 3 ATR bắt cả breakout sạch sau tích luỹ (§26) | Hiệu chỉnh theo backtest; kết hợp ROC5, MFI | **P0** |
 | 26 | Pump-and-dump warning | ⬜ | ⬜ | ⬜ | ⬜ | Không có float | Cờ heuristic | P1 |
 | 27 | Decision states (WATCH … AVOID) | ⬜ | ⬜ | ⬜ | ⬜ | — | State machine + invalidation | P1 |
 | 28 | Invalidation conditions | ⬜ | ⬜ | ⬜ | ⬜ | — | Theo từng trạng thái | P1 |
@@ -212,7 +216,7 @@ Cột Implemented / Deployed / Tested / Validated:
 | 33 | Sector / market cap | ⛔ | ⛔ | ⛔ | ⛔ | Không có nguồn trong gói | SEC SIC codes (EDGAR) | P2 |
 | 34 | Spread / quote risk | ⛔ | ⛔ | ⛔ | ⛔ | Không có NBBO | Kiểm tra quote API | P3 |
 | 35 | Signal evaluation hằng tuần | ✅ | ✅ (code trên VM) | ✅ | ⬜ chưa chạy production | — | Chờ lần chạy đầu | P0 |
-| 36 | Backtest engine (1–20 ngày, chi phí, CI, MFE/MAE) | ✅ | ✅ (code) | ✅ (11 test) | ❌ chưa có kết quả thật | Lịch sử 1 năm; strategy mua cả mã giảm | Tách hướng; multiple-testing | P0 |
+| 36 | Backtest engine (1–20 ngày, chi phí, CI, MFE/MAE; v2 long-only trên mã tăng) | ✅ | ✅ (code) | ✅ (13 test) | ❌ chưa có kết quả thật | Lịch sử 1 năm | Multiple-testing; rolling WF | P0 |
 | 37 | Walk-forward / IC | ✅ | ✅ | ✅ | ❌ | 1 lần chia 60/40 | Rolling WF | P1 |
 | 38 | Point-in-time snapshot hằng ngày (mọi mã eligible) | ⬜ | ⬜ | ⬜ | ⬜ | — | Bảng `daily_features` (additive) | **P0** |
 | 39 | Intraday backtest | ⬜ | ⬜ | ⬜ | ⬜ | Thiếu lịch sử | Sau ≥ 60 ngày intraday | P2 |
@@ -238,13 +242,13 @@ Cột Implemented / Deployed / Tested / Validated:
 | 59 | CI/CD (ci, android, release, deploy, verify) | ✅ | ✅ | ✅ | ✅ | Actions minutes | Theo dõi usage | P2 |
 | 60 | Giấy phép Alpaca | Chủ sở hữu tự xác nhận | — | — | ⬜ chưa xác minh độc lập | — | Lưu bằng chứng điều khoản | **P0** (pháp lý) |
 
-**Tổng hợp (đếm từ bảng trên, 60 dòng):**
-- **Đã triển khai: 39**
+**Tổng hợp (đếm từ bảng trên, 60 dòng, trạng thái v0.10.0):**
+- **Đã triển khai: 40**
   - 15 đã chạy thật và được xác nhận về vận hành;
-  - 14 đang chạy nhưng **hiệu quả đầu tư ❌ chưa kiểm định** (các chỉ báo, score, quy tắc);
+  - 15 đang chạy nhưng **hiệu quả đầu tư ❌ chưa kiểm định** (các chỉ báo, score, quy tắc, cờ overextended);
   - 7 đã triển khai, **chưa kiểm chứng thực tế** (🟦/⏳: intraday, thông báo nền…);
   - 3 có code nhưng **chưa có kết quả production** (evaluation, backtest dashboards, DR drill).
-- **Chưa triển khai: 20** (17 ⬜, 2 ⛔ không khả thi với nguồn hiện tại, 1 ⛔ FCM không chọn).
+- **Chưa triển khai: 19** (16 ⬜, 2 ⛔ không khả thi với nguồn hiện tại, 1 ⛔ FCM không chọn).
 - **Pháp lý: 1** (giấy phép Alpaca: chủ sở hữu tự xác nhận, chưa xác minh độc lập).
 
 ## 24. CRITICAL WEAKNESSES
@@ -267,12 +271,11 @@ Cột Implemented / Deployed / Tested / Validated:
 
 ### 24.3 Tín hiệu dẫn tới mua quá muộn
 - Mọi daily candidate chỉ có sau đóng cửa và sau biến động ≥ 3%. Vào lệnh sớm nhất là open hôm sau, thường **sau gap**.
-- Breakout không có xác nhận và không có cờ overextended. Kịch bản #3 (đã tăng ~44% trong 5 phiên) có score 92.5, đứng đầu.
+- Breakout không có xác nhận. Từ v0.10.0 có cờ overextended, nhưng score vẫn không phạt: kịch bản #3 (đã tăng ~44% trong 5 phiên) vẫn có score 92.5, đứng đầu, kèm nhãn "Stretched" 9.3 ATR.
 - Intraday trễ 20–50+ phút.
 
 ### 24.4 Bỏ sót cơ hội
 - Intraday chỉ 10 mã từ hôm trước; mã bùng nổ trong phiên bị bỏ qua hoàn toàn.
-- Intraday chỉ xét bar 5 phút mới nhất mỗi 15 phút, bỏ qua 2/3 số bar khi tạo alert.
 - Candidate cần move ≥ 3%, nên tích luỹ yên lặng bị loại (kịch bản #1).
 - Giá > $100 bị loại khỏi candidate; ADR bị loại.
 - Mã mới niêm yết (< 21 phiên) hoặc có halt trong 20 phiên không thể là candidate.
@@ -284,13 +287,14 @@ Cột Implemented / Deployed / Tested / Validated:
 - Phiên đóng cửa sớm hoặc sau lễ làm lệch RVOL.
 
 ### 24.6 Lỗi/thiếu sót kỹ thuật phát hiện trong audit
-1. **Strategy backtest mua cả candidate giảm mạnh** (score không hướng), nên kết quả strategy trộn hai giả thuyết ngược nhau.
-2. **Intraday bỏ qua 2/3 bar** khi đánh giá alert.
+1. ~~Strategy backtest mua cả candidate giảm mạnh~~: **đã sửa ở v0.10.0** (engine v2, long-only trên mã tăng).
+2. ~~Intraday bỏ qua 2/3 bar khi đánh giá alert~~: **đã sửa ở v0.10.0** (checkpoint từng mã, xét mọi bar mới).
 3. VWAP trên chart Android (vwap của bar Alpaca) khác công thức backend (typical price). Sai khác nhỏ nhưng không nhất quán.
 4. CMF/MFI intraday dùng 20/15 bar 5-phút gần nhất, có thể **vắt qua phiên trước** (gồm khoảng trống qua đêm).
 5. Backtest loại mọi gap > 45% (giả định split), nên cũng loại các biến động thật cực lớn và làm phân phối lệch.
 6. Ranking daily chỉ lưu ~350 mã/ngày, nên **không thể tái dựng toàn bộ ranking lịch sử** cho nghiên cứu nếu công thức đổi (vẫn tính lại được từ bars).
 7. Không có telemetry peak RAM/CPU trên production.
+8. **(mới, v0.10.0)** Cờ `overextended_up` dùng ATR14. Sau giai đoạn tích luỹ chặt, ATR rất nhỏ, nên một breakout +7% bình thường đã vượt 3 ATR (kịch bản #2: 4.4 ATR). Cờ có thể cảnh báo nhầm đúng những setup tốt nhất. Cần backtest để chọn ngưỡng hoặc dùng ATR dài hơn.
 
 ### 24.7 Rủi ro dữ liệu
 - **Delayed**: ≥ 20 phút; không quote, spread hay order flow.
@@ -316,10 +320,10 @@ Cột Implemented / Deployed / Tested / Validated:
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | Chạy backtest production đầu tiên, công bố kết quả | Biết điểm/tín hiệu nào có giá trị | Đã tự động chạy hằng tuần. Đọc kết quả, viết `SIGNAL_EVALUATION` | Có | ~90 MB, vài–20′ CPU/tuần | — | Kết quả kém | Bảng theo band/flag/horizon, CI | **P0** | 0.5 ngày |
 | 2 | Bảng snapshot point-in-time `daily_features` (mọi mã eligible, mỗi ngày) | Có out-of-sample thật về sau; nền cho ML | Migration additive; ghi trong daily scan (streaming) | Có | +~1,800 dòng/ngày (~50–80 MB/năm) | — | Dung lượng DB | Test point-in-time | **P0** | 1 ngày |
-| 3 | Tách hướng: score bullish và bearish; candidate xếp theo score có hướng; strategy chỉ long phía bullish | Bỏ trộn tăng/giảm | Sửa `signals.score` (SCORE_VERSION "2") + UI 2 danh sách | Có | — | #1 | Đổi thứ hạng quen thuộc | So IC v1 với v2 OOS | **P0** | 1–2 ngày |
-| 4 | Cờ overextended/chase: extension_atr = (C − SMA20)/ATR14, ROC5/ATR, MFI > 80, gap > 2 ATR | Tránh mua đuổi | Thêm vào `daily_signals` | Có | nhỏ | — | Ngưỡng tay | Forward return của mã bị cờ so với không bị cờ | **P0** | 1 ngày |
-| 5 | Intraday: đánh giá **mọi** bar mới hoàn thành từ lần chạy trước | Không bỏ sót bar | Lặp các bar > checkpoint | Có | nhỏ | — | Nhiều alert hơn | Test + phiên thật | **P0** | 0.5 ngày |
-| 6 | Kiểm chứng intraday phiên thật + đo độ trễ đầu-cuối | Biết thực tế | Log timestamps (bar, ingest, alert, phone) | Có | — | phiên 27/11 | — | Báo cáo độ trễ | **P0** | 0.5 ngày |
+| 3 | Tách hướng: score bullish và bearish; candidate xếp theo score có hướng (strategy long-only đã làm ở v0.10.0) | Bỏ trộn tăng/giảm | Sửa `signals.score` (SCORE_VERSION "2") + UI 2 danh sách | Có | — | #1 | Đổi thứ hạng quen thuộc | So IC v1 với v2 OOS | **P0** | 1–2 ngày |
+| 4 | Cờ overextended/chase. **Một phần đã làm ở v0.10.0** (extension_atr, ±3 ATR, chỉ thông tin). Còn lại: hiệu chỉnh ngưỡng, ATR dài, kết hợp ROC5/MFI | Tránh mua đuổi | `daily_signals` | Có | nhỏ | #1 | Ngưỡng hiện bắt nhầm breakout sạch | Forward return của mã bị cờ so với không bị cờ | **P0** | 0.5 ngày |
+| 5 | Intraday: đánh giá **mọi** bar mới hoàn thành. ✅ **Đã làm ở v0.10.0** | Không bỏ sót bar | Checkpoint theo mã | Có | nhỏ | — | Nhiều alert hơn | Test ✅; ⏳ phiên thật | — | xong |
+| 6 | Kiểm chứng intraday phiên thật + đo độ trễ đầu-cuối. Phần ghi độ trễ backend ✅ **đã làm ở v0.10.0** | Biết thực tế | `detect_latency_s` trên alert | Có | — | phiên 27/11 | — | Báo cáo độ trễ | **P0** | 0.5 ngày (đọc kết quả) |
 | 7 | Benchmark QQQ/SPY + relative strength + breadth | Bối cảnh thị trường | Thêm QQQ/SPY vào collector (cùng gói); RS percentile | Alpaca SIP | +2 mã | — | QQQ/SPY không phải NASDAQ-listed: cần whitelist | Backtest theo regime | P1 | 1–2 ngày |
 | 8 | Rule "early": accumulation, volatility contraction, early volume expansion (\|move\| < 3%) | Phát hiện sớm hơn | Thêm cờ + danh sách "Early watch" | Có | nhỏ | #1, #2 | Nhiều nhiễu | Forward return so với baseline, OOS | P1 | 2–3 ngày |
 | 9 | Confirmed / failed breakout | Giảm false breakout | Theo dõi trạng thái qua phiên | Có | nhỏ | #2 | — | Backtest | P1 | 1–2 ngày |
@@ -338,7 +342,7 @@ Cột Implemented / Deployed / Tested / Validated:
 | 22 | Ảnh chụp Android thật + Compose UI tests | Review & chất lượng | — | — | — | — | — | — | P2 | 0.5–1 ngày |
 
 **Thứ tự đề xuất:**
-1. **Ngay:** #1, #5, #6, #2.
+1. **Ngay:** #1, #6 (đọc kết quả phiên 27/11), #2. (#5 đã xong; #4 xong một phần.)
 2. **Sau khi có kết quả backtest đầu:** #3, #4, #12, #13.
 3. **Tiếp theo:** #7, #8, #9.
 4. **Sau đó:** #10, #11, #15.

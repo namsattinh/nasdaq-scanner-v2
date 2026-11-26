@@ -2,8 +2,9 @@
 
 *Kiến trúc, VM, chi phí, dữ liệu, universe, scanner, công thức, ranking, database, API.*
 
-> **Thời điểm audit:** 2026-11-26, khoảng 19:00–21:00 NZDT (06:00–08:00 UTC; thị trường Mỹ đóng cửa, 26/11 là ngày lễ Thanksgiving).
-> **Commit được audit:** `master` @ `e8b9915` (sau PR #21). Backend production **v0.9.0**, Android **0.4.0**.
+> **Thời điểm audit:** lần 1: 2026-11-26 19:00–21:00 NZDT (v0.9.0). **Cập nhật lần 2: 2026-11-27 ~00:00 NZDT (2026-11-26 ~11:00 UTC)**. Thị trường Mỹ đóng cửa; 26/11 là ngày lễ Thanksgiving.
+> **Commit được audit:** `master` @ `66f4ada` (sau PR #24). Backend production **v0.10.0**, Android **0.5.0** (chủ sở hữu xác nhận đã cài trên điện thoại thật, chạy tốt).
+> **Thay đổi từ lần 1 sang lần 2** (PR #23): intraday đánh giá mọi nến 5 phút; alert ghi độ trễ; cờ `overextended` (chỉ thông tin); chiến lược backtest chỉ mua mã tăng (engine v2). Các mục bị ảnh hưởng ghi chú "(cập nhật v0.10.0)".
 > **Người thực hiện:** Claude (AI agent đã xây dựng hệ thống). Vì người audit cũng là người xây dựng, mọi kết luận đều gắn với bằng chứng (file, hàm, GitHub Actions run, log). Những gì chưa đo được thì ghi rõ là ước tính hoặc chưa xác minh.
 > **Không có trong tài liệu:** secrets, API keys, private keys, tokens, mật khẩu, IP VM hoặc dữ liệu thị trường thô có bản quyền. Mọi ví dụ số liệu tính toán đều là **SYNTHETIC** (dữ liệu tổng hợp), có nhãn rõ ràng.
 
@@ -78,7 +79,7 @@ flowchart LR
     WEB[index.html + app.js]
   end
   subgraph OCI[OCI Always Free VM E2.1.Micro 1 GB]
-    CADDY[Caddy 2.11.8 HTTPS :443] --> APIS[FastAPI v0.9.0 127.0.0.1:8731]
+    CADDY[Caddy 2.11.8 HTTPS :443] --> APIS[FastAPI v0.10.0 127.0.0.1:8731]
     APIS --> DB[(SQLite WAL schema v2)]
     W1[universe timer] --> DB
     W2[daily timer: collector + scan + eval/backtest] --> DB
@@ -206,7 +207,7 @@ Lưu ý: kịch bản R3 có nghĩa là dựng lại VM. Quy định hiện tạ
 ## 3. VM CONFIGURATION AND MINIMUM REQUIREMENTS
 
 ### 3.1 Cấu hình hiện tại
-Nguồn: Verify 2026-11-26 06:25 UTC, run 45768036650, trừ khi ghi khác.
+Nguồn: Verify 2026-11-26 06:25 UTC, run 45768036650 (v0.9.0), và lần chạy lại 10:51 UTC, run 45805057487 (v0.10.0), trừ khi ghi khác.
 
 | Mục | Giá trị | Nguồn |
 |---|---|---|
@@ -214,10 +215,10 @@ Nguồn: Verify 2026-11-26 06:25 UTC, run 45768036650, trừ khi ghi khác.
 | Shape | VM.Standard.E2.1.Micro (Always Free, không resize được) | chủ sở hữu |
 | CPU | AMD x86-64; 1 OCPU = **2 vCPU** (`cpus: 2`), CPU baseline 1/8 OCPU (burstable) | Verify `system.cpus`; tài liệu OCI (chưa đọc lại trong phiên này) |
 | RAM | **952 MB** tổng (OS thấy) | `mem_total_mb` |
-| RAM khả dụng lúc audit | **536 MB** | `mem_available_mb` |
+| RAM khả dụng lúc audit | **536 MB** (v0.9.0) / **534 MB** (v0.10.0) | `mem_available_mb` |
 | Swap | 2,047 MB, đang dùng ~69 MB | `swap_total_mb`/`swap_free_mb` |
 | OS | Ubuntu 24.04.5 LTS | chủ sở hữu, CLAUDE.md |
-| Disk | boot volume ~47–50 GB; **còn trống 38.3 GB** | `disk_free_mb: 38333` |
+| Disk | boot volume ~47–50 GB; **còn trống 38.3 GB** | `disk_free_mb: 38333` → 38278 |
 | Database | 756,544 bars, 5,609 symbols. Dung lượng file DB **không có trong output health**. Ước tính ~150 MB: membench 875k bars cho DB 164.5 MB | ước tính |
 | Backup | **33.4 MB** (gzip) mỗi bản; 7 bản cục bộ ≈ 234 MB; off-VM ~30 bản ≈ 1 GB | backup log |
 | Network | Không đo. Ước tính: daily ~127 request Alpaca (vài MB); intraday ≤ 10 mã × 32 lần/ngày; app polling (ETag 304 nên rất nhỏ) | ước tính |
@@ -453,7 +454,7 @@ Code: `scanner/workers.py::run_intraday`, `scanner/scan.py::run_intraday_scan`, 
 | Universe | **Chỉ ≤ 10 mã** trong `intraday_state`: 10 candidate đầu (theo RVOL) của daily scan **phiên trước** |
 | Có scan toàn NASDAQ trong phiên? | **Không** |
 | Tần suất | Timer 15 phút, 09:00–17:00 ET. Mỗi lần: thu thập 5-min bars (≤ now−20′) của ≤ 10 mã, rồi scan |
-| Bar được đánh giá | **Chỉ bar 5 phút hoàn thành gần nhất** của mỗi mã ở mỗi lần chạy. Với chu kỳ 15 phút, **2/3 số bar 5 phút không bao giờ được đánh giá để tạo alert**. Chúng vẫn được dùng làm lịch sử cho spike/slot RVOL. Đây là điểm yếu (§24) |
+| Bar được đánh giá | **v0.10.0:** **mọi** bar 5 phút hoàn thành của phiên hiện tại mà chưa từng được đánh giá. Checkpoint lưu ở `kv intraday.last_eval.<SYM>`, theo thứ tự thời gian để cooldown đúng. Ranking vẫn mô tả bar mới nhất. *Lần audit 1 (v0.9.0):* chỉ bar mới nhất, nên 2/3 số bar bị bỏ qua. `scanner/scan.py::run_intraday_scan`, `_IntradayContext` |
 | Slot RVOL (time-of-day RVOL) | volume bar / trung bình volume **cùng khung giờ ET** của ≤ 20 phiên trước; cần ≥ 10 mẫu |
 | Volume spike | volume bar / trung bình ≤ 12 bar trước trong cùng phiên; cần ≥ 6 |
 | Volume acceleration (intraday) | ⬜ không có (chỉ có ở daily) |
@@ -463,7 +464,7 @@ Code: `scanner/workers.py::run_intraday`, `scanner/scan.py::run_intraday_scan`, 
 | Breakout (intraday) | ⬜ không có |
 | Buy/sell pressure (ước lượng) | close location của bar cuối, CMF20/MFI14 trên 20/15 bar 5-phút gần nhất (có thể vắt qua phiên trước), A/D trong phiên |
 | Ranking | slot RVOL giảm dần |
-| Alert | `intraday_volume`: eligible AND slot RVOL ≥ 3.0 AND (spike ≥ 2.0 hoặc spike không có). Lặp lại trong 30 phút thì lưu nhưng **suppressed** (vẫn xem được) |
+| Alert | `intraday_volume`: eligible AND slot RVOL ≥ 3.0 AND (spike ≥ 2.0 hoặc spike không có). Lặp lại trong 30 phút thì lưu nhưng **suppressed** (vẫn xem được). **v0.10.0:** ghi thêm `bar_end_utc`, `detected_at`, `detect_latency_s` |
 
 **Trả lời các câu hỏi:**
 - *Có thể bỏ sót cổ phiếu bất ngờ tăng mạnh trong phiên?* **Có, chắc chắn.** Mọi mã ngoài top 10 của hôm trước đều không được theo dõi trong phiên. Mã "chạy" đột ngột chỉ xuất hiện trong daily scan **sau khi phiên kết thúc**.
@@ -479,7 +480,7 @@ Code: `scanner/workers.py::run_intraday`, `scanner/scan.py::run_intraday_scan`, 
 | **Tổng tại backend** | **≈ 20–36 phút** |
 | App đang mở (auto-refresh 30 s) | +≤ 30 s |
 | App nền (JobScheduler, có thể bị Doze trì hoãn) | +0–15 phút (hoặc lâu hơn) |
-| **Tổng tới điện thoại** | **≈ 20–50+ phút** (⏳ chưa đo thực tế) |
+| **Tổng tới điện thoại** | **≈ 20–50+ phút** (⏳ chưa đo thực tế; từ v0.10.0 phần backend được ghi trên từng alert và hiển thị trong app) |
 
 - *Ảnh hưởng của độ trễ Alpaca:*
   - Với độ trễ 20–50 phút, tín hiệu intraday **không dùng được cho giao dịch trong ngày kiểu bắt điểm vào sớm**. Phần lớn đột biến volume/giá trong phiên đã diễn ra xong khi tín hiệu tới.
@@ -511,6 +512,7 @@ Code: `scanner/workers.py::run_intraday`, `scanner/scan.py::run_intraday_scan`, 
 | 12 | Momentum 15m (intraday) | C_t / C_{t−15′} − 1 (cùng phiên) | `indicators.py::momentum` | 5-min close | 15′ | — | ℝ |
 | 13 | Price acceleration | ROC5(d) − ROC5(d−5) | `signals.py::daily_signals` | close | 11 phiên | flag > 0.05 | ℝ |
 | 14 | SMA20 / Trend | C_d / mean(C 20 phiên trước) − 1 | `signals.py::daily_signals` | close | 20 | flag above/below | ℝ |
+| 14b | **Extension / Overextended** (v0.10.0) | (C_d − SMA20 của 20 phiên trước) / ATR14; `overextended_up` ≥ +3, `overextended_down` ≤ −3. **Không** vào score | `signals.py::daily_signals`, `OVEREXTENDED_ATR` | OHLC | 20 + 15 | ±3 ATR | ℝ (đơn vị ATR) |
 | 15 | ATR14 % | mean(TR 14 phiên gần nhất, gồm d) / C_d; TR = max(H−L, \|H−C₋₁\|, \|L−C₋₁\|) | `signals.py::atr` | OHLC | 15 bars | backtest bucket | ≥ 0 |
 | 16 | Gap up/down | O_d / C_{d−1} − 1 | `signals.py::gap_pct` | O, C | 1 | ≥ +3% / ≤ −3% | ℝ |
 | 17 | Breakout (daily) | C_d > max(H 20 phiên trước) / C_d < min(L 20 phiên trước) | `signals.py::daily_signals` | OHLC | 20 | boolean | bool |
@@ -542,6 +544,7 @@ Ghi chú về hai cách tính VWAP: overlay VWAP trên chart Android (`core/Char
 | ROC5 / Momentum 15m | Đà giá ngắn hạn | đảo chiều sau tin | — | Không (chỉ hiển thị/sort) | — | ⬜ | unit test |
 | Price accel | Đà đang tăng tốc | mean reversion | — | Không | — | ⬜ | unit test |
 | SMA20 trend | Trên/dưới trung bình 20 ngày | sideway | — | Không | — | ⬜ | unit test |
+| Extension (ATR) | Giá đã "kéo" xa trung bình bao nhiêu lần biến động; ≥ 3 nghĩa là nguy cơ mua đuổi | **Sau tích luỹ chặt, ATR rất nhỏ nên breakout sạch cũng ≥ 3** (§26, kịch bản #2) | ATR nhỏ hoặc mã mới | Không (chỉ thông tin) | — | Cảnh báo "Stretched" trên app | unit test; backtest đo `overextended_up` |
 | ATR14% | Biến động trung bình | — | sau split | Không | — | ⬜ (có thể dùng cho stop tham chiếu) | unit test |
 | Gap | Khoảng trống qua đêm | split, tin | — | Không | — | ⬜ | unit test |
 | Breakout | Đóng cửa vượt đỉnh/đáy 20 phiên | **failed breakout** (không có xác nhận phiên sau) | thanh khoản thấp | Score 15 (theo hướng) | — | ⬜ | unit test |
@@ -593,7 +596,7 @@ d = dấu của biến động hôm nay (+1 nếu change ≥ 0, ngược lại �
   - Close location và CMF đều dựa trên MFM. Move và breakout cùng phản ánh biến động hôm nay.
   - Backtest có phát hiện cặp tương quan |ρ| ≥ 0.8, nhưng chưa có kết quả.
 - **Volume chiếm trọng số quá lớn?** Có: 45 điểm volume + 5 thanh khoản.
-- **Điểm cao chỉ phản ánh cổ phiếu đã tăng mạnh?** **Có, theo cấu trúc:**
+- **Điểm cao chỉ phản ánh cổ phiếu đã tăng mạnh?** **Có, theo cấu trúc.** Từ v0.10.0 có cờ `overextended` hiển thị song song, nhưng score không đổi:
   - Move (15) và breakout (15) chỉ có sau khi giá đã chạy.
   - Không có thành phần nào phạt "quá xa SMA20/ATR", "MFI > 80" hay "ROC5 quá lớn".
   - Kịch bản synthetic #3 (§26): mã đã tăng ~44% trong 5 phiên và +12% hôm nay đạt **92.47**, cao nhất.
@@ -797,7 +800,7 @@ CREATE TABLE IF NOT EXISTS backtest_runs (
 CREATE INDEX IF NOT EXISTS ix_backtest_runs_created ON backtest_runs(created_at);
 ```
 
-### Phụ lục B. API specification (v0.9.0)
+### Phụ lục B. API specification (v0.10.0, không đổi so với v0.9.0)
 Mọi route `/api/*` cần header `Authorization: Bearer <token>`; thiếu hoặc sai token trả 401; server chưa cấu hình token trả 503. Mọi GET hỗ trợ `ETag` / `If-None-Match` → 304. Không có route giao dịch.
 
 | Method | Path | Tham số | Trả về |
