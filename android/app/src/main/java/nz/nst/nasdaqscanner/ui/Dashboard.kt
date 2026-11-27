@@ -64,6 +64,7 @@ fun DashboardScreen(vm: AppViewModel) {
     PullToRefreshBox(isRefreshing = loading && market.data != null, onRefresh = { vm.refreshNow() }) {
         LazyColumn(Modifier.fillMaxSize(), state = vm.dashboardList) {
             item { MarketCard(vm, now, lastOk) }
+            item { IdeasSummary(vm) }
             item {
                 Compact {
                     Text("Signals: EXPERIMENTAL · NOT VALIDATED", style = MaterialTheme.typography.labelMedium,
@@ -114,7 +115,7 @@ fun DashboardScreen(vm: AppViewModel) {
             item {
                 val w = watch.data.orEmpty()
                 val byState = rows.associateBy { it.symbol }
-                Compact(title = "Watchlist", action = { TextButton(onClick = { vm.selectTab(Tab.WATCHLIST) }) { Text("Open", maxLines = 1) } }) {
+                Compact(title = "Watchlist", action = { TextButton(onClick = { vm.selectTab(Tab.PORTFOLIO) }) { Text("Open", maxLines = 1) } }) {
                     if (w.isEmpty()) Text("Empty. Add stocks from the scanner or search.", style = MaterialTheme.typography.labelSmall)
                     w.take(5).forEach { item ->
                         Row(Modifier.fillMaxWidth().clickable { vm.openDetail(item.symbol) }.padding(vertical = 3.dp),

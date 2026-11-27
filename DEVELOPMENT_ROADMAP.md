@@ -106,5 +106,16 @@ Full requirements: `docs/PHASE_5_REQUIREMENTS.md`. Item-by-item status: `docs/PH
   - multiple-testing control;
   - simpler app mode.
 
+## R4/R5 — Trade Ideas BUY / SELL / HOLD (v0.13.0 / Android 0.7.0)
+- [x] Executed-trade-count features + backtest flags
+- [x] Portfolio: Sharesies CSV import (dry run) + manual entry, average cost, P/L, fees, FX
+- [x] Decision engine d1 with validation gating and shadow mode; `idea` alerts on validated transitions only
+- [x] Android: Trade Ideas tab (Top N, horizon, sort, shadow toggle), Portfolio tab, decision analysis, green-up colours
+- [ ] CI compile + release of Android 0.7.0 and deploy of v0.11 → v0.13 (blocked: GitHub Actions quota)
+- [ ] Confirm the Sharesies CSV columns against an owner sample
+- [ ] Web dashboard Trade Ideas page
+- [ ] First weekly backtest with engine 5: read the `decision:*` verdicts (BUY/SELL/HOLD separately)
+- [ ] Next free sources after a licence check: SEC EDGAR shares outstanding; an earnings calendar
+
 ## Phase 6 — AI & machine learning
 - [ ] Only after Phase 5 has enough out-of-sample history. Models must be small enough for the 1 GB VM or run offline in CI. No predictions shown as probabilities without calibration. No automated trading.

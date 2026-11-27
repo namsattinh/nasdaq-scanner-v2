@@ -15,15 +15,21 @@ import androidx.compose.ui.unit.sp
 
 /**
  * NASDAQ Scanner design system (docs/ANDROID_DESIGN_SPEC.md):
- * - market colours: BLUE = up, RED = down, neutral grey = unchanged (always paired with ▲ ▼ or a sign);
+ * - market colours (0.7.0, owner requirement): GREEN = up / positive P/L, RED = down / negative, grey = unchanged or missing,
+ *   always paired with ▲ ▼, a sign or a text label (never colour alone);
+ * - decisions: BUY green, SELL red, HOLD blue; high risk orange;
  * - dark theme by default; navy brand palette shared with the web dashboard;
  * - tabular (fixed-width) digits everywhere so numbers line up in columns.
  */
-data class MarketColors(val up: Color, val down: Color, val neutral: Color, val warn: Color, val brand: Color)
+data class MarketColors(val up: Color, val down: Color, val neutral: Color, val warn: Color, val brand: Color,
+                        val buy: Color = up, val sell: Color = down, val hold: Color = brand)
 
 val LocalMarketColors = staticCompositionLocalOf {
-    MarketColors(Color(0xFF3B82F6), Color(0xFFEF4444), Color(0xFF8B96A8), Color(0xFFF59E0B), Color(0xFF3B82F6))
+    MarketColors(Color(0xFF22C55E), Color(0xFFEF4444), Color(0xFF8B96A8), Color(0xFFF59E0B), Color(0xFF3B82F6))
 }
+
+/** Colour of a decision label (always shown with its text). */
+fun MarketColors.decision(d: String?): Color = when (d) { "BUY" -> buy; "SELL" -> sell; "HOLD" -> hold; else -> neutral }
 
 object Brand {
     val Navy = Color(0xFF0B1A33)
@@ -62,8 +68,10 @@ private val AppTypography = Typography(
 @Composable
 fun ScannerTheme(mode: String, content: @Composable () -> Unit) {
     val dark = when (mode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
-    val mc = if (dark) MarketColors(Color(0xFF60A5FA), Color(0xFFF87171), Color(0xFF8B96A8), Color(0xFFFBBF24), Brand.Blue)
-    else MarketColors(Brand.BlueDeep, Brand.RedDeep, Color(0xFF55607A), Color(0xFFB45309), Brand.BlueDeep)
+    // Green/red tuned for contrast on each background (dark: lighter tones; light: deeper tones).
+    val mc = if (dark) MarketColors(Color(0xFF4ADE80), Color(0xFFF87171), Color(0xFF8B96A8), Color(0xFFFBBF24), Brand.Blue,
+        hold = Color(0xFF60A5FA))
+    else MarketColors(Color(0xFF15803D), Brand.RedDeep, Color(0xFF55607A), Color(0xFFB45309), Brand.BlueDeep, hold = Brand.BlueDeep)
     CompositionLocalProvider(LocalMarketColors provides mc) {
         MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme, typography = AppTypography, content = content)
     }

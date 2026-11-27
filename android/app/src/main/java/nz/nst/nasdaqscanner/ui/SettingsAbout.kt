@@ -94,7 +94,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                SwitchRow("Smart Value Flash", "Changed values flash blue (up) or red (down). Direction only, not good/bad.", flashOn) { vm.setFlashEnabled(it) }
+                SwitchRow("Smart Value Flash", "Changed values flash green (up) or red (down). Direction only, not good/bad.", flashOn) { vm.setFlashEnabled(it) }
                 Text("Flash duration", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(300, 600, 1000).forEach { ms -> FilterChip(flashMs == ms, { vm.setFlashMs(ms) }, { Text("$ms ms") }) }

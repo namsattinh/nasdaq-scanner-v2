@@ -124,6 +124,22 @@ class Prefs(context: Context) {
     var detailAdvanced: Boolean
         get() = p.getBoolean("detail_advanced", false)
         set(v) { p.edit().putBoolean("detail_advanced", v).apply() }
+    // Trade Ideas preferences (0.7.0)
+    var ideasDecision: String
+        get() = p.getString("ideas_decision", "BUY") ?: "BUY"
+        set(v) { p.edit().putString("ideas_decision", v).apply() }
+    var ideasHorizon: String
+        get() = p.getString("ideas_horizon", "5") ?: "5"
+        set(v) { p.edit().putString("ideas_horizon", v).apply() }
+    var ideasSort: String?
+        get() = p.getString("ideas_sort", null)
+        set(v) { p.edit().putString("ideas_sort", v).apply() }
+    var ideasTopN: Int
+        get() = p.getInt("ideas_top_n", 10)
+        set(v) { p.edit().putInt("ideas_top_n", v).apply() }
+    var ideasShowShadow: Boolean
+        get() = p.getBoolean("ideas_shadow", false)
+        set(v) { p.edit().putBoolean("ideas_shadow", v).apply() }
     var watchlistCache: Set<String>
         get() = p.getStringSet("watch_cache", emptySet()) ?: emptySet()
         set(v) { p.edit().putStringSet("watch_cache", v).apply() }

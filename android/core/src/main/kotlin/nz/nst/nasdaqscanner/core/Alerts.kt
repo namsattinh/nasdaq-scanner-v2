@@ -55,6 +55,8 @@ object AlertRules {
                 if ((r != null && r >= CRITICAL_RVOL) || (sp != null && sp >= CRITICAL_SPIKE)) Severity.CRITICAL else Severity.WARNING
             }
             "setup" -> Severity.WARNING              // research-state transition (backend ≥ 0.12.0)
+            // validated BUY/SELL/HOLD idea (backend ≥ 0.13.0): a SELL of a holding is CRITICAL, others WARNING
+            "idea" -> if ((a.details?.get("decision") as? JsonPrimitive)?.content == "SELL") Severity.CRITICAL else Severity.WARNING
             else -> Severity.INFO
         }
         return if (a.quality != "normal" && base == Severity.CRITICAL) Severity.WARNING else base

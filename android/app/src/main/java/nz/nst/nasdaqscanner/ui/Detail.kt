@@ -58,6 +58,7 @@ fun DetailScreen(vm: AppViewModel) {
             Spacer(Modifier.width(6.dp))
             FilterChip(advanced, { vm.setDetailAdvanced(true) }, { Text("Advanced", maxLines = 1) })
         }
+        IdeaSection(st.idea, if (st.timeframe == "1Day") st.bars.data?.bars.orEmpty() else emptyList())
         SetupCard(st.setup?.latest, st.row?.price ?: st.bars.data?.bars?.lastOrNull()?.close)
         Row(Modifier.padding(vertical = 6.dp)) {
             FilterChip(st.timeframe == "1Day", { vm.setDetailTimeframe("1Day") }, { Text("Daily") })

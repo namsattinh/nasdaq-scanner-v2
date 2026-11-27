@@ -97,6 +97,16 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.7.0", "2026-11-27", listOf(
+            "New Trade Ideas tab: only BUY (green), SELL (red) and HOLD (blue), with Top 3/5/10/20/50/Custom/All, horizon (intraday, 1–20 days) and sort; preferences are remembered",
+            "Official lists show only decisions validated out-of-sample; unvalidated ideas run in shadow mode (switch to view, clearly labelled)",
+            "SELL (Sell all / Reduce / Take profit) and HOLD only for stocks you actually hold",
+            "New Portfolio tab: Sharesies CSV import (checked before import) and manual transactions; average cost, realised/unrealised P/L, fees, FX fees; fractional shares",
+            "Decision analysis on the stock screen: why, why now, early or late, evidence against, risks, invalidation, levels and scenarios, executed-trade activity with chart, estimated costs",
+            "Executed trade count (not orders) is shown and used; order flow is reported as not available",
+            "Colours: rises and positive P/L green, falls red; every colour also has a symbol or text",
+            "Navigation: Home, Ideas, Scan, Portfolio (with Watchlist), Alerts; Settings from the top bar",
+        )),
         Entry("0.6.0", "2026-11-27", listOf(
             "Redesigned dashboard: market and data delay first, then Top opportunities, Early watch, Bullish, Bearish and Chase-risk sections (experimental research states)",
             "Scanner modes: Opportunities, Early watch, Bullish, Bearish, Risk, Daily ranking, Intraday; scrollable tabs; filters wrap instead of breaking",

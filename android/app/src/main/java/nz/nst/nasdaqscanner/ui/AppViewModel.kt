@@ -52,8 +52,8 @@ data class Load<T>(
 
 /** Short labels so the bottom bar never truncates at large font scales. */
 enum class Tab(val label: String, val title: String) {
-    DASHBOARD("Home", "NASDAQ Scanner"), SCANNER("Scan", "Scanner"), WATCHLIST("Watch", "Watchlist"),
-    ALERTS("Alerts", "Alerts"), SETTINGS("Settings", "Settings")
+    DASHBOARD("Home", "NASDAQ Scanner"), IDEAS("Ideas", "Trade Ideas"), SCANNER("Scan", "Scanner"),
+    PORTFOLIO("Portfolio", "Portfolio & Watchlist"), ALERTS("Alerts", "Alerts")
 }
 
 /** Scanner modes: research-state lists (backend ≥ 0.12.0) plus the original daily ranking and intraday top 10. */
@@ -70,6 +70,7 @@ sealed interface Route {
     data object Backtest : Route
     data object About : Route
     data object ReleaseNotes : Route
+    data object Settings : Route
 }
 
 data class DetailState(
@@ -79,6 +80,7 @@ data class DetailState(
     val bars: Load<BarsResponse> = Load(loading = true),
     val alerts: List<Alert> = emptyList(),
     val setup: nz.nst.nasdaqscanner.core.SymbolSetupResponse? = null,
+    val idea: nz.nst.nasdaqscanner.core.IdeaDetail? = null,
 )
 
 /** Cells that changed in the last refresh: key "D|SYM|metric" (daily) or "I|SYM|metric" (intraday). */
@@ -255,6 +257,76 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshEvaluation() = load("evaluation", evaluation, { api.evaluation() }) { it }
     fun refreshBacktest() = load("backtest", backtest, { api.backtest() }) { it }
     fun refreshSetups() = load("setups", setups, { api.setups() }) { it }
+    // ---- Trade Ideas + Portfolio (0.7.0)
+    val ideas = MutableStateFlow(Load<nz.nst.nasdaqscanner.core.IdeasResponse>())
+    val ideasDecision = MutableStateFlow(prefs.ideasDecision)
+    val ideasHorizon = MutableStateFlow(prefs.ideasHorizon)
+    val ideasSort = MutableStateFlow(prefs.ideasSort)
+    val ideasTopN = MutableStateFlow(prefs.ideasTopN)
+    val ideasShowShadow = MutableStateFlow(prefs.ideasShowShadow)
+    val ideasList = LazyListState()
+    val portfolio = MutableStateFlow(Load<nz.nst.nasdaqscanner.core.PortfolioResponse>())
+    val transactions = MutableStateFlow(Load<List<nz.nst.nasdaqscanner.core.Transaction>>())
+    val importResult = MutableStateFlow<nz.nst.nasdaqscanner.core.ImportResult?>(null)
+    val portfolioMessage = MutableStateFlow<String?>(null)
+    private var pendingCsv: String? = null
+    fun refreshIdeas() = load("ideas", ideas, {
+        api.ideas(ideasHorizon.value, ideasSort.value, nz.nst.nasdaqscanner.core.Ideas.limitFor(ideasTopN.value), ideasShowShadow.value)
+    }) { it }
+    fun refreshPortfolio() = load("portfolio", portfolio, { api.portfolio() }) { it }
+    fun refreshTransactions() = load("transactions", transactions, { api.transactions() }) { it.transactions }
+    fun setIdeasDecision(d: String) { ideasDecision.value = d; prefs.ideasDecision = d }
+    fun setIdeasHorizon(h: String) { ideasHorizon.value = h; prefs.ideasHorizon = h; refreshIdeas() }
+    fun setIdeasSort(s: String?) { ideasSort.value = s; prefs.ideasSort = s; refreshIdeas() }
+    fun setIdeasTopN(n: Int) { ideasTopN.value = n; prefs.ideasTopN = n; refreshIdeas() }
+    fun setIdeasShowShadow(on: Boolean) { ideasShowShadow.value = on; prefs.ideasShowShadow = on; refreshIdeas() }
+
+    private fun afterPortfolioChange(msg: String) {
+        portfolioMessage.value = msg; refreshPortfolio(); refreshTransactions(); refreshIdeas()
+    }
+    private fun portfolioCall(ok: String, call: suspend () -> ApiResult<Unit>) = viewModelScope.launch {
+        when (val r = call()) {
+            is ApiResult.Success -> afterPortfolioChange(ok)
+            is ApiResult.Unauthorized -> logout("Session ended. Sign in again.")
+            is ApiResult.Offline -> portfolioMessage.value = "Offline: nothing changed"
+            is ApiResult.Failure -> portfolioMessage.value = "Not saved: ${r.message}"
+        }
+    }
+    fun addTransaction(t: nz.nst.nasdaqscanner.core.NewTransaction) =
+        portfolioCall("Transaction saved") { api.addTransaction(t) }
+    fun deleteTransaction(id: Long) = portfolioCall("Transaction deleted") { api.deleteTransaction(id) }
+    fun confirmHoldings() = portfolioCall("Holdings confirmed as up to date") { api.confirmPortfolio() }
+
+    /** CSV import: always a dry run first; the owner then confirms the preview to import. */
+    fun previewCsv(text: String) {
+        if (text.length > 2_000_000) { portfolioMessage.value = "File too large (max 2 MB)"; return }
+        pendingCsv = text
+        viewModelScope.launch {
+            when (val r = api.importCsv(text, dryRun = true)) {
+                is ApiResult.Success -> importResult.value = r.value
+                is ApiResult.Unauthorized -> logout("Session ended. Sign in again.")
+                is ApiResult.Offline -> portfolioMessage.value = "Offline: CSV not checked"
+                is ApiResult.Failure -> portfolioMessage.value = "CSV not accepted: ${r.message}"
+            }
+        }
+    }
+    fun confirmImport() {
+        val text = pendingCsv ?: return
+        viewModelScope.launch {
+            when (val r = api.importCsv(text, dryRun = false)) {
+                is ApiResult.Success -> {
+                    importResult.value = null; pendingCsv = null
+                    afterPortfolioChange("Imported ${r.value.added} transaction(s); ${r.value.duplicatesSkipped} duplicate(s) skipped")
+                }
+                is ApiResult.Unauthorized -> logout("Session ended. Sign in again.")
+                is ApiResult.Offline -> portfolioMessage.value = "Offline: nothing imported"
+                is ApiResult.Failure -> portfolioMessage.value = "Import failed: ${r.message}"
+            }
+        }
+    }
+    fun cancelImport() { importResult.value = null; pendingCsv = null }
+    fun clearPortfolioMessage() { portfolioMessage.value = null }
+
     val status = MutableStateFlow(Load<nz.nst.nasdaqscanner.core.StatusLite>())
     fun refreshStatus() = load("status", status, { api.status() }) { it }
 
@@ -289,10 +361,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             top is Route.About -> { if (stale(appLatest.value.updatedAt, 60)) checkForUpdates(); refreshStatus() }
             top is Route.Analytics -> refreshEvaluation()
             top is Route.Backtest -> if (stale(backtest.value.updatedAt, 10)) refreshBacktest()
+            top is Route.Settings -> if (stale(appLatest.value.updatedAt, 60)) checkForUpdates()
             top != null -> Unit
             else -> when (tab.value) {
                 Tab.DASHBOARD -> {
-                    refreshRanking(); refreshIntraday(); refreshAlerts(); refreshWatchlist(); refreshSetups()
+                    refreshRanking(); refreshIntraday(); refreshAlerts(); refreshWatchlist(); refreshSetups(); refreshIdeas()
                     if (stale(evaluation.value.updatedAt, 30)) refreshEvaluation()
                 }
                 Tab.SCANNER -> when {
@@ -300,9 +373,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     scannerMode.value == ScannerMode.DAILY -> refreshRanking()
                     else -> refreshIntraday()
                 }
-                Tab.WATCHLIST -> { refreshWatchlist(); refreshSetups(); if (stale(ranking.value.updatedAt, 5)) refreshRanking() }
+                Tab.IDEAS -> { refreshIdeas(); if (portfolio.value.data == null) refreshPortfolio() }
+                Tab.PORTFOLIO -> {
+                    refreshPortfolio(); refreshWatchlist(); refreshSetups()
+                    if (stale(ranking.value.updatedAt, 5)) refreshRanking()
+                    if (stale(transactions.value.updatedAt, 10)) refreshTransactions()
+                }
                 Tab.ALERTS -> refreshAlerts()
-                Tab.SETTINGS -> if (stale(appLatest.value.updatedAt, 60)) checkForUpdates()
             }
         }
     }
@@ -384,6 +461,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val su = api.symbolSetup(sym)
             if (su is ApiResult.Success) detail.update { if (it?.symbol == sym) it.copy(setup = su.value) else it }
+            val id = api.idea(sym, ideasHorizon.value)
+            if (id is ApiResult.Success) detail.update { if (it?.symbol == sym) it.copy(idea = id.value) else it }
             val r = api.alerts(symbol = sym, limit = 20)
             if (r is ApiResult.Success) detail.update { if (it?.symbol == sym) it.copy(alerts = r.value.alerts) else it }
         }

@@ -93,6 +93,22 @@ class ScannerApi(
         get<SetupsResponse>("api/setups", buildMap { state?.let { put("state", it) }; put("limit", limit.toString()) })
     suspend fun symbolSetup(symbol: String) = get<SymbolSetupResponse>("api/symbols/${Symbols.normalize(symbol)}/setup")
 
+    suspend fun ideas(horizon: String = "5", sort: String? = null, limit: Int = 10, includeShadow: Boolean = false) =
+        get<IdeasResponse>("api/ideas", buildMap {
+            put("horizon", horizon); sort?.let { put("sort", it) }; put("limit", limit.toString())
+            if (includeShadow) put("include_shadow", "true")
+        })
+    suspend fun idea(symbol: String, horizon: String = "5") =
+        get<IdeaDetail>("api/symbols/${Symbols.normalize(symbol)}/idea", mapOf("horizon" to horizon))
+    suspend fun portfolio() = get<PortfolioResponse>("api/portfolio")
+    suspend fun transactions() = get<TransactionsResponse>("api/portfolio/transactions")
+    suspend fun addTransaction(t: NewTransaction): ApiResult<Unit> =
+        send("POST", "api/portfolio/transactions", ScannerJson.encodeToString(NewTransaction.serializer(), t.copy(symbol = Symbols.normalize(t.symbol))))
+    suspend fun deleteTransaction(id: Long): ApiResult<Unit> = send("DELETE", "api/portfolio/transactions/$id", null)
+    suspend fun confirmPortfolio(): ApiResult<Unit> = send("POST", "api/portfolio/confirm", null)
+    suspend fun importCsv(csv: String, dryRun: Boolean): ApiResult<ImportResult> =
+        sendFor("POST", "api/portfolio/import", ScannerJson.encodeToString(ImportBody.serializer(), ImportBody(csv, dryRun)), serializer())
+
     /** Checks a token without storing it: true only for HTTP 200 on an authenticated endpoint. */
     suspend fun verifyToken(token: String): ApiResult<MarketResponse> =
         execute(Request.Builder().url(url("api/market", emptyMap())).header("Authorization", "Bearer $token").get().build(),
@@ -100,6 +116,7 @@ class ScannerApi(
 
     @Serializable private data class SuppressBody(val suppressed: Boolean)
     @Serializable private data class WatchBody(val symbol: String, val note: String)
+    @Serializable private data class ImportBody(val csv: String, val dryRun: Boolean)
 
     private fun url(path: String, query: Map<String, String>): HttpUrl {
         val b = base.newBuilder()
@@ -126,6 +143,12 @@ class ScannerApi(
         private set
 
     fun clearCache() = synchronized(etags) { etags.clear() }
+
+    private suspend fun <T> sendFor(method: String, path: String, jsonBody: String, ser: KSerializer<T>): ApiResult<T> {
+        val token = tokenProvider() ?: return ApiResult.Unauthorized
+        return execute(Request.Builder().url(url(path, emptyMap())).header("Authorization", "Bearer $token")
+            .method(method, jsonBody.toRequestBody(JSON)).build(), ser)
+    }
 
     private suspend fun send(method: String, path: String, jsonBody: String?): ApiResult<Unit> {
         val token = tokenProvider() ?: return ApiResult.Unauthorized

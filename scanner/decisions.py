@@ -347,7 +347,7 @@ def idea_detail(conn, symbol: str, horizon: str = "5") -> dict:
         "levels": {"price": price, "sma20": fl.get("sma20"), "resistance_breakout_level": fl.get("breakout_level"),
                    "atr14": a14, "entry_reference": price, "stop_reference": round(stop, 4) if stop else None,
                    "invalidation_level": inv, "targets": targets,
-                   "reward_risk_at_2R": 2.0 if targets else None,
+                   "reward_risk": 2.0 if targets else None,
                    "note": "References from ATR and recent levels, not forecasts. Targets are scenarios, never certain."},
         "costs": round_trip_cost(), "fee_assumptions": fee_assumptions(),
         "data": {"source": "Alpaca SIP (delayed >= 20 min; historical endpoint)", "data_through": r["data_through"],
