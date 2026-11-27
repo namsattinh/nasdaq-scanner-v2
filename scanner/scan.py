@@ -147,6 +147,7 @@ def run_daily_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, now:
                                                 "price": m["price"], "volume": m["volume"]})
         stats["features_written"] = write_daily_features(conn, metrics, d.isoformat(), iso(now), iso(sess.close_utc))
         stats["states"] = write_signal_states(conn, cal, metrics, d, now, sess.close_utc)
+        stats["idea_alerts"] = write_idea_alerts(conn, d, now, sess.close_utc, feeds[0])
         # Intraday top-N (<=10) selection for the next session.
         conn.execute("DELETE FROM intraday_state")
         for m in cands[: settings.intraday_top_n]:
@@ -254,6 +255,26 @@ def alert_quality(price: float | None, volume: int | None) -> str:
     if volume is not None and volume < 5000:
         return "low_liquidity"
     return "normal"
+
+
+def write_idea_alerts(conn, d: date, now: datetime, close_utc, feed: str, horizon: str = "5") -> int:
+    """'idea' alert only when an OFFICIAL (validated) BUY/SELL/HOLD idea appears or changes action.
+    Shadow ideas never alert. One alert per symbol per session at most (dedupe key) and only on a transition."""
+    from .decisions import ideas
+    r = ideas(conn, horizon=horizon, limit=None)
+    prev = json.loads(kv_get(conn, "ideas.official_prev") or "{}")
+    cur, n = {}, 0
+    for dec in ("buy", "sell", "hold"):
+        for x in r[dec]:
+            label = x["decision"] + (f":{x['action']}" if x.get("action") else "")
+            cur[x["symbol"]] = label
+            if prev.get(x["symbol"]) != label:
+                n += insert_alert(conn, now, x["symbol"], "idea", d.isoformat(), iso(close_utc), x.get("bullish"),
+                                  feed, {"decision": x["decision"], "action": x.get("action"), "previous": prev.get(x["symbol"]),
+                                          "horizon": horizon, "reason": x["one_line"], "price": x.get("price"),
+                                          "validated": True})
+    kv_set(conn, "ideas.official_prev", json.dumps(cur, sort_keys=True))
+    return n
 
 
 def insert_alert(conn, now: datetime, symbol: str, kind: str, session_date: str, bar_ts: str,

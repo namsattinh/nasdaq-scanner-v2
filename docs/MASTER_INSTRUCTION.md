@@ -141,3 +141,12 @@ Each session works through these steps:
 7. Give the owner short instructions only for the steps they must do themselves.
 
 Report in **Vietnamese**, with times in **Pacific/Auckland**. Market times are America/New_York; technical times are UTC.
+
+## 15. Trade Ideas — BUY / SELL / HOLD (owner requirement, 2026-11-26; v0.13.0+)
+- A dedicated **Trade Ideas** tab shows only BUY (green), SELL (red) and HOLD (blue). Intermediate research states stay in the backend/Scanner.
+- BUY: any eligible stock with early-to-confirming evidence (executed-trade activity, RVOL, accumulation, breakout, momentum, money flow, liquidity). Chase risk and unreliable data are excluded. Executed trades are never presented as orders.
+- SELL and HOLD: **only stocks actually held** (Sharesies CSV import or manual entry; `docs/PORTFOLIO_INTEGRATION.md`). SELL has the subtypes SELL ALL / REDUCE / TAKE PROFIT. HOLD needs positive evidence and is never a default.
+- **Official lists contain only decisions validated out-of-sample** at the chosen horizon (backtest flags `decision:*`). Everything else runs in **shadow mode**, is labelled as such and never alerts. No expected return, win rate or probability is shown without validation.
+- Sharesies fees, FX and slippage are configurable assumptions and are deducted from any expected return.
+- Never: an unofficial Sharesies API, password storage or scraping, MFA bypass, or automated trading.
+- Free-first data (`docs/FREE_DATA_SOURCES.md`): integrate a new source only after its licence, quota and quality are verified.

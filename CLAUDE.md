@@ -50,7 +50,7 @@ python scripts/membench.py --workdir /tmp/mb --symbols 3500   # memory budget at
 To change dependencies: edit `requirements*.in`, then `uv pip compile -p 3.12 --exclude-newer <date ≥2 weeks ago> --generate-hashes`.
 
 ## Code map
-`scanner/config.py` (env settings) · `db.py` (SQLite, migrations, upserts) · `migrations/NNNN_*.sql` (first line `-- additive: true|false`) · `market_calendar.py` · `indicators.py` · `universe.py` · `alpaca.py` (SIP only) · `collector.py` · `scan.py` (daily/intraday/alerts) · `workers.py` (locks, enable flags) · `backup.py` · `api.py` + `static/` · `cli.py` · `synthetic.py`.
+`scanner/config.py` (env settings) · `db.py` (SQLite, migrations, upserts) · `migrations/NNNN_*.sql` (first line `-- additive: true|false`) · `market_calendar.py` · `indicators.py` · `universe.py` · `alpaca.py` (SIP only) · `collector.py` · `scan.py` (daily/intraday/alerts) · `setups.py` (research states) · `decisions.py` (BUY/SELL/HOLD + validation gating) · `portfolio.py` (holdings, Sharesies CSV) · `workers.py` (locks, enable flags) · `backup.py` · `api.py` + `static/` · `cli.py` · `synthetic.py`.
 Ops: `health.py` (selftest, health-check). Deploy: `deploy/oci/cloudshell_setup.sh` (single resumable setup), `deploy/vm/*` (forced commands, installer, `nsv2-admin`, Caddy), `deploy/systemd/*`, `deploy/oci/*`, `deploy/release/*`. Workflows: `.github/workflows/{ci,release,deploy,verify}.yml`.
 
 ## Conventions
@@ -60,4 +60,5 @@ Ops: `health.py` (selftest, health-check). Deploy: `deploy/oci/cloudshell_setup.
 - GitHub Free private repo: use repository secrets (no environments). Deploy only from `master`.
 - Every `rm` in `deploy/` must be on the allowlist in `tests/test_validation.py`.
 - Update `PROJECT_HANDOVER.md` and `DEVELOPMENT_ROADMAP.md` at the end of every session.
+- Trade Ideas: SELL/HOLD only for real holdings; official lists only for out-of-sample-validated decisions, otherwise shadow mode (`docs/MASTER_INSTRUCTION.md` §15).
 - Autonomous operating directive
