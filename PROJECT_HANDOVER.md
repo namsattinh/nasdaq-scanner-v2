@@ -200,7 +200,7 @@ Hard limits (never waived by this directive):
 
 ## Trade Ideas — BUY / SELL / HOLD (v0.13.0 / Android 0.7.0; owner requirement 2026-11-26)
 - **Trade count**: Alpaca `n` = executed trades (not orders). Features: relative trade count, z-score, acceleration, trade size, intraday slot ratio (FEATURE_VERSION 2).
-- **Portfolio** (`scanner/portfolio.py`, migration 0005, additive): Sharesies CSV import (dry run, then confirm; dedupe) and manual entry; average cost, realised/unrealised P/L, fees, FX; fractional shares; holdings older than 14 days pause SELL/HOLD. The exact Sharesies CSV columns are **unconfirmed**; a sample is needed from the owner.
+- **Portfolio** (`scanner/portfolio.py`, migration 0005, additive): Sharesies CSV import (dry run, then confirm; dedupe) and manual entry; average cost, realised/unrealised P/L, fees, FX; fractional shares; holdings older than 14 days pause SELL/HOLD. The owner sent the holdings SUMMARY report (totals per market, no stocks); it is recognised and rejected with a hint. The transaction-report columns are still **unconfirmed**.
 - **Decisions** (`scanner/decisions.py`, d1): BUY for any eligible stock; SELL (SELL ALL / REDUCE / TAKE PROFIT) and HOLD only for real holdings. Backtest engine 5 adds `decision:*` flags. Official lists show only out-of-sample-validated decisions; everything else is **shadow mode**. Expected return and win rate appear only when validated, net of the Sharesies fee/FX/slippage assumptions (env `SHARESIES_*`, `IDEAS_*`).
 - **API**: `/api/ideas`, `/api/symbols/{s}/idea`, `/api/portfolio` (+ `/transactions`, `/import`, `/confirm`). `bars` now include `trade_count`. Alerts of kind `idea` fire only for validated transitions.
 - **Android 0.7.0**: tabs Home · Ideas · Scan · Portfolio (Holdings + Watchlist) · Alerts; Settings in the top bar. Colours: up/positive green, down red, HOLD blue, always with a symbol or text. Decision analysis on the detail screen, with a trade-count chart.
@@ -208,6 +208,7 @@ Hard limits (never waived by this directive):
 - Docs: `docs/MASTER_INSTRUCTION.md` §15, `docs/FORMULAS.md` (Trade count, Portfolio, Decisions), `docs/PORTFOLIO_INTEGRATION.md`, `docs/FREE_DATA_SOURCES.md`.
 
 ## Blockers / owner actions
+- **Still blocked on 2026-11-28 04:59 UTC** (Verify runs 16–18 failed in ~3 s).
 - **2026-11-26 23:36 UTC: GitHub Actions jobs fail within 1–2 s with no log** (Android release run, the master push run and Verify).
   - Most likely the private repo's monthly free minutes (2,000) are exhausted and the $0 budget blocks further jobs, so no money is spent. The owner must confirm under Settings → Billing → Usage.
   - Effect: no CI, release, deploy or Verify until the quota resets. Production keeps running v0.10.0, because the VM timers do not depend on Actions.

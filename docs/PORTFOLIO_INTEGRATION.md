@@ -25,6 +25,13 @@ Never used: unofficial APIs, password storage or scraping, MFA bypass, browser a
 - Dedupe: the order id (or a hash of date/symbol/side/qty/price/fee) is unique, so re-importing the same report is safe.
 - Dry run (default) returns the column mapping, unmapped columns, errors and a 20-row preview, and writes nothing.
 
+## Sharesies holdings summary report (owner sample, 2026-11-28)
+The owner's first sample was `holdings-summary-report_*.csv`, with columns Date, NZD/USD/AUD Wallet, Wallets total,
+Save total, NZ/AU/US Investments, Investments total and FIF cost. It holds **daily totals per market only, with no
+per-stock rows**, so holdings cannot be derived from it. The importer recognises it (`report_type =
+sharesies_holdings_summary`), imports nothing and asks for the **transaction report**. The file itself is personal
+data and is not stored in the repo.
+
 ## Freshness
 Every import, manual entry or `POST /api/portfolio/confirm` updates `portfolio.confirmed_at`. After 14 days without a
 refresh, SELL/HOLD ideas pause with a warning (holdings may have changed in Sharesies).

@@ -236,3 +236,11 @@ def test_idea_alerts_only_for_validated_transitions(conn):
     assert write_idea_alerts(conn, date(2026, 11, 20), now, close, "synthetic") == 0      # no transition: no repeat
     a = conn.execute("SELECT kind, symbol, details_json FROM alerts").fetchall()
     assert [(x[0], x[1]) for x in a] == [("idea", "AAA")] and json.loads(a[0][2])["validated"] is True
+
+
+def test_sharesies_holdings_summary_is_recognised_not_imported(conn):
+    hdr = ("Date,NZD Wallet (NZD),USD Wallet (USD),AUD Wallet (AUD),Wallets total (NZD),Save total (NZD),"
+           "NZ Investments (NZD),AU Investments (AUD),US Investments (USD),Investments total (NZD),FIF cost (NZD)\n")
+    r = portfolio.import_csv(conn, hdr + "2026-01-01,1,1,1,1,0,0,1,100,101,100\n", dry_run=False)
+    assert r["report_type"] == "sharesies_holdings_summary" and r["hint"] and r["added"] == 0
+    assert portfolio.positions(conn)["positions"] == []

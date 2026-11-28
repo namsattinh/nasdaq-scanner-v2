@@ -166,7 +166,8 @@ fun HoldingsScreen(vm: AppViewModel) {
             title = { Text("CSV check (nothing imported yet)") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (r.missingRequired.isNotEmpty()) Text("Missing required columns: ${r.missingRequired.joinToString()}. " +
+                    r.hint?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (r.missingRequired.isNotEmpty() && r.hint == null) Text("Missing required columns: ${r.missingRequired.joinToString()}. " +
                             "Please send a sample (values blanked) so the mapping can be added.", color = MaterialTheme.colorScheme.error)
                     Text("Rows ready: ${r.parsed} · rows skipped: ${r.errors.size}")
                     Text("Columns used: " + r.mapping.entries.joinToString { "${it.key}←${it.value}" }, style = MaterialTheme.typography.labelSmall)

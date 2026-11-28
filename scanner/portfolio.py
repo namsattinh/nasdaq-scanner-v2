@@ -74,8 +74,14 @@ def parse_csv(text: str) -> dict:
                 break
     missing = [k for k in ("date", "symbol", "side", "quantity", "price") if k not in mapping]
     out = {"mapping": mapping, "unmapped_columns": [h for h in headers if h not in mapping.values()],
-           "missing_required": missing, "rows": [], "errors": []}
+           "missing_required": missing, "rows": [], "errors": [], "report_type": "transactions", "hint": None}
     if missing:
+        if "us investments (usd)" in low or "wallets total (nzd)" in low:
+            # Sharesies "holdings summary" report: daily totals per market only, no per-stock rows. It cannot tell
+            # which shares are held, so nothing is inferred from it.
+            out["report_type"] = "sharesies_holdings_summary"
+            out["hint"] = ("This is the Sharesies holdings SUMMARY report (daily totals per market, no individual "
+                           "stocks). Please export the TRANSACTION report instead, or add holdings manually.")
         return out
     for i, r in enumerate(rdr, start=2):
         side_raw = (r.get(mapping["side"]) or "").strip().upper()
@@ -118,7 +124,7 @@ def import_csv(conn, text: str, dry_run: bool = True) -> dict:
             dupes += 1 - cur.rowcount
         if added:
             kv_set(conn, "portfolio.confirmed_at", iso(utcnow()))
-    return {**{k: p[k] for k in ("mapping", "unmapped_columns", "missing_required", "errors")},
+    return {**{k: p[k] for k in ("mapping", "unmapped_columns", "missing_required", "errors", "report_type", "hint")},
             "parsed": len(p["rows"]), "added": added, "duplicates_skipped": dupes, "dry_run": dry_run,
             "preview": p["rows"][:20]}
 

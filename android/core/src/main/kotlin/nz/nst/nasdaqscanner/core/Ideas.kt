@@ -188,6 +188,9 @@ data class ImportResult(
     val added: Int = 0,
     val duplicatesSkipped: Int = 0,
     val dryRun: Boolean = true,
+    val reportType: String? = null,
+    /** Server explanation when the file is a different Sharesies report (e.g. the holdings summary). */
+    val hint: String? = null,
 )
 
 /** Pure presentation logic for the Trade Ideas tab (unit-tested in core). */
