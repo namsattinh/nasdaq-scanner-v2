@@ -248,12 +248,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/app/latest", dependencies=auth)
     def app_latest():
-        """Latest published Android release (metadata shipped with the backend; no GitHub API call/token)."""
+        """Latest published Android release. The public GitHub Releases list of THIS repository (no token, cached
+        6 h in memory) is checked first, so a new APK is visible without a backend deploy; the shipped
+        app_release.json is the fallback (and supplies min_supported_version / signing prefix)."""
         try:
             data = json.loads((Path(__file__).parent / "app_release.json").read_text())
         except (OSError, ValueError):
             raise HTTPException(503, "release metadata unavailable")
-        return {"android": data.get("android"), "backend_version": __version__}
+        android = dict(data.get("android") or {})
+        gh = _github_latest_android()
+        source = "bundled"
+        if gh and (Versions_compare(gh["latest_version"], android.get("latest_version", "0.0.0")) or 0) >= 0:
+            android.update(gh); source = "github"
+        return {"android": android, "backend_version": __version__, "source": source, "checked_at": iso(utcnow())}
 
     @app.get("/api/market", dependencies=auth)
     def market(conn=Depends(ro)):
@@ -358,6 +365,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def portfolio_add(body: TxBody, conn=Depends(rw)):
         from .portfolio import add_transaction
         t = body.model_dump(); t["symbol"] = _sym(t["symbol"])
+        if conn.execute("SELECT 1 FROM symbols WHERE symbol=?", (t["symbol"],)).fetchone() is None:
+            raise HTTPException(422, "not a NASDAQ-listed symbol (only NASDAQ stocks are tracked)")
+        t["market"] = "NASDAQ"
         return _with_reeval(conn, lambda: {"id": add_transaction(conn, t)})
 
     @app.delete("/api/portfolio/transactions/{tx_id}", dependencies=auth)
@@ -542,10 +552,60 @@ def build_status(conn, settings: Settings) -> dict:
         "feed": settings.feed, "realtime": False, "feed_delay_minutes": settings.feed_delay_minutes,
         "intraday_data_lag_minutes": lag, "latest_bar_ts": latest,
         "schema_version": schema_version(conn), "code_schema_version": LATEST_SCHEMA_VERSION,
-        "workers": workers, "counts": counts,
+        "workers": workers, "counts": counts, "flow": _flow_status(conn),
         "licence": {"alpaca_storage_confirmed": kv_get(conn, "licence.alpaca_storage.confirmed", "false") == "true",
                     "note": kv_get(conn, "licence.alpaca_storage.note"), "at": kv_get(conn, "licence.alpaca_storage.at")}, "last_backup": dict(backup) if backup else None,
     }
+
+
+_GH_CACHE: dict = {}
+GITHUB_RELEASES = "https://api.github.com/repos/namsattinh/nasdaq-scanner-v2/releases?per_page=15"
+
+
+def Versions_compare(a: str, b: str) -> int | None:
+    try:
+        x = [int(p) for p in a.lstrip("v").split("-")[0].split(".")]
+        y = [int(p) for p in b.lstrip("v").split("-")[0].split(".")]
+    except ValueError:
+        return None
+    return (x > y) - (x < y)
+
+
+def _github_latest_android() -> dict | None:
+    """Newest `android-vX.Y.Z` release of this public repo. Only this repository's release URL is returned."""
+    import time
+    now = time.monotonic()
+    if _GH_CACHE.get("at") and now - _GH_CACHE["at"] < 6 * 3600:
+        return _GH_CACHE.get("value")
+    value = None
+    try:
+        import httpx
+        r = httpx.get(GITHUB_RELEASES, timeout=5, headers={"Accept": "application/vnd.github+json",
+                                                          "User-Agent": "nasdaq-scanner-v2"})
+        if r.status_code == 200:
+            for rel in r.json():
+                tag = rel.get("tag_name") or ""
+                if tag.startswith("android-v") and not rel.get("draft") and not rel.get("prerelease"):
+                    value = {"latest_version": tag[len("android-v"):], "released_at": (rel.get("published_at") or "")[:10],
+                             "release_url": f"https://github.com/namsattinh/nasdaq-scanner-v2/releases/tag/{tag}"}
+                    break
+    except Exception:  # noqa: BLE001 - offline / rate limited: bundled metadata is used
+        value = None
+    _GH_CACHE.update(at=now, value=value)
+    return value
+
+
+def _flow_status(conn) -> dict:
+    out = {"probe": None, "buckets": None, "symbols": None, "latest_session": None}
+    try:
+        p = kv_get(conn, "flow.probe")
+        out["probe"] = json.loads(p) if p else None
+        r = conn.execute("SELECT COUNT(*), COUNT(DISTINCT symbol), MAX(session_date), COUNT(DISTINCT session_date) "
+                         "FROM trade_flow").fetchone()
+        out.update(buckets=r[0], symbols=r[1], latest_session=r[2], sessions=r[3])
+    except Exception:  # noqa: BLE001 - table missing on older schema
+        pass
+    return out
 
 
 def build_market(conn, settings: Settings) -> dict:
@@ -618,5 +678,38 @@ def _alert(r) -> dict:
     return d
 
 
+def _startup_flow_probe(settings) -> None:
+    """One-shot (per 20 h) feasibility probe of historical SIP trades/quotes access, run in a background thread
+    after a (re)start so the read-only Verify workflow can report it. A few requests; never blocks the API."""
+    import threading
+
+    def go():
+        try:
+            from .alpaca import AlpacaClient
+            from .db import connect, kv_get, parse_iso
+            from .workers import licence_confirmed, load_calendar
+            from . import flow
+            conn = connect(settings.db_path)
+            try:
+                last = kv_get(conn, "flow.probe")
+                if last and (utcnow() - parse_iso(json.loads(last)["at"])) < timedelta(hours=20):
+                    return
+                if not (settings.alpaca_key_id and settings.alpaca_secret_key) or not licence_confirmed(conn):
+                    return
+                client = AlpacaClient(settings.alpaca_key_id, settings.alpaca_secret_key, settings.alpaca_data_url,
+                                      settings.alpaca_trading_url, feed=settings.feed, min_interval_s=1.0)
+                flow.probe(conn, client, load_calendar(conn))
+            finally:
+                conn.close()
+        except Exception as e:  # noqa: BLE001 - diagnostics only
+            import logging
+            logging.getLogger(__name__).warning("flow probe failed: %s", type(e).__name__)
+    threading.Thread(target=go, name="flow-probe", daemon=True).start()
+
+
 def app_factory() -> FastAPI:  # uvicorn --factory scanner.api:app_factory
-    return create_app()
+    settings = get_settings()
+    app = create_app(settings)
+    if settings.flow_enabled:
+        _startup_flow_probe(settings)
+    return app

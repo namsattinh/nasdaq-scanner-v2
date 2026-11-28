@@ -20,7 +20,7 @@ from .db import kv_get
 
 DECISION_VERSION = "d1"
 HORIZONS = ("intraday", "1", "3", "5", "10", "20")
-SORTS = ("risk_adjusted", "expected_net", "strength", "lowest_risk", "win_rate", "earliest", "rel_trade_count")
+SORTS = ("trade_ratio", "risk_adjusted", "expected_net", "strength", "lowest_risk", "win_rate", "earliest", "rel_trade_count")
 VALIDATED = "CONSISTENT OUT-OF-SAMPLE"
 BUY_STATES = ("BULLISH SETUP", "SETUP FORMING", "TREND CONTINUATION", "EARLY WATCH")
 STAGE = {"EARLY WATCH": (0, "early"), "SETUP FORMING": (1, "early"), "BULLISH SETUP": (2, "confirming"),
@@ -74,11 +74,16 @@ def buy_rule(state: str | None, flags: dict, scores: dict, sig: dict) -> dict | 
     cl, ch = sig.get("close_location"), sig.get("change_pct")
     if cl is not None and cl < -0.3:
         return None
+    fi = sig.get("flow_imbalance")                 # estimated buyer- vs seller-initiated trades (flow.py)
+    if fi is not None and fi <= -0.1:
+        return None                                # sellers dominate the executed trades: no BUY
     if state == "EARLY WATCH" and (not tc_ok or b["bull"] < 45 or (ch is not None and ch < 0)):
         return None                  # early watch needs unusual executed trades WITH bullish evidence and price reaction
     if state != "EARLY WATCH" and b["bull"] < 50:
         return None
     why = []
+    if sig.get("brtc") is not None and sig["brtc"] >= 1.5:
+        why.append(f"estimated buyer-initiated trades {sig['brtc']:.1f}x normal for this time of day")
     if b["rtc"] is not None and b["rtc"] >= 1.5:
         why.append(f"executed trades {b['rtc']:.1f}x the 20-session norm")
     if b["tca"] is not None and b["tca"] >= 1.5:
@@ -99,6 +104,9 @@ def sell_rule(state: str | None, flags: dict, scores: dict, sig: dict, unrealise
         if flags.get("distribution_proxy"): why.append("distribution proxy (high-volume weak closes)")
         if bear >= 50 and bear > bull + 10: why.append(f"bearish evidence {bear:.0f} > bullish {bull:.0f}")
         return {"action": "REDUCE", "why": why}
+    srtc, fi = sig.get("srtc"), sig.get("flow_imbalance")
+    if srtc is not None and srtc >= 2 and fi is not None and fi <= -0.2 and (sig.get("change_pct") or 0) < 0:
+        return {"action": "REDUCE", "why": [f"estimated seller-initiated trades {srtc:.1f}x normal while the price falls"]}
     if unrealised_pct is not None and unrealised_pct >= 0.10 and (
             state == "CHASE RISK" or flags.get("chase_risk") or sig.get("overextended_up")):
         return {"action": "TAKE PROFIT", "why": [f"position up {unrealised_pct:+.0%} and price stretched (chase risk)"]}
@@ -158,6 +166,21 @@ def watch_rule(state: str | None, flags: dict, scores: dict, sig: dict) -> dict 
     if rtc is not None and rtc >= 1.5:
         why.append(f"executed trades {rtc:.1f}x normal (activity alone is not a BUY)")
     return {"why": why}
+
+
+def sell_watch_rule(state: str | None, flags: dict, scores: dict, sig: dict) -> dict | None:
+    """Held stock with risk signs that are not (yet) a SELL: bearish evidence above bullish, a weak trend, or
+    selling-dominated executed trades. Shown as SELL WATCH (red)."""
+    bull, bear = scores.get("bullish") or 0, scores.get("bearish") or 0
+    why = []
+    if bear >= 40 and bear > bull:
+        why.append(f"bearish evidence {bear:.0f} above bullish {bull:.0f}")
+    if (sig.get("trend_vs_sma20") or 0) < 0 and bull < 50:
+        why.append("price below its 20-day average")
+    srtc, fi = sig.get("srtc"), sig.get("flow_imbalance")
+    if srtc is not None and srtc >= 1.5 and fi is not None and fi < 0:
+        why.append(f"estimated seller-initiated trades {srtc:.1f}x normal")
+    return {"why": why} if why else None
 
 
 def hold_keep(state: str | None, flags: dict, scores: dict, sig: dict) -> bool:
@@ -226,7 +249,7 @@ def sort_options(val: dict, decision: str, horizon: str) -> list[dict]:
     why = ("no intraday validation exists yet" if horizon == "intraday" else
            "needs a CONSISTENT OUT-OF-SAMPLE backtest verdict for this decision and horizon (currently "
            f"{v.get('verdict', 'INSUFFICIENT EVIDENCE')})")
-    lab = {"risk_adjusted": "Risk-adjusted expected return", "expected_net": "Expected net return",
+    lab = {"trade_ratio": "Buy/sell trades vs normal (×)", "risk_adjusted": "Risk-adjusted expected return", "expected_net": "Expected net return",
            "strength": "Signal strength", "lowest_risk": "Lowest risk", "win_rate": "Historical win rate",
            "earliest": "Earliest validated opportunity", "rel_trade_count": "Highest relative trade count"}
     needs = {"risk_adjusted", "expected_net", "win_rate", "earliest"}
@@ -271,7 +294,7 @@ def ideas(conn, horizon: str = "5", sort: str | None = None, limit: int | None =
     none = "no intraday validation yet" if horizon == "intraday" else "INSUFFICIENT EVIDENCE (no backtest result yet)"
     status = {d: (val["by"].get(_vk(d, horizon)) or {"verdict": none, "validated": False})
               for d in ("buy", "sell", "hold", "watch")}
-    out = {"buy": [], "sell": [], "hold": [], "watch": []}
+    out = {"buy": [], "sell": [], "hold": [], "watch": [], "buy_watch": [], "sell_watch": []}
     rows = conn.execute("SELECT * FROM idea_states WHERE mode=? AND horizon=?", (mode, key_h)).fetchall()
     if mode == VALIDATED and horizon == "intraday":
         rows = []
@@ -287,7 +310,13 @@ def ideas(conn, horizon: str = "5", sort: str | None = None, limit: int | None =
         if r["state"] == "SELL":
             x["priority"] = SELL_PRIORITY.get(r["action"] or "", 0)
         x.setdefault("expected_net_return", None); x.setdefault("win_rate", None)
+        sell_side = r["state"] == "SELL" or r["action"] == "SELL WATCH"
+        est = x.get("srtc") if sell_side else x.get("brtc")
+        x["ratio"] = est if est is not None else x.get("relative_trade_count")
+        x["ratio_kind"] = ("sell trades (est.)" if sell_side else "buy trades (est.)") if est is not None else "all trades"
         out[r["state"].lower()].append(x)
+        if r["state"] == "WATCH":
+            out["sell_watch" if r["action"] == "SELL WATCH" else "buy_watch"].append(x)
     exp_counts = {s.lower(): n for s, n in conn.execute(
         "SELECT state, COUNT(*) FROM idea_states WHERE mode=? AND horizon=? GROUP BY state", (EXPERIMENTAL, ALL_HORIZON))}
     res = {"session_date": conn.execute("SELECT MAX(session_date) FROM signal_states").fetchone()[0],
@@ -296,7 +325,8 @@ def ideas(conn, horizon: str = "5", sort: str | None = None, limit: int | None =
            "validation": {"backtest_run": val["run_id"], "as_of": val["as_of"], "status": status},
            "costs": round_trip_cost(),
            "portfolio": {"held": len(held), "stale": pf["stale"], "confirmed_at": pf["confirmed_at"]},
-           "sort_options": {d: sort_options(val, d, horizon) for d in ("buy", "sell", "hold", "watch")},
+           "sort_options": {d: sort_options(val, d.split("_")[-1] if d != "watch" else d, horizon) for d in
+                            ("buy", "sell", "hold", "watch", "buy_watch", "sell_watch")},
            "counts": {d: len(v) for d, v in out.items()},
            "official_counts": {d: (len(out[d]) if mode == VALIDATED else 0) for d in out},
            "shadow_counts": {d: max(exp_counts.get(d, 0) - (len(out[d]) if mode == VALIDATED else 0), 0)
@@ -309,8 +339,7 @@ def ideas(conn, horizon: str = "5", sort: str | None = None, limit: int | None =
         res["empty_reason"] = "no evaluation yet (runs after each scan and portfolio change)"
     for d, lst in out.items():
         opts = {o["key"]: o for o in res["sort_options"][d]}
-        dflt = "risk_adjusted" if (mode == VALIDATED and status[d].get("validated")) else (
-            "lowest_risk" if d == "sell" else "strength")
+        dflt = "trade_ratio"
         sk = sort if (sort in opts and opts[sort]["enabled"]) else dflt
         res["sort_applied"][d] = sk
         lst.sort(key=_sort_key(sk, d))
@@ -343,6 +372,8 @@ def _sort_key(s: str, d: str):
         if s == "earliest":
             return (pri, x.get("stage_rank") if x.get("stage_rank") is not None else 9, x.get("signal_age_sessions") or 0,
                     x["symbol"])
+        if s == "trade_ratio":
+            return (0, -(x["ratio"] if x.get("ratio") is not None else -big), x["symbol"])
         if s == "rel_trade_count":
             return (pri, -(x["relative_trade_count"] if x["relative_trade_count"] is not None else -big), x["symbol"])
         strength = x["bearish"] if d == "sell" else x["bullish"]

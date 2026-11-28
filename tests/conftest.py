@@ -97,3 +97,10 @@ class FakeAlpaca:
 
     def get_calendar(self, start, end):
         return []
+
+
+@pytest.fixture(autouse=True)
+def _no_github(monkeypatch):
+    """Tests never call the GitHub releases API (offline, deterministic)."""
+    import scanner.api as api_mod
+    monkeypatch.setattr(api_mod, "_github_latest_android", lambda: None)

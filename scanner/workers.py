@@ -1,6 +1,7 @@
 """Worker orchestration: single-instance locks, enable flags, run logging."""
 from __future__ import annotations
 
+import json
 import contextlib
 import fcntl
 import logging
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import Iterator
 
 from .collector import Collector, completed_end
-from .db import iso, transaction, utcnow, worker_enabled
+from .db import iso, kv_set, transaction, utcnow, worker_enabled
 from .market_calendar import ET, MarketCalendar
 from .scan import run_daily_scan, run_intraday_scan
 
@@ -118,6 +119,17 @@ def run_daily(conn, client, settings, now: datetime | None = None) -> dict:
     out = {"requested": res.requested, "ok": len(res.ok), "failed": len(res.failed),
            "skipped_backoff": len(res.skipped_backoff), "bars": res.bars_written, "batches": res.batches}
     out["scan"] = run_daily_scan(conn, cal, settings, now)
+    if settings.flow_enabled:
+        from . import flow, ideas_state
+        try:
+            out["flow"] = flow.run_backfill(conn, client, cal, settings, now)
+            ideas_state.evaluate(conn, now, trigger="flow")
+            from .decisions import round_trip_cost
+            rep = flow.study(conn, round_trip_cost()["round_trip_pct"])
+            kv_set(conn, "flow.study", json.dumps(rep))
+            out["flow"]["study_groups"] = len(rep["groups"])
+        except Exception as e:  # noqa: BLE001 - classification never blocks the daily scan
+            out["flow"] = {"error": type(e).__name__}
     out["evaluation"] = refresh_evaluation(conn, cal, settings)
     out["backtest"] = refresh_backtest(conn, cal, settings)
     return out
@@ -197,10 +209,19 @@ def run_intraday(conn, client, settings, now: datetime | None = None) -> dict:
     if sess is None or end < sess.open_utc:
         return {"skipped": "no session data available yet"}
     syms = [r[0] for r in conn.execute("SELECT symbol FROM intraday_state ORDER BY rank")]
+    if settings.flow_enabled:          # 5-min bars also for the Stage-2 symbols (needed by the flow study)
+        from . import flow
+        syms += [s_ for s_, _ in flow.select_symbols(conn, settings.flow_top_n) if s_ not in syms][:40]
     if not syms:
         return {"skipped": "no intraday candidates selected"}
     res = Collector(conn, client, cal, settings).collect("5Min", syms, now)
     out = {"requested": res.requested, "ok": len(res.ok), "failed": len(res.failed), "bars": res.bars_written}
+    if settings.flow_enabled:
+        from . import flow
+        try:
+            out["flow"] = flow.run_live(conn, client, cal, settings, now)
+        except Exception as e:  # noqa: BLE001
+            out["flow"] = {"error": type(e).__name__}
     out["scan"] = run_intraday_scan(conn, cal, settings, now)
     return out
 
