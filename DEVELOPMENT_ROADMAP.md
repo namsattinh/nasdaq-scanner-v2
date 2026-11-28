@@ -113,7 +113,10 @@ Full requirements: `docs/PHASE_5_REQUIREMENTS.md`. Item-by-item status: `docs/PH
 - [x] Android: Trade Ideas tab (Top N, horizon, sort, shadow toggle), Portfolio tab, decision analysis, green-up colours
 - [ ] CI compile + release of Android 0.7.0 and deploy of v0.11 → v0.13 (blocked: GitHub Actions quota)
 - [ ] Confirm the Sharesies CSV columns against an owner sample
-- [ ] Web dashboard Trade Ideas page
+- [x] Web dashboard Trade Ideas + Portfolio pages
+- [x] Dynamic exclusive states (WATCH↔BUY, BUY→HOLD, HOLD↔SELL, closed positions), history, transition alerts, import undo
+- [ ] After a few weeks of live data: read `state_transitions` + `decision:*` verdicts; tune thresholds only with out-of-sample evidence
+- [ ] Measure notification delivery latency on the phone (live)
 - [ ] First weekly backtest with engine 5: read the `decision:*` verdicts (BUY/SELL/HOLD separately)
 - [ ] Next free sources after a licence check: SEC EDGAR shares outstanding; an earnings calendar
 

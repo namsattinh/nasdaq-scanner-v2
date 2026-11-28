@@ -150,3 +150,17 @@ Report in **Vietnamese**, with times in **Pacific/Auckland**. Market times are A
 - Sharesies fees, FX and slippage are configurable assumptions and are deducted from any expected return.
 - Never: an unofficial Sharesies API, password storage or scraping, MFA bypass, or automated trading.
 - Free-first data (`docs/FREE_DATA_SOURCES.md`): integrate a new source only after its licence, quota and quality are verified.
+
+## 16. Dynamic signal state management (owner requirement, 2026-11-28; v0.13.0+)
+- BUY, SELL, HOLD and WATCH are **dynamic** lists. The backend re-evaluates them after every daily scan, every intraday
+  run and every portfolio or watchlist change. The owner never moves stocks between lists or refreshes by hand.
+- **Exclusive**: one state per stock per mode (validated / experimental) and horizon, enforced by the database.
+- Transitions follow `docs/SIGNAL_STATE_MANAGEMENT.md`:
+  - WATCH↔BUY uses hysteresis plus confirmation;
+  - SELL and invalidation are immediate;
+  - SELL/HOLD apply only to confirmed holdings;
+  - sold-out positions leave SELL/HOLD at once;
+  - manual WATCH preferences are never deleted.
+- Every transition is stored (history and backtest), and notable ones notify once (per-type switches).
+- Validated and experimental are separate. Nothing is promoted to validated without an out-of-sample verdict.
+- No automatic trading, ever.

@@ -242,3 +242,27 @@ Built on the R2 research state, scores and trade-count features of the latest se
 - **Levels** (detail screen): stop reference = invalidation level if below price, else price − 1.5·ATR14;
   targets = 1R/2R/3R scenarios from that stop. References, not forecasts.
 - **Alerts**: kind `idea`, only when an official idea appears or changes action (one per symbol per session).
+
+## Dynamic states (v0.13.0, `scanner/ideas_state.py`, strategy s1)
+See `docs/SIGNAL_STATE_MANAGEMENT.md` §3 for the full table.
+- Entry BUY (`buy_rule`):
+  - bullish ≥ 50 and ≥ bearish + 10;
+  - risk < 40, avg $-volume ≥ $5M, coverage ≥ 0.6;
+  - no chase/overextension;
+  - close location ≥ −0.3.
+- EARLY WATCH entry also needs relative trade count or acceleration ≥ 1.5, **plus** bullish ≥ 45 and change ≥ 0.
+- Keep BUY (`buy_keep`):
+  - bullish ≥ 45 and ≥ bearish + 5;
+  - risk < 45, $-volume ≥ $5M;
+  - not stretched.
+- WATCH (`watch_rule`):
+  - research state ∈ {EARLY WATCH, SETUP FORMING, BULLISH SETUP, TREND CONTINUATION, CHASE RISK};
+  - bullish ≥ 40, risk < 60, $-volume ≥ $1M;
+  - not invalidated.
+- Invalidation (`invalidated`, immediate exit):
+  - research state ∈ {FAILED SETUP, BEARISH SETUP, AVOID, INSUFFICIENT DATA};
+  - or coverage < 0.6, or risk ≥ 60;
+  - or a delayed intraday close below `invalidation_level`.
+- Keep HOLD (`hold_keep`): bullish ≥ 45, trend vs SMA20 > −2 %, coverage ≥ 0.6.
+- Soft exits need `EXIT_CONFIRMATIONS` = 2 evaluations on distinct data. Expiry: data older than 5 days.
+- Strength alert: the same state, with |Δ strength| ≥ 15 on new data.

@@ -44,6 +44,14 @@ Currency, Amount, Transaction fee, Transaction method, Portfolio, Initiated by`.
   `problem` (oversell) and positions opened earlier are missing. Export from the account's first trade date.
 - The fee data matches the assumption: 1.9 % of the order value, capped at US$5 (e.g. a US$270 order paid US$5.00).
 
+## Import history, undo and re-evaluation (v0.13.0)
+- **History**: every confirmed import is one batch in `portfolio_imports` (time, file hash, new, duplicate and skipped
+  rows). `POST /api/portfolio/imports/{id}/rollback` removes exactly that batch's transactions.
+- **Re-evaluation**: imports, manual entries, deletes, confirmations and rollbacks re-evaluate all Trade Ideas in the
+  same transaction (`docs/SIGNAL_STATE_MANAGEMENT.md`). Ownership never waits for the next market scan. If the market
+  data is too old, ownership still updates, but no new trading signal is created.
+- **Step-by-step guide**: `docs/CSV_IMPORT_GUIDE.md`.
+
 ## Freshness
 Every import, manual entry or `POST /api/portfolio/confirm` updates `portfolio.confirmed_at`. After 14 days without a
 refresh, SELL/HOLD ideas pause with a warning (holdings may have changed in Sharesies).

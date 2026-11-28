@@ -268,7 +268,8 @@ def ideas(conn, horizon: str = "5", sort: str | None = None, limit: int | None =
     pf = positions(conn)
     held = {p["symbol"]: p for p in pf["positions"] if p["held"]}
     key_h = ALL_HORIZON if mode == EXPERIMENTAL else horizon
-    status = {d: (val["by"].get(_vk(d, horizon)) or {"verdict": "no intraday validation yet", "validated": False})
+    none = "no intraday validation yet" if horizon == "intraday" else "INSUFFICIENT EVIDENCE (no backtest result yet)"
+    status = {d: (val["by"].get(_vk(d, horizon)) or {"verdict": none, "validated": False})
               for d in ("buy", "sell", "hold", "watch")}
     out = {"buy": [], "sell": [], "hold": [], "watch": []}
     rows = conn.execute("SELECT * FROM idea_states WHERE mode=? AND horizon=?", (mode, key_h)).fetchall()
@@ -375,7 +376,8 @@ def idea_detail(conn, symbol: str, horizon: str = "5") -> dict:
     ev = {"action": cur["action"], "why": curd.get("reasons", [])} if cur else None
     val = validation(conn)
     vk = (dec or "buy").lower()
-    v = val["by"].get(_vk(vk, horizon)) or {"verdict": "no intraday validation yet", "validated": False}
+    v = val["by"].get(_vk(vk, horizon)) or {"verdict": "no intraday validation yet" if horizon == "intraday"
+                                             else "INSUFFICIENT EVIDENCE (no backtest result yet)", "validated": False}
     price, a14 = f.get("price"), fl.get("atr14")
     inv = sd.get("invalidation_level")
     stop = inv if (inv and price and inv < price) else ((price - 1.5 * a14) if (price and a14) else None)

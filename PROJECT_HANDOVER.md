@@ -207,6 +207,32 @@ Hard limits (never waived by this directive):
 - **Not done yet**: web-dashboard Trade Ideas page; an intraday decision horizon backed by validation (intraday is always shadow); Sharesies CSV mapping confirmed against a real file.
 - Docs: `docs/MASTER_INSTRUCTION.md` §15, `docs/FORMULAS.md` (Trade count, Portfolio, Decisions), `docs/PORTFOLIO_INTEGRATION.md`, `docs/FREE_DATA_SOURCES.md`.
 
+## Dynamic signal states (v0.13.0, owner requirement 2026-11-28)
+- `scanner/ideas_state.py` + migration 0007 (additive): `idea_states` (one state per mode/horizon/symbol, enforced
+  by the primary key), `idea_transitions` (history, 730-day retention), `portfolio_imports` (import history and undo).
+- Re-evaluation runs after the daily scan, each intraday run, and every portfolio or watchlist change, each in one transaction.
+- Behaviour:
+  - hysteresis: strict entry, looser keep, 2 confirmations for soft exits;
+  - SELL and invalidation are immediate;
+  - intraday invalidation applies to holdings and BUY ideas, which are added to intraday monitoring.
+- `idea` alerts fire per transition type (deduplicated). Android lets the owner toggle each type and include or exclude experimental ones.
+- **API**:
+  - `/api/ideas?mode=validated|experimental` (now includes `watch`);
+  - `/api/ideas/version`;
+  - `/api/symbols/{s}/history`;
+  - `/api/portfolio/imports` and `/imports/{id}/rollback`.
+- **CLI**: `ideas-evaluate`.
+- **Backtest**: engine 6 adds `state_transitions`, a replay of the live state machine.
+- **Web dashboard**: new Trade Ideas and Portfolio tabs (CSV upload with check, import history, undo).
+- **Android 0.7.0**:
+  - WATCH tab and Experimental switch;
+  - version-driven auto refresh;
+  - Signal history timeline;
+  - import history with undo.
+- Docs: `docs/SIGNAL_STATE_MANAGEMENT.md`, `docs/CSV_IMPORT_GUIDE.md`, MASTER_INSTRUCTION §16.
+- membench (3,500 symbols): daily 105 MB (budget 150), API 80 MB (120), intraday 63 MB.
+- The repo is **public** since 2026-11-28 (owner decision), so Actions minutes are free. Secrets stay in repository secrets.
+
 ## Blockers / owner actions
 - **Still blocked on 2026-11-28 04:59 UTC** (Verify runs 16–18 failed in ~3 s).
 - **2026-11-26 23:36 UTC: GitHub Actions jobs fail within 1–2 s with no log** (Android release run, the master push run and Verify).
