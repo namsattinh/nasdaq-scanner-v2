@@ -55,6 +55,8 @@ class LayoutMatrixTest(private val widthDp: Int, private val fontScale: Float, p
         vm.setups.value = Load(ScannerJson.decodeFromString(SetupsResponse.serializer(), SETUPS), updatedAt = now)
         vm.watchlist.value = Load(listOf(WatchItem("SYNA", name = "Synthetic A Corp", lastClose = 32.4, lastSession = "2026-11-26"),
             WatchItem("SYNC", name = "Synthetic C Inc", lastClose = 16.3, lastSession = "2026-11-26")), updatedAt = now)
+        vm.ideas.value = Load(ScannerJson.decodeFromString(nz.nst.nasdaqscanner.core.IdeasResponse.serializer(), IDEAS), updatedAt = now)
+        vm.portfolio.value = Load(ScannerJson.decodeFromString(nz.nst.nasdaqscanner.core.PortfolioResponse.serializer(), PORTFOLIO), updatedAt = now)
         vm.alerts.value = Load(ScannerJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Alert.serializer()), ALERTS),
             updatedAt = now)
     }
@@ -66,9 +68,10 @@ class LayoutMatrixTest(private val widthDp: Int, private val fontScale: Float, p
 
     @Test fun dashboard() = shot("dashboard") { MainScreen(vm) }
     @Test fun scannerOpportunities() { vm.scannerMode.value = ScannerMode.OPPORTUNITIES; vm.tab.value = Tab.SCANNER; shot("scanner") { MainScreen(vm) } }
-    @Test fun watchlist() { vm.tab.value = Tab.WATCHLIST; shot("watchlist") { MainScreen(vm) } }
+    @Test fun portfolio() { vm.tab.value = Tab.PORTFOLIO; shot("portfolio") { MainScreen(vm) } }
+    @Test fun ideas() { vm.tab.value = Tab.IDEAS; shot("ideas") { MainScreen(vm) } }
     @Test fun alerts() { vm.tab.value = Tab.ALERTS; shot("alerts") { MainScreen(vm) } }
-    @Test fun settings() { vm.tab.value = Tab.SETTINGS; shot("settings") { MainScreen(vm) } }
+    @Test fun settings() { vm.routes.value = listOf(Route.Settings); shot("settings") { MainScreen(vm) } }
 }
 
 private const val MARKET = """{"server_time_utc":"2026-11-27T16:00:00Z","version":"0.12.0",
@@ -97,3 +100,28 @@ private const val ALERTS = """[
  {"id":2,"created_at":"2026-11-27T15:20:00Z","symbol":"SYNC","kind":"intraday_volume","score":9.1,"details":{"rvol_slot":9.1,"spike":3.0,"detect_latency_s":1560}},
  {"id":1,"created_at":"2026-11-26T22:40:00Z","symbol":"SYNF","kind":"daily_candidate","score":18.4,"quality":"low_price","details":{}}
 ]"""
+
+// Synthetic Trade Ideas (shadow mode) and portfolio for layout renders only.
+private const val IDEAS = """{"session_date":"2026-11-26","horizon":"5",
+ "buy":[{"rank":1,"symbol":"SYNA","name":"Synthetic A Corporation Common Stock","decision":"BUY","state":"SETUP FORMING","price":32.4,
+   "change_pct":0.021,"bullish":68,"bearish":18,"risk":12,"risk_level":"LOW","relative_trade_count":2.4,"signal_age_sessions":1,
+   "data_through":"2026-11-26T21:00:00Z","official":false,"stage":"early",
+   "one_line":"Possible entry: setup forming; executed trades 2.4x the 20-session norm"},
+  {"rank":2,"symbol":"SYNB","name":"Synthetic B Holdings Inc","decision":"BUY","state":"BULLISH SETUP","price":118.25,"change_pct":-0.004,
+   "bullish":61,"bearish":30,"risk":34,"risk_level":"MEDIUM","relative_trade_count":1.6,"signal_age_sessions":3,"official":false,
+   "one_line":"Possible entry: bullish setup"}],
+ "sell":[{"rank":1,"symbol":"SYNC","decision":"SELL","action":"SELL ALL","priority":3,"state":"FAILED SETUP","price":16.3,
+   "change_pct":-0.061,"bearish":72,"risk":44,"risk_level":"HIGH","owned":true,"shares":12.3456,"unrealised_pct":-0.083,"official":false,
+   "one_line":"Risk to the position: failed setup"}],
+ "hold":[],"watch":[{"rank":1,"symbol":"SYNW","decision":"WATCH","research_state":"CHASE RISK","price":12.5,"change_pct":0.09,
+   "bullish":52,"risk":30,"risk_level":"MEDIUM","manual_watch":true,"official":false,"one_line":"Watching: stretched, wait for consolidation"}],
+ "counts":{"buy":2,"sell":1,"hold":0,"watch":1},"shadow_counts":{"buy":2,"sell":1,"hold":0,"watch":1},"official_counts":{"buy":0,"sell":0,"hold":0},
+ "sort_options":{"buy":[{"key":"risk_adjusted","label":"Risk-adjusted expected return","enabled":false,"reason":"needs a CONSISTENT OUT-OF-SAMPLE verdict"},
+   {"key":"strength","label":"Signal strength","enabled":true}]},"sort_applied":{"buy":"strength","sell":"lowest_risk","hold":"strength"},
+ "validation":{"status":{"buy":{"verdict":"INSUFFICIENT EVIDENCE","validated":false}}},
+ "costs":{"round_trip_pct":0.0296},"portfolio":{"held":1,"stale":false}}"""
+
+private const val PORTFOLIO = """{"positions":[{"symbol":"SYNC","shares":12.3456,"avg_cost":17.78,"cost_basis":219.5,"last_price":16.3,
+  "market_value":201.23,"unrealised":-18.27,"unrealised_pct":-0.083,"realised":4.1,"fees":5.99,"held":true,"transactions":3}],
+ "held_symbols":["SYNC"],"totals":{"market_value":201.23,"cost":219.5,"unrealised":-18.27,"realised":4.1,"fees":5.99,"fx_fees_nzd":1.6},
+ "confirmed_at":"2026-11-25T08:00:00Z","age_days":2,"stale":false,"note":"Average-cost method (synthetic sample)."}"""

@@ -9,6 +9,8 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
+        // Google's public mirror of Maven Central first: Maven Central returned HTTP 429 to GitHub runners.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         gradlePluginPortal()
     }
@@ -30,6 +32,8 @@ dependencyResolutionManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
+        // Google's public mirror of Maven Central first: Maven Central returned HTTP 429 to GitHub runners.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
     }
 }

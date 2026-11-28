@@ -1,5 +1,5 @@
-:root { --bg:#0b1220; --fg:#e6eaf2; --muted:#9aa6bd; --line:#2a3650; --acc:#3b82f6; --up:#60a5fa; --down:#f87171; --chip:#18233a; --card:#111a2b; color-scheme:dark; }
-@media (prefers-color-scheme: light) { :root[data-theme="auto"] { --bg:#f5f7fb; --fg:#111827; --muted:#55607a; --line:#d5dbe7; --acc:#1d4ed8; --up:#1d4ed8; --down:#b91c1c; --chip:#edf1f7; --card:#fff; color-scheme:light; } }
+:root { --bg:#0b1220; --fg:#e6eaf2; --muted:#9aa6bd; --line:#2a3650; --acc:#3b82f6; --up:#4ade80; --down:#f87171; --buy:#4ade80; --sell:#f87171; --hold:#60a5fa; --watch:#fbbf24; --chip:#18233a; --card:#111a2b; color-scheme:dark; }
+@media (prefers-color-scheme: light) { :root[data-theme="auto"] { --bg:#f5f7fb; --fg:#111827; --muted:#55607a; --line:#d5dbe7; --acc:#1d4ed8; --up:#15803d; --down:#b91c1c; --buy:#15803d; --sell:#b91c1c; --hold:#1d4ed8; --watch:#b45309; --chip:#edf1f7; --card:#fff; color-scheme:light; } }
 * { box-sizing: border-box; }
 body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
 header { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
@@ -24,7 +24,7 @@ svg .price { fill:none; stroke:var(--acc); stroke-width:1.5; } svg .vol { fill:v
 svg text { fill:var(--muted); font-size:11px; }
 footer { padding:12px 16px; }
 pre { white-space:pre-wrap; background:var(--chip); padding:10px; border-radius:6px; }
-:root[data-theme="light"] { --bg:#f5f7fb; --fg:#111827; --muted:#55607a; --line:#d5dbe7; --acc:#1d4ed8; --up:#1d4ed8; --down:#b91c1c; --chip:#edf1f7; --card:#fff; color-scheme:light; }
+:root[data-theme="light"] { --bg:#f5f7fb; --fg:#111827; --muted:#55607a; --line:#d5dbe7; --acc:#1d4ed8; --up:#15803d; --down:#b91c1c; --buy:#15803d; --sell:#b91c1c; --hold:#1d4ed8; --watch:#b45309; --chip:#edf1f7; --card:#fff; color-scheme:light; }
 th.sortable { cursor:pointer; user-select:none; }
 th.sortable:hover, th.sortable:focus { color:var(--acc); outline:none; }
 thead th { position:sticky; top:0; background:var(--bg); }
@@ -57,3 +57,8 @@ body { font-feature-settings: "tnum"; }
 @keyframes flashDown { from { background:color-mix(in srgb, var(--down) 45%, transparent); } to { background:transparent; } }
 td.flash-up { animation: flashUp 600ms ease-out; } td.flash-down { animation: flashDown 600ms ease-out; }
 @media (prefers-reduced-motion: reduce) { td.flash-up, td.flash-down { animation:none; } }
+
+/* Trade Ideas (0.13.0): colour always paired with a symbol/text */
+.d-BUY { color:var(--buy); font-weight:600; } .d-SELL { color:var(--sell); font-weight:600; }
+.d-HOLD { color:var(--hold); font-weight:600; } .d-WATCH { color:var(--watch); font-weight:600; }
+.chips button.active { outline:2px solid var(--acc); }

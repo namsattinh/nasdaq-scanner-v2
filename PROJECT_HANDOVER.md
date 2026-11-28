@@ -1,6 +1,6 @@
 # Project handover — NASDAQ Scanner V2
 
-_Last updated: 2026-11-26 NZDT (Pacific/Auckland)_
+_Last updated: 2026-11-28 NZDT (Pacific/Auckland)_
 
 ## Autonomous operating directive (owner, 2026-11-26 NZDT) — applies to ALL current and future sessions
 The owner pre-approves, without asking again:
@@ -198,7 +198,49 @@ Hard limits (never waived by this directive):
   - R4: intraday discovery study;
   - R5: market-context sources (licence check first).
 
+## Trade Ideas — BUY / SELL / HOLD (v0.13.0 / Android 0.7.0; owner requirement 2026-11-26)
+- **Trade count**: Alpaca `n` = executed trades (not orders). Features: relative trade count, z-score, acceleration, trade size, intraday slot ratio (FEATURE_VERSION 2).
+- **Portfolio** (`scanner/portfolio.py`, migration 0005, additive): Sharesies CSV import (dry run, then confirm; dedupe) and manual entry; average cost, realised/unrealised P/L, fees, FX; fractional shares; holdings older than 14 days pause SELL/HOLD. The owner sent the holdings SUMMARY report (totals per market, no stocks); it is recognised and rejected with a hint. The transaction-report format is confirmed (docs/PORTFOLIO_INTEGRATION.md); NYSE holdings import with scanner_coverage=false; migration 0006 adds `market`.
+- **Decisions** (`scanner/decisions.py`, d1): BUY for any eligible stock; SELL (SELL ALL / REDUCE / TAKE PROFIT) and HOLD only for real holdings. Backtest engine 5 adds `decision:*` flags. Official lists show only out-of-sample-validated decisions; everything else is **shadow mode**. Expected return and win rate appear only when validated, net of the Sharesies fee/FX/slippage assumptions (env `SHARESIES_*`, `IDEAS_*`).
+- **API**: `/api/ideas`, `/api/symbols/{s}/idea`, `/api/portfolio` (+ `/transactions`, `/import`, `/confirm`). `bars` now include `trade_count`. Alerts of kind `idea` fire only for validated transitions.
+- **Android 0.7.0**: tabs Home · Ideas · Scan · Portfolio (Holdings + Watchlist) · Alerts; Settings in the top bar. Colours: up/positive green, down red, HOLD blue, always with a symbol or text. Decision analysis on the detail screen, with a trade-count chart.
+- **Not done yet**: web-dashboard Trade Ideas page; an intraday decision horizon backed by validation (intraday is always shadow); Sharesies CSV mapping confirmed against a real file.
+- Docs: `docs/MASTER_INSTRUCTION.md` §15, `docs/FORMULAS.md` (Trade count, Portfolio, Decisions), `docs/PORTFOLIO_INTEGRATION.md`, `docs/FREE_DATA_SOURCES.md`.
+
+## Dynamic signal states (v0.13.0, owner requirement 2026-11-28)
+- `scanner/ideas_state.py` + migration 0007 (additive): `idea_states` (one state per mode/horizon/symbol, enforced
+  by the primary key), `idea_transitions` (history, 730-day retention), `portfolio_imports` (import history and undo).
+- Re-evaluation runs after the daily scan, each intraday run, and every portfolio or watchlist change, each in one transaction.
+- Behaviour:
+  - hysteresis: strict entry, looser keep, 2 confirmations for soft exits;
+  - SELL and invalidation are immediate;
+  - intraday invalidation applies to holdings and BUY ideas, which are added to intraday monitoring.
+- `idea` alerts fire per transition type (deduplicated). Android lets the owner toggle each type and include or exclude experimental ones.
+- **API**:
+  - `/api/ideas?mode=validated|experimental` (now includes `watch`);
+  - `/api/ideas/version`;
+  - `/api/symbols/{s}/history`;
+  - `/api/portfolio/imports` and `/imports/{id}/rollback`.
+- **CLI**: `ideas-evaluate`.
+- **Backtest**: engine 6 adds `state_transitions`, a replay of the live state machine.
+- **Web dashboard**: new Trade Ideas and Portfolio tabs (CSV upload with check, import history, undo).
+- **Android 0.7.0**:
+  - WATCH tab and Experimental switch;
+  - version-driven auto refresh;
+  - Signal history timeline;
+  - import history with undo.
+- Docs: `docs/SIGNAL_STATE_MANAGEMENT.md`, `docs/CSV_IMPORT_GUIDE.md`, MASTER_INSTRUCTION §16.
+- membench (3,500 symbols): daily 105 MB (budget 150), API 80 MB (120), intraday 63 MB.
+- The repo is **public** since 2026-11-28 (owner decision), so Actions minutes are free. Secrets stay in repository secrets.
+
 ## Blockers / owner actions
+- **Still blocked on 2026-11-28 04:59 UTC** (Verify runs 16–18 failed in ~3 s).
+- **2026-11-26 23:36 UTC: GitHub Actions jobs fail within 1–2 s with no log** (Android release run, the master push run and Verify).
+  - Most likely the private repo's monthly free minutes (2,000) are exhausted and the $0 budget blocks further jobs, so no money is spent. The owner must confirm under Settings → Billing → Usage.
+  - Effect: no CI, release, deploy or Verify until the quota resets. Production keeps running v0.10.0, because the VM timers do not depend on Actions.
+  - Pending once the quota is back: deploy v0.11.0, then v0.12.0 and v0.13.0 (each a separate tag/deploy; v0.13.0 adds migration 0005, additive); release Android 0.7.0 (0.6.0 can be skipped: 0.7.0 contains it); update `app_release.json`.
+  - The Android app module cannot be compiled in this sandbox (Google Maven is blocked). Only `:core` is tested locally (47 tests), so the first CI run of 0.7.0 is the first app compile.
+  - Fix applied: `ci.yml` now runs on PRs plus master pushes only (no duplicate branch-push runs), and the 3-OS matrix runs on master/dispatch only. This cuts usage per PR by about 2–4×.
 - None right now. Later: decide on off-VM backup storage (only after the licence and free limits are checked).
 - If a scheduled Verify email turns red, open the run log, or re-run the Cloud Shell block (it is resumable and idempotent).
 

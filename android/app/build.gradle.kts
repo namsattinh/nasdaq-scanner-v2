@@ -12,6 +12,17 @@ val appVersionCode: Int = appVersionName.substringBefore('-').split('.').let { p
     if (p.size == 3 && p.all { it.toIntOrNull() != null }) p[0].toInt() * 10000 + p[1].toInt() * 100 + p[2].toInt() else 1
 }
 
+// Robolectric 4.14.1 uses android-all-instrumented <sdk>-<build>-i7 (DefaultSdkProvider.PREINSTRUMENTED_VERSION = 7).
+// One configuration per jar: both are versions of the same module, and Gradle conflict resolution would keep only one.
+val robolectricRuntime: Configuration by configurations.creating { isTransitive = false }
+val robolectricRuntime35: Configuration by configurations.creating { isTransitive = false }
+val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
+val robolectricDeps = tasks.register<Copy>("robolectricDeps") {
+    from(robolectricRuntime)
+    from(robolectricRuntime35)
+    into(robolectricDepsDir)
+}
+
 android {
     namespace = "nz.nst.nasdaqscanner"
     compileSdk = 35
@@ -73,6 +84,15 @@ android {
         unitTests.all {
             it.systemProperty("roborazzi.test.record", "true")
             it.maxHeapSize = "2g"
+            // The Android framework jar is resolved by Gradle (cached, retried) instead of Robolectric's own
+            // runtime downloader, which failed with IOExceptions on CI. Robolectric then runs offline.
+            it.dependsOn(robolectricDeps)
+            it.systemProperty("robolectric.offline", "true")
+            it.systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.absolutePath)
+            it.testLogging {
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showStandardStreams = true          // Robolectric names any missing jar on stderr
+            }
         }
     }
     packaging {
@@ -100,6 +120,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // UI rendering tests only (never shipped in the APK).
     testImplementation("org.robolectric:robolectric:4.14.1")
+    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")   // SDK 34 (@Config)
+    robolectricRuntime35("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")   // SDK 35 (default)
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.32.2")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.32.2")
     testImplementation("androidx.test:core:1.6.1")

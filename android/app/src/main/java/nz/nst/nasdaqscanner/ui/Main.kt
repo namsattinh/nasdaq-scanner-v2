@@ -19,12 +19,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.AccountBox
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -140,6 +141,7 @@ fun MainScreen(vm: AppViewModel) {
                             Route.Backtest -> "Backtesting"
                             Route.About -> "About"
                             Route.ReleaseNotes -> "Release Notes"
+                            Route.Settings -> "Settings"
                             null -> tab.title
                         }, fontWeight = FontWeight.SemiBold, maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -151,6 +153,7 @@ fun MainScreen(vm: AppViewModel) {
                 actions = {
                     IconButton(onClick = { showSearch = true }) { Icon(Icons.Filled.Search, "Search stocks") }
                     IconButton(onClick = { vm.refreshNow() }) { Icon(Icons.Filled.Refresh, "Refresh now") }
+                    if (top != Route.Settings) IconButton(onClick = { vm.open(Route.Settings) }) { Icon(Icons.Filled.Settings, "Settings") }
                 },
             )
         },
@@ -168,9 +171,9 @@ fun MainScreen(vm: AppViewModel) {
                         alwaysShowLabel = showLabels,
                         icon = {
                             val ic = when (t) {
-                                Tab.DASHBOARD -> Icons.Filled.Home; Tab.SCANNER -> Icons.AutoMirrored.Filled.List
-                                Tab.WATCHLIST -> Icons.Filled.Star; Tab.ALERTS -> Icons.Filled.Notifications
-                                Tab.SETTINGS -> Icons.Filled.Settings }
+                                Tab.DASHBOARD -> Icons.Filled.Home; Tab.IDEAS -> Icons.Filled.ThumbUp
+                                Tab.SCANNER -> Icons.AutoMirrored.Filled.List; Tab.PORTFOLIO -> Icons.Filled.AccountBox
+                                Tab.ALERTS -> Icons.Filled.Notifications }
                             if (t == Tab.ALERTS && unread > 0) BadgedBox(badge = { Badge { Text(if (unread > 99) "99+" else "$unread") } }) { Icon(ic, t.label) }
                             else Icon(ic, t.label)
                         })
@@ -186,12 +189,13 @@ fun MainScreen(vm: AppViewModel) {
                 Route.Backtest -> BacktestScreen(vm)
                 Route.About -> AboutScreen(vm)
                 Route.ReleaseNotes -> ReleaseNotesScreen()
+                Route.Settings -> SettingsScreen(vm)
                 null -> when (tab) {
                     Tab.DASHBOARD -> DashboardScreen(vm)
+                    Tab.IDEAS -> IdeasScreen(vm)
                     Tab.SCANNER -> ScannerScreen(vm)
-                    Tab.WATCHLIST -> WatchlistScreen(vm)
+                    Tab.PORTFOLIO -> PortfolioScreen(vm)
                     Tab.ALERTS -> AlertsScreen(vm)
-                    Tab.SETTINGS -> SettingsScreen(vm)
                 }
             }
         }

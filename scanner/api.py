@@ -42,6 +42,23 @@ class WatchBody(BaseModel):
     note: str = Field("", max_length=200)
 
 
+class TxBody(BaseModel):
+    trade_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    symbol: str = Field(min_length=1, max_length=6)
+    side: str = Field(pattern=r"^(BUY|SELL)$")
+    quantity: float = Field(gt=0, lt=1e9)
+    price: float = Field(gt=0, lt=1e7)
+    fee: float = Field(0.0, ge=0, lt=1e6)
+    fx_rate_nzd_per_usd: float | None = Field(None, gt=0, lt=100)
+    fx_fee_nzd: float = Field(0.0, ge=0, lt=1e6)
+    note: str = Field("", max_length=200)
+
+
+class ImportBody(BaseModel):
+    csv: str = Field(min_length=1, max_length=2_000_000)
+    dry_run: bool = True
+
+
 def token_ok(settings: Settings, token: str | None) -> bool:
     if not settings.api_token_sha256 or not token:
         return False
@@ -133,7 +150,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
              limit: int = Query(120, ge=1, le=2000), conn=Depends(ro)):
         symbol = _sym(symbol)
         rows = conn.execute(
-            "SELECT ts,session_date,open,high,low,close,volume,vwap,feed FROM bars WHERE symbol=? AND timeframe=? "
+            "SELECT ts,session_date,open,high,low,close,volume,vwap,trade_count,feed FROM bars WHERE symbol=? AND timeframe=? "
             "ORDER BY ts DESC LIMIT ?", (symbol, timeframe, limit)).fetchall()
         meta = conn.execute("SELECT symbol,name,classification,is_common,active FROM symbols WHERE symbol=?",
                             (symbol,)).fetchone()
@@ -200,7 +217,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "SELECT state, COUNT(*) FROM signal_states WHERE session_date=? AND setup_version=? AND state IS NOT NULL "
             "GROUP BY state", (last, SETUP_VERSION))}
         q = ("SELECT s.*, f.features_json FROM signal_states s LEFT JOIN daily_features f ON f.session_date=s.session_date "
-             "AND f.symbol=s.symbol WHERE s.session_date=? AND s.setup_version=? AND s.state IS NOT NULL")
+             "AND f.symbol=s.symbol AND f.feature_version=(SELECT MAX(feature_version) FROM daily_features "
+             "WHERE session_date=s.session_date AND symbol=s.symbol) WHERE s.session_date=? AND s.setup_version=? AND s.state IS NOT NULL")
         args: list = [last, SETUP_VERSION]
         if state:
             q += " AND s.state=?"; args.append(state)
@@ -305,14 +323,104 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/watchlist", dependencies=auth)
     def watch_add(body: WatchBody, conn=Depends(rw)):
         sym = _sym(body.symbol)
-        conn.execute("INSERT INTO watchlist(symbol,note,added_at) VALUES(?,?,?) ON CONFLICT(symbol) DO UPDATE SET note=excluded.note",
-                     (sym, body.note, iso(utcnow())))
-        return {"symbol": sym}
+        return _with_reeval(conn, lambda: (conn.execute(
+            "INSERT INTO watchlist(symbol,note,added_at) VALUES(?,?,?) ON CONFLICT(symbol) DO UPDATE SET note=excluded.note",
+            (sym, body.note, iso(utcnow()))), {"symbol": sym})[1])
 
     @app.delete("/api/watchlist/{symbol}", dependencies=auth)
     def watch_del(symbol: str, conn=Depends(rw)):
-        conn.execute("DELETE FROM watchlist WHERE symbol=?", (_sym(symbol),))
-        return {"symbol": symbol.upper()}
+        return _with_reeval(conn, lambda: (conn.execute("DELETE FROM watchlist WHERE symbol=?", (_sym(symbol),)),
+                                           {"symbol": symbol.upper()})[1])
+
+    # ---- Portfolio (v0.13.0): the owner's holdings; personal data, never leaves the VM except in private backups.
+    @app.get("/api/portfolio", dependencies=auth)
+    def portfolio_get(conn=Depends(ro)):
+        from .portfolio import positions
+        return positions(conn)
+
+    @app.get("/api/portfolio/transactions", dependencies=auth)
+    def portfolio_tx(conn=Depends(ro)):
+        rows = conn.execute("SELECT id, trade_date, symbol, side, quantity, price, currency, fee, fx_rate_nzd_per_usd, "
+                            "fx_fee_nzd, source, note, market, import_id FROM portfolio_transactions ORDER BY trade_date DESC, id DESC").fetchall()
+        return {"transactions": [dict(r) for r in rows]}
+
+    def _with_reeval(conn, fn):
+        """Portfolio / watchlist change and the Trade Ideas re-evaluation in ONE transaction (atomic): ownership
+        and SELL/HOLD/BUY/WATCH are never out of step, and nothing waits for the next market scan."""
+        from . import ideas_state
+        from .db import transaction
+        with transaction(conn):
+            out = fn()
+            ev = ideas_state.evaluate(conn, trigger="portfolio", in_transaction=True)
+        return {**out, "ideas": {k: ev[k] for k in ("evaluated_at", "counts", "transitions")}} if isinstance(out, dict) else out
+
+    @app.post("/api/portfolio/transactions", dependencies=auth)
+    def portfolio_add(body: TxBody, conn=Depends(rw)):
+        from .portfolio import add_transaction
+        t = body.model_dump(); t["symbol"] = _sym(t["symbol"])
+        return _with_reeval(conn, lambda: {"id": add_transaction(conn, t)})
+
+    @app.delete("/api/portfolio/transactions/{tx_id}", dependencies=auth)
+    def portfolio_del(tx_id: int, conn=Depends(rw)):
+        def go():
+            if conn.execute("DELETE FROM portfolio_transactions WHERE id=?", (tx_id,)).rowcount == 0:
+                raise HTTPException(404, "not found")
+            return {"id": tx_id}
+        return _with_reeval(conn, go)
+
+    @app.post("/api/portfolio/import", dependencies=auth)
+    def portfolio_import(body: ImportBody, conn=Depends(rw)):
+        """Sharesies transaction-report CSV. dry_run=true (default) only previews the mapping and rows.
+        A real import updates ownership and re-evaluates every Trade Idea at once."""
+        from .portfolio import import_csv
+        if body.dry_run:
+            return import_csv(conn, body.csv, dry_run=True)
+        return _with_reeval(conn, lambda: import_csv(conn, body.csv, dry_run=False))
+
+    @app.get("/api/portfolio/imports", dependencies=auth)
+    def portfolio_imports(conn=Depends(ro)):
+        from .portfolio import imports
+        return {"imports": imports(conn)}
+
+    @app.post("/api/portfolio/imports/{import_id}/rollback", dependencies=auth)
+    def portfolio_rollback(import_id: int, conn=Depends(rw)):
+        from .portfolio import rollback_import
+        def go():
+            n = rollback_import(conn, import_id)
+            if n < 0:
+                raise HTTPException(404, "import not found or already rolled back")
+            return {"import_id": import_id, "removed": n}
+        return _with_reeval(conn, go)
+
+    @app.post("/api/portfolio/confirm", dependencies=auth)
+    def portfolio_confirm(conn=Depends(rw)):
+        from .portfolio import confirm
+        return _with_reeval(conn, lambda: {"confirmed_at": confirm(conn)})
+
+    # ---- Trade Ideas (v0.13.0): BUY / SELL / HOLD with validation gating (shadow mode until validated).
+    @app.get("/api/ideas", dependencies=auth)
+    def ideas_get(horizon: str = Query("5", pattern=r"^(intraday|1|3|5|10|20)$"),
+                  sort: str | None = Query(None, pattern=r"^[a-z_]{3,20}$"), limit: int = Query(10, ge=0, le=5000),
+                  include_shadow: bool = False, mode: str | None = Query(None, pattern=r"^(validated|experimental)$"),
+                  conn=Depends(ro)):
+        from .decisions import ideas
+        return ideas(conn, horizon=horizon, sort=sort, limit=limit or None, include_shadow=include_shadow, mode=mode)
+
+    @app.get("/api/ideas/version", dependencies=auth)
+    def ideas_version_get(conn=Depends(ro)):
+        """Tiny endpoint for lightweight polling: clients re-fetch lists only when `version` changes."""
+        from .decisions import ideas_version
+        return ideas_version(conn)
+
+    @app.get("/api/symbols/{symbol}/history", dependencies=auth)
+    def symbol_history(symbol: str, conn=Depends(ro)):
+        from .ideas_state import history
+        return {"symbol": _sym(symbol), "transitions": history(conn, _sym(symbol), 200)}
+
+    @app.get("/api/symbols/{symbol}/idea", dependencies=auth)
+    def symbol_idea(symbol: str, horizon: str = Query("5", pattern=r"^(intraday|1|3|5|10|20)$"), conn=Depends(ro)):
+        from .decisions import idea_detail
+        return idea_detail(conn, _sym(symbol), horizon)
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):

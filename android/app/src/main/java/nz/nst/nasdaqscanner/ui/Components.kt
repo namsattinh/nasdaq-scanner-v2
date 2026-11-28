@@ -96,7 +96,7 @@ fun arrowPct(v: Double?, digits: Int = 2): String = when {
 
 /**
  * Smart Value Flash cell: when THIS cell's value moved in the last refresh, its background flashes
- * blue (up) or red (down) and fades out over the configured duration (~600 ms). Keyed by
+ * green (up) or red (down) and fades out over the configured duration (~600 ms). Keyed by
  * symbol+metric, so sorting, filtering, scrolling or switching tabs never flash, and a flash is
  * never replayed after its time window has passed.
  */

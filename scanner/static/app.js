@@ -148,6 +148,82 @@
     ], data.watchlist);
   }
 
+  // ---- Trade Ideas (0.13.0): exclusive BUY / SELL / HOLD / WATCH from the persisted backend states.
+  const SYM = { BUY: "▲", SELL: "▼", HOLD: "●", WATCH: "◆" };
+  let ideasDecision = "BUY", ideasVersion = -1;
+  const dec = (d, a) => { const s = document.createElement("span"); s.className = "d-" + d; s.textContent = `${SYM[d] || ""} ${a || d}`; return s; };
+  async function loadIdeas() {
+    const mode = $("ideas-exp").checked ? "experimental" : "validated";
+    const r = await api(`/api/ideas?horizon=${$("ideas-h").value}&mode=${mode}&limit=${$("ideas-n").value}`);
+    ideasVersion = r.version;
+    const chips = $("ideas-chips"); chips.textContent = "";
+    ["BUY", "SELL", "HOLD", "WATCH"].forEach(d => {
+      const b = btn(`${SYM[d]} ${d} ${r.counts[d.toLowerCase()] ?? 0}`, () => { ideasDecision = d; loadIdeas(); });
+      b.className = "d-" + d + (d === ideasDecision ? " active" : ""); chips.appendChild(b);
+    });
+    const v = r.validation.status[ideasDecision.toLowerCase()] || {};
+    $("ideas-meta").textContent = `Mode ${r.mode} · validation (${r.horizon}): ${v.verdict || "—"} · last evaluation ${both(r.evaluated_at)} · ` +
+      `session ${r.session_date || "—"} ET · est. round trip ${fmtPct(r.costs.round_trip_pct)} (assumed Sharesies fee + FX + slippage)` +
+      (r.portfolio.warning ? " · " + r.portfolio.warning : "") + (r.empty_reason ? " · " + r.empty_reason : "");
+    table($("ideas-table"), [
+      { h: "#", k: "rank" }, { h: "Symbol", l: 1, f: x => symLink(x.symbol), s: x => x.symbol }, { h: "Name", l: 1, f: x => x.name || "" },
+      { h: "State", l: 1, f: x => dec(x.decision, x.action), s: x => x.decision },
+      { h: "Price", f: x => fmtNum(x.price), s: x => x.price, fk: "price" }, { h: "Change", f: x => arrowPct(x.change_pct), s: x => x.change_pct, fk: "chg" },
+      { h: "Strength", f: x => fmtNum(x.decision === "SELL" ? x.bearish : x.bullish, 0), s: x => x.decision === "SELL" ? x.bearish : x.bullish },
+      { h: "Risk", f: x => x.risk_level || "—", s: x => x.risk }, { h: "Rel. trades", f: x => fmtNum(x.relative_trade_count) + "×", s: x => x.relative_trade_count },
+      { h: "Exp. net", f: x => x.official && x.expected_net_return != null ? arrowPct(x.expected_net_return) : "—", s: x => x.expected_net_return },
+      { h: "P/L", f: x => x.unrealised_pct != null ? arrowPct(x.unrealised_pct) : "—", s: x => x.unrealised_pct },
+      { h: "Since", f: x => both(x.first_detected), s: x => x.first_detected }, { h: "Data", f: x => both(x.data_through), s: x => x.data_through },
+      { h: "Status", l: 1, f: x => [x.official ? "VALIDATED" : "EXPERIMENTAL", x.manual_watch ? "manual" : "", x.data_stale ? "data stale" : "", x.pending_exit ? `weakening ${x.pending_exit}/2` : ""].filter(Boolean).join(" · ") },
+      { h: "Reason", l: 1, f: x => x.one_line || "" },
+    ], r[ideasDecision.toLowerCase()] || []);
+  }
+  // Lightweight polling: the lists reload only when the backend's version changes.
+  setInterval(async () => {
+    if (!token || active !== "ideas" || !$("auto").checked) return;
+    try { const v = await api("/api/ideas/version"); if (v.version !== ideasVersion) loadIdeas(); } catch (e) { /* offline: keep last data */ }
+  }, 30000);
+  ["ideas-h", "ideas-exp", "ideas-n"].forEach(id => $(id).addEventListener("change", () => loadIdeas().catch(err => console.warn(err))));
+
+  // ---- Portfolio: holdings + Sharesies CSV upload (dry run preview, then import) + import history / undo.
+  let pfCsv = null;
+  async function loadPortfolio() {
+    const p = await api("/api/portfolio");
+    const t = p.totals;
+    $("pf-meta").textContent = `Market value US$${fmtNum(t.market_value)} · unrealised US$${fmtNum(t.unrealised)} · realised US$${fmtNum(t.realised)} · ` +
+      `fees US$${fmtNum(t.fees)} · confirmed ${both(p.confirmed_at)}${p.stale ? " (not recent: SELL/HOLD paused)" : ""}` + (p.problems.length ? " · ⚠ " + p.problems.join("; ") : "");
+    table($("pf-table"), [
+      { h: "Symbol", l: 1, f: x => symLink(x.symbol), s: x => x.symbol }, { h: "Market", l: 1, f: x => (x.market || "—") + (x.scanner_coverage ? "" : " (not scanned)") },
+      { h: "Shares", f: x => fmtNum(x.shares, 4), s: x => x.shares }, { h: "Avg cost", f: x => fmtNum(x.avg_cost), s: x => x.avg_cost },
+      { h: "Last", f: x => fmtNum(x.last_price), s: x => x.last_price, fk: "px" }, { h: "Value", f: x => fmtNum(x.market_value), s: x => x.market_value },
+      { h: "Unrealised", f: x => x.unrealised_pct != null ? arrowPct(x.unrealised_pct) : "—", s: x => x.unrealised_pct },
+      { h: "Realised", f: x => fmtNum(x.realised), s: x => x.realised }, { h: "Fees", f: x => fmtNum(x.fees), s: x => x.fees },
+    ], p.positions.filter(x => x.held));
+    const im = await api("/api/portfolio/imports");
+    table($("pf-imports"), [
+      { h: "#", k: "id" }, { h: "When", f: x => both(x.created_at), s: x => x.created_at }, { h: "New", k: "rows_added" },
+      { h: "Duplicates", k: "duplicates" }, { h: "Skipped", k: "skipped" }, { h: "Status", l: 1, f: x => x.rolled_back_at ? "rolled back" : "active" },
+      { h: "", f: x => x.rolled_back_at || !x.rows_added ? "" : btn("undo", async () => {
+          if (!window.confirm(`Undo import #${x.id}? Its transactions are removed and Trade Ideas re-evaluated.`)) return;
+          await api(`/api/portfolio/imports/${x.id}/rollback`, { method: "POST" }); loadPortfolio(); }) },
+    ], im.imports);
+  }
+  $("pf-file").addEventListener("change", async () => {
+    const f = $("pf-file").files[0]; if (!f) return;
+    if (f.size > 2000000) { $("pf-preview").textContent = "File too large (max 2 MB)"; return; }
+    pfCsv = await f.text();
+    const r = await api("/api/portfolio/import", { method: "POST", body: JSON.stringify({ csv: pfCsv, dry_run: true }) });
+    $("pf-preview").textContent = r.hint ? r.hint : r.missing_required.length ? "Missing columns: " + r.missing_required.join(", ") :
+      `Checked: ${r.parsed} rows (${r.new_in_file} new), ${r.errors.length} skipped. Nothing imported yet.`;
+    $("pf-import").disabled = !!(r.hint || r.missing_required.length || !r.parsed);
+  });
+  $("pf-import").addEventListener("click", async () => {
+    if (!pfCsv) return;
+    const r = await api("/api/portfolio/import", { method: "POST", body: JSON.stringify({ csv: pfCsv, dry_run: false }) });
+    $("pf-preview").textContent = `Imported ${r.added} new transaction(s); ${r.duplicates_skipped} duplicate(s) skipped. Trade Ideas re-evaluated.`;
+    $("pf-import").disabled = true; pfCsv = null; loadPortfolio();
+  });
+
   async function loadEvaluation() {
     const data = await api("/api/evaluation");
     const rep = data.report;
@@ -294,7 +370,7 @@
   try { $("auto").checked = localStorage.getItem("scanner.auto") !== "off"; } catch (e) { /* ignore */ }
   ["bt-h", "bt-dim"].forEach(id => $(id).addEventListener("change", () => loadBacktest().catch(err => console.warn(err))));
 
-  const loaders = { candidates: loadCandidates, intraday: loadIntraday, alerts: loadAlerts, watchlist: loadWatchlist, evaluation: loadEvaluation, backtest: loadBacktest, about: loadAbout, status: loadStatus, symbol: () => {} };
+  const loaders = { ideas: loadIdeas, portfolio: loadPortfolio, candidates: loadCandidates, intraday: loadIntraday, alerts: loadAlerts, watchlist: loadWatchlist, evaluation: loadEvaluation, backtest: loadBacktest, about: loadAbout, status: loadStatus, symbol: () => {} };
   let active = "candidates";
   function switchTab(name) {
     active = name;

@@ -119,6 +119,7 @@ def daily_signals(seq: Sequence[Bar], complete: bool) -> dict:
     out["gap_up"] = (out["gap_pct"] >= 0.03) if out["gap_pct"] is not None else None
     out["gap_down"] = (out["gap_pct"] <= -0.03) if out["gap_pct"] is not None else None
     out["cmf20"] = cmf(list(seq), 20) if complete else None
+    out.update(trade_count_signals(seq, complete))
     ext, prev = out["extension_atr"], out["extension_atr_prev"]
     if ext is None or prev is None:
         out["overextended_up"] = out["overextended_down"] = None
@@ -176,3 +177,35 @@ def vwap(bars: Sequence[Bar]) -> float | None:
     def p(b):
         return b.vwap if b.vwap is not None else (b.high + b.low + b.close) / 3
     return sum(p(b) * b.volume for b in bars if b.volume > 0) / vol
+
+
+def trade_count_signals(seq: Sequence[Bar], complete: bool) -> dict:
+    """Executed-trade-count features (v0.13.0). `trades` = number of EXECUTED trades in the bar (feed field "n"),
+    never the number of orders placed. Needs the full 20-session baseline with a trade count on every bar; else None.
+    - relative_trade_count = trades today / mean trades of the prior 20 sessions
+    - trade_count_z        = (trades - mean) / sample stdev of the prior 20
+    - trade_count_accel    = mean trades of the last 3 sessions (incl. today) / prior-20 mean
+    - avg_trade_size       = volume / trades today; relative_trade_size = that / prior-20 mean of volume/trades
+      (> 1: fewer, larger prints than usual; < 1: many small prints). A size proxy only: it does NOT say who traded."""
+    none = {"trades": None, "relative_trade_count": None, "trade_count_z": None, "trade_count_accel": None,
+            "avg_trade_size": None, "relative_trade_size": None}
+    cur, prior = seq[-1], list(seq[:-1])
+    if not complete or len(prior) < BASELINE or cur.trades in (None, 0):
+        return {**none, "trades": cur.trades}
+    base = prior[-BASELINE:]
+    ns = [b.trades for b in base]
+    if any(n in (None, 0) for n in ns):
+        return {**none, "trades": cur.trades}
+    m = sum(ns) / len(ns)
+    var = sum((n - m) ** 2 for n in ns) / (len(ns) - 1)
+    last3 = [b.trades for b in seq[-3:]]
+    sizes = [b.volume / b.trades for b in base]
+    size_now = cur.volume / cur.trades
+    return {
+        "trades": cur.trades,
+        "relative_trade_count": cur.trades / m,
+        "trade_count_z": ((cur.trades - m) / math.sqrt(var)) if var > 0 else None,
+        "trade_count_accel": (sum(last3) / 3 / m) if all(n for n in last3) else None,
+        "avg_trade_size": size_now,
+        "relative_trade_size": size_now / (sum(sizes) / len(sizes)),
+    }

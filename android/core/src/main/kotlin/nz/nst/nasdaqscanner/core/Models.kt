@@ -156,6 +156,8 @@ data class PriceBar(
     val close: Double,
     val volume: Long,
     val vwap: Double? = null,
+    /** Executed trades in the bar (Alpaca "n"); NOT orders. Null for old rows / older servers. */
+    val tradeCount: Long? = null,
     val feed: String = "sip",
 )
 

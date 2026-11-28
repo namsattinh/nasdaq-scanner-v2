@@ -69,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("calendar-check")
     sp.add_argument("--days", type=int, default=400)
     sub.add_parser("schema-version")
+    sub.add_parser("ideas-evaluate", help="re-evaluate Trade Ideas states now (idempotent; also runs after scans)")
     sub.add_parser("selftest", help="live checks: Alpaca SIP entitlement, Nasdaq directory, calendar (read-only)")
     sub.add_parser("health-check", help="freshness/worker/backup checks; exit 1 if unhealthy")
     sub.add_parser("seed-synthetic", help="demo/scratch only: deterministic synthetic data (feed=synthetic)")
@@ -173,6 +174,10 @@ def main(argv: list[str] | None = None) -> int:
             if not (args.start or args.end):
                 kv_set(conn, "evaluation.latest", json.dumps(rep))   # only the full-history report is published
             print(json.dumps(rep, indent=2))
+            return 0
+        if args.cmd == "ideas-evaluate":
+            from . import ideas_state
+            print(json.dumps(ideas_state.evaluate(conn, trigger="manual"), indent=2, default=str))
             return 0
         if args.cmd == "calendar-check":
             from .workers import sync_calendar_overrides

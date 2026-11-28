@@ -195,3 +195,74 @@ Unavailable data is listed and never guessed: quote/spread, float, market cap, f
 - Stored once per (session, symbol, version) in `signal_states` (migration 0004).
 - A `setup` alert is created only on a transition **into** BULLISH SETUP, SETUP FORMING, FAILED SETUP, CHASE RISK, EXIT WATCH or BEARISH SETUP.
 - **API:** `/api/setups` (latest session, counts per state; filter `state`) and `/api/symbols/{s}/setup` (latest + 20-session history).
+
+## Trade count — executed trades, not orders (v0.13.0, FEATURE_VERSION "2")
+Alpaca bar field `n` (stored in `bars.trade_count`) is the number of **executed trades (prints)** in the bar. It is
+**not** the number of orders: order count, order flow and order book are not available on Alpaca Basic.
+- `relative_trade_count` = trades(session) / mean(trades of the 20 prior complete sessions). `None` unless all 20
+  baseline sessions have a trade count (never 0-filled).
+- `trade_count_z` = (trades − mean20) / stdev20 (`None` if stdev = 0 or baseline incomplete).
+- `trade_count_accel` = trades(session) / mean(trades of the 5 prior sessions).
+- `avg_trade_size` = volume / trades; `relative_trade_size` = avg_trade_size / mean20(avg_trade_size).
+  Low relative trade size with high relative trade count can indicate broad (retail-like) participation; it is a
+  descriptive statistic, not evidence of who traded.
+- Intraday: `rel_trade_count_slot` = trades in this 5-minute slot / mean of the same slot in prior sessions (needs ≥ 10).
+- Backtest flags: `rel_trade_count_ge_2`, `trade_count_accel_ge_1_5`.
+
+## Portfolio (v0.13.0, `scanner/portfolio.py`)
+- Average-cost method in trade currency (USD). BUY: shares += q, cost += q·price + fee.
+  SELL: realised += q·price − fee − q·avg_cost; cost −= q·avg_cost. Fractional shares supported (EPS 1e-9).
+- Unrealised = shares · last price − cost basis; `None` when no price exists (never 0). Total return = realised + unrealised.
+- `invested_nzd` uses each transaction's own NZD/USD rate plus its FX fee; `None` if any buy lacks a rate.
+  Current NZD value is not shown: no live USD/NZD rate on the data feed.
+- A sell larger than the recorded shares is reported in `problems` and capped (no negative holdings).
+- Market: NASDAQ (or unknown, for manual entries) is `scanner_coverage = true`; other US markets are held but not scanned.
+- Holdings older than `STALE_DAYS` (14) since the last import/confirm are **not** used for SELL/HOLD.
+
+## Decisions — BUY / SELL / HOLD (v0.13.0, `scanner/decisions.py`, DECISION_VERSION "d1")
+Built on the R2 research state, scores and trade-count features of the latest session.
+- **BUY** (not held): state ∈ {BULLISH SETUP, SETUP FORMING, TREND CONTINUATION, EARLY WATCH}; coverage ≥ 0.6;
+  no chase-risk / overextended flag; risk < 40; avg $-volume ≥ $5M; bullish ≥ bearish + 10; bullish ≥ 50
+  (EARLY WATCH instead needs relative trade count ≥ 1.5 or trade-count acceleration ≥ 1.5).
+  Stage: EARLY WATCH/SETUP FORMING = early, BULLISH SETUP = confirming, TREND CONTINUATION = established.
+- **SELL** (held only), first match: SELL ALL = FAILED SETUP, BEARISH SETUP or AVOID with risk ≥ 60;
+  REDUCE = EXIT WATCH, distribution proxy, or bearish ≥ 50 and > bullish + 10 below SMA20;
+  TAKE PROFIT = position up ≥ 10 % and chase-risk / overextended. Ranked by priority (SELL ALL > REDUCE > TAKE PROFIT).
+- **HOLD** (held only, no SELL condition): state ∈ {BULLISH SETUP, TREND CONTINUATION, SETUP FORMING}, or above SMA20
+  with bullish ≥ 50 and > bearish + 10. Otherwise the stock is shown in Portfolio only (no default HOLD).
+- **Validation gating**: backtest flags `decision:buy|sell|hold` (holdings-independent conditions; ENGINE_VERSION 5).
+  Official only if the verdict at the chosen horizon is CONSISTENT OUT-OF-SAMPLE **and** in the expected direction
+  (BUY/HOLD excess > 0, SELL excess < 0). Otherwise shadow mode. Intraday horizon: no validation yet (always shadow).
+- **Expected net return** (validated only) = backtest mean net at the horizon − Sharesies round-trip cost.
+  Win rate and CIs come from the same backtest group. **Risk-adjusted** = expected net / (risk + 10).
+- **Sharesies costs (assumptions, env-configurable)**: brokerage per order = min(1.9 % × value, US$5)
+  (`SHARESIES_US_FEE_PCT`, `SHARESIES_US_FEE_CAP_USD`); FX 0.5 % each way (`SHARESIES_FX_FEE_PCT`); slippage
+  10 bps each way (`IDEAS_SLIPPAGE_BPS`); reference order US$500 (`IDEAS_ORDER_USD`). Round trip =
+  2·brokerage/value + 2·FX + 2·slippage. The 1.9 % / US$5 cap is consistent with the owner's Sharesies transaction report (2026-11-28); the FX fee is not in that report and stays an assumption.
+- **Levels** (detail screen): stop reference = invalidation level if below price, else price − 1.5·ATR14;
+  targets = 1R/2R/3R scenarios from that stop. References, not forecasts.
+- **Alerts**: kind `idea`, only when an official idea appears or changes action (one per symbol per session).
+
+## Dynamic states (v0.13.0, `scanner/ideas_state.py`, strategy s1)
+See `docs/SIGNAL_STATE_MANAGEMENT.md` §3 for the full table.
+- Entry BUY (`buy_rule`):
+  - bullish ≥ 50 and ≥ bearish + 10;
+  - risk < 40, avg $-volume ≥ $5M, coverage ≥ 0.6;
+  - no chase/overextension;
+  - close location ≥ −0.3.
+- EARLY WATCH entry also needs relative trade count or acceleration ≥ 1.5, **plus** bullish ≥ 45 and change ≥ 0.
+- Keep BUY (`buy_keep`):
+  - bullish ≥ 45 and ≥ bearish + 5;
+  - risk < 45, $-volume ≥ $5M;
+  - not stretched.
+- WATCH (`watch_rule`):
+  - research state ∈ {EARLY WATCH, SETUP FORMING, BULLISH SETUP, TREND CONTINUATION, CHASE RISK};
+  - bullish ≥ 40, risk < 60, $-volume ≥ $1M;
+  - not invalidated.
+- Invalidation (`invalidated`, immediate exit):
+  - research state ∈ {FAILED SETUP, BEARISH SETUP, AVOID, INSUFFICIENT DATA};
+  - or coverage < 0.6, or risk ≥ 60;
+  - or a delayed intraday close below `invalidation_level`.
+- Keep HOLD (`hold_keep`): bullish ≥ 45, trend vs SMA20 > −2 %, coverage ≥ 0.6.
+- Soft exits need `EXIT_CONFIRMATIONS` = 2 evaluations on distinct data. Expiry: data older than 5 days.
+- Strength alert: the same state, with |Δ strength| ≥ 15 on new data.

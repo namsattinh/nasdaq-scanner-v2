@@ -27,6 +27,8 @@
   </form>
 </section>
 <nav id="tabs" class="hidden">
+  <button data-tab="ideas">Trade Ideas</button>
+  <button data-tab="portfolio">Portfolio</button>
   <button data-tab="candidates" class="active">Candidates</button>
   <button data-tab="intraday">Intraday top</button>
   <button data-tab="alerts">Alerts</button>
@@ -38,6 +40,25 @@
   <button data-tab="status">Status</button>
 </nav>
 <main id="main" class="hidden">
+  <section id="tab-ideas" class="tab hidden">
+    <div class="toolbar chips" id="ideas-chips"></div>
+    <div class="toolbar"><label>Horizon <select id="ideas-h"><option value="intraday">Intraday</option><option value="1">1 day</option>
+      <option value="3">3 days</option><option value="5" selected>5 days</option><option value="10">10 days</option><option value="20">20 days</option></select></label>
+      <label><input id="ideas-exp" type="checkbox"> Experimental (not validated)</label>
+      <label>Top <select id="ideas-n"><option>3</option><option>5</option><option selected>10</option><option>20</option><option>50</option><option value="0">All</option></select></label></div>
+    <p id="ideas-meta" class="muted"></p>
+    <div class="scroll"><table id="ideas-table"></table></div>
+    <p class="muted">One state per stock. States update automatically after each scan, intraday run and portfolio change; this page re-loads when the server version changes. Delayed SIP data, not realtime. Not a trading instruction.</p>
+  </section>
+  <section id="tab-portfolio" class="tab hidden">
+    <div class="toolbar"><label>Sharesies transaction report (CSV) <input id="pf-file" type="file" accept=".csv,text/csv"></label>
+      <button id="pf-import" disabled>Import checked file</button></div>
+    <p id="pf-preview" class="muted"></p>
+    <p id="pf-meta" class="muted"></p>
+    <div class="scroll"><table id="pf-table"></table></div>
+    <h3>Import history</h3>
+    <div class="scroll"><table id="pf-imports"></table></div>
+  </section>
   <section id="tab-candidates" class="tab">
     <div class="toolbar"><label>Session (ET) <input id="cand-date" type="date"></label>
       <label><input id="cand-elig" type="checkbox"> include eligible non-candidates</label>

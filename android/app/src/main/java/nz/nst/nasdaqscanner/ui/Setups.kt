@@ -252,7 +252,7 @@ fun StateCountChips(counts: Map<String, Int>) {
     }
 }
 
-/** Tiny line of recent daily closes (blue if up over the period, red if down). Nothing drawn without data. */
+/** Tiny line of recent daily closes (green if up over the period, red if down). Nothing drawn without data. */
 @Composable
 fun Sparkline(closes: List<Double>?) {
     if (closes == null || closes.size < 2) { Spacer(Modifier.width(56.dp)); return }

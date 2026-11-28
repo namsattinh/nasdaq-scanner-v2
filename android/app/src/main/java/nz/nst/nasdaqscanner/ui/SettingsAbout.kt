@@ -94,7 +94,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                SwitchRow("Smart Value Flash", "Changed values flash blue (up) or red (down). Direction only, not good/bad.", flashOn) { vm.setFlashEnabled(it) }
+                SwitchRow("Smart Value Flash", "Changed values flash green (up) or red (down). Direction only, not good/bad.", flashOn) { vm.setFlashEnabled(it) }
                 Text("Flash duration", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(300, 600, 1000).forEach { ms -> FilterChip(flashMs == ms, { vm.setFlashMs(ms) }, { Text("$ms ms") }) }
@@ -332,6 +332,18 @@ private fun MonitoringGroup(vm: AppViewModel) {
             SwitchRow("Critical alerts bypass quiet hours", "The US session runs overnight in New Zealand.", s.criticalBypassesQuiet) { on ->
                 vm.updateAlertSettings { it.copy(criticalBypassesQuiet = on) } }
         }
+        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+        Text("Trade Ideas transitions", style = MaterialTheme.typography.labelLarge)
+        Text("Sent only when a state changes (never repeated for an unchanged state). Holding risks are Critical.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            nz.nst.nasdaqscanner.core.AlertSettings.IDEA_TYPES.forEach { (k, label) ->
+                FilterChip(k in s.ideaTypes, { vm.updateAlertSettings { st -> st.copy(ideaTypes = if (k in st.ideaTypes) st.ideaTypes - k else st.ideaTypes + k) } },
+                    { Text(label, maxLines = 1, softWrap = false) })
+            }
+        }
+        SwitchRow("Include experimental (unvalidated) ideas", "Off = only validated decisions notify. Each notification says which it is.",
+            s.ideaExperimental) { on -> vm.updateAlertSettings { it.copy(ideaExperimental = on) } }
         HorizontalDivider(Modifier.padding(vertical = 6.dp))
         SwitchRow("Sound", null, s.sound) { on -> vm.updateAlertSettings { it.copy(sound = on) } }
         SwitchRow("Vibration", null, s.vibrate) { on -> vm.updateAlertSettings { it.copy(vibrate = on) } }
