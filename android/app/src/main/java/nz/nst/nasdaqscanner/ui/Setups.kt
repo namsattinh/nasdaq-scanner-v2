@@ -129,7 +129,7 @@ fun SetupModeList(vm: AppViewModel, mode: ScannerMode) {
     val all = st.data?.rows.orEmpty()
     val rows = if (mode == ScannerMode.OPPORTUNITIES) States.topOpportunities(all, 50)
                else States.inGroup(all, mode.states ?: emptySet())
-    PullToRefreshBox(isRefreshing = st.loading && st.data != null, onRefresh = { vm.refreshNow() }) {
+    PullToRefreshBox(isRefreshing = vm.manualRefreshing.collectAsState().value, onRefresh = { vm.refreshNow() }) {
         LazyColumn(Modifier.fillMaxSize(), state = vm.setupList) {
             item {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {

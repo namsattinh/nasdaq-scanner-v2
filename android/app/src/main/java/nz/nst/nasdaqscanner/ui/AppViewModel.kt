@@ -264,6 +264,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val ideasSort = MutableStateFlow(prefs.ideasSort)
     val ideasTopN = MutableStateFlow(prefs.ideasTopN)
     val ideasShowShadow = MutableStateFlow(prefs.ideasShowShadow)
+    val marquee = MutableStateFlow(prefs.marquee)
+    fun setMarquee(on: Boolean) { prefs.marquee = on; marquee.value = on }
+    /** Explicit "Check for updates": always shows Checking → result (never silently reuses the cached answer). */
+    val updateCheck = MutableStateFlow<String?>(null)
+    fun checkForUpdatesNow() {
+        updateCheck.value = "checking"
+        viewModelScope.launch {
+            api.clearCache()
+            when (val r = api.appLatest()) {
+                is ApiResult.Success -> { appLatest.value = Load(r.value, updatedAt = Instant.now()); updateCheck.value = "done" }
+                is ApiResult.Offline -> updateCheck.value = "error: offline"
+                is ApiResult.Failure -> updateCheck.value = "error: ${r.message}"
+                is ApiResult.Unauthorized -> logout("Session ended. Sign in again.")
+            }
+        }
+    }
     val ideasList = LazyListState()
     val portfolio = MutableStateFlow(Load<nz.nst.nasdaqscanner.core.PortfolioResponse>())
     val transactions = MutableStateFlow(Load<List<nz.nst.nasdaqscanner.core.Transaction>>())
@@ -418,7 +434,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Manual refresh (button / pull): refresh now and restart the countdown. */
-    fun refreshNow() { refreshVisible(); wakeUp?.cancel() }
+    /** Pull-to-refresh spinner only for a MANUAL refresh. Automatic refreshes update values in place (no spinner,
+     *  no skeleton, no full-screen redraw): only changed cells re-render (and flash when Smart Value Flash is on). */
+    val manualRefreshing = MutableStateFlow(false)
+    fun refreshNow() {
+        manualRefreshing.value = true
+        refreshVisible(); wakeUp?.cancel()
+        viewModelScope.launch { delay(900); manualRefreshing.value = false }
+    }
 
     /**
      * Foreground refresh loop, run by MainActivity only while the app is visible (paused in the background).

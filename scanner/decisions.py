@@ -351,6 +351,14 @@ def ideas(conn, horizon: str = "5", sort: str | None = None, limit: int | None =
     return res
 
 
+def _flow_metrics(conn, symbol: str):
+    try:
+        from .flow import metrics
+        return metrics(conn, symbol)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def ideas_version(conn) -> dict:
     return {"version": int(kv_get(conn, "ideas.version") or "0"), "evaluated_at": kv_get(conn, "ideas.evaluated_at"),
             "trigger": kv_get(conn, "ideas.evaluated_trigger"), "portfolio_confirmed_at": kv_get(conn, "portfolio.confirmed_at")}
@@ -422,6 +430,7 @@ def idea_detail(conn, symbol: str, horizon: str = "5") -> dict:
         "state_info": ({k: cur[k] for k in ("first_detected", "last_evaluated", "last_updated", "valid_until",
                                             "data_through", "pending_exit", "manual_watch")} if cur else None),
         "history": history(conn, symbol, 50),
+        "flow": _flow_metrics(conn, symbol),
         "validation": v, "owned": owned, "position": p,
         "plain": {
             "why": (ev or {}).get("why", []) + sd.get("supporting", [])[:3],

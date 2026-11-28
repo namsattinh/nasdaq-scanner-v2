@@ -135,11 +135,14 @@ class Prefs(context: Context) {
         get() = p.getString("ideas_sort", null)
         set(v) { p.edit().putString("ideas_sort", v).apply() }
     var ideasTopN: Int
-        get() = p.getInt("ideas_top_n", 10)
-        set(v) { p.edit().putInt("ideas_top_n", v).apply() }
+        get() = p.getInt("ideas_top_n_v2", 5)                        // 0.8.0: top 5 per group by default
+        set(v) { p.edit().putInt("ideas_top_n_v2", v).apply() }
     var ideasShowShadow: Boolean
-        get() = p.getBoolean("ideas_shadow", false)
-        set(v) { p.edit().putBoolean("ideas_shadow", v).apply() }
+        get() = p.getBoolean("ideas_shadow_v2", true)                 // owner: always show, clearly labelled
+        set(v) { p.edit().putBoolean("ideas_shadow_v2", v).apply() }
+    var marquee: Boolean
+        get() = p.getBoolean("marquee", true)
+        set(v) { p.edit().putBoolean("marquee", v).apply() }
     var watchlistCache: Set<String>
         get() = p.getStringSet("watch_cache", emptySet()) ?: emptySet()
         set(v) { p.edit().putStringSet("watch_cache", v).apply() }

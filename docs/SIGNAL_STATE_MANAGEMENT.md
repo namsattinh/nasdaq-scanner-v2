@@ -120,3 +120,16 @@ data. Their effect is measured by the backtest replay (§6).
 - **Integrity**: no duplicate alerts or transitions on repeated evaluation; exclusivity enforced by the schema;
   persistence across restart and concurrent connections.
 - **Portfolio and alerts**: CSV import → immediate re-evaluation; import undo; version bump; strength-change alert once.
+
+## 9. v0.14.0 changes (owner decisions 2026-11-29)
+- **WATCH is split** (stored in `action`):
+  - **BUY WATCH** (green): not held, potential but not yet a BUY, or manually tracked;
+  - **SELL WATCH** (red): held, with risk signs that are not yet a SELL. That means bearish > bullish with bearish ≥ 40,
+    a price below SMA20 with bullish < 50, or SRTC ≥ 1.5 with seller imbalance.
+- **Flow inputs** (`docs/TRADE_CLASSIFICATION.md`):
+  - seller-dominated trades (imbalance ≤ −0.1) veto a BUY;
+  - SRTC ≥ 2 with imbalance ≤ −0.2 on a falling price means SELL (REDUCE) for a holding.
+- **Ranking**: BUY / BUY WATCH by BRTC, SELL / SELL WATCH by SRTC, HOLD by BRTC, falling back to the total relative trade count
+  (labelled "all trades"). The default shows the top 5 per group. A list is never filled with stocks that do not qualify.
+- **Scope**: only NASDAQ-listed stocks; non-NASDAQ CSV rows are ignored. Sold-out positions are hidden (their history is kept only
+  for cost basis and duplicate detection).
