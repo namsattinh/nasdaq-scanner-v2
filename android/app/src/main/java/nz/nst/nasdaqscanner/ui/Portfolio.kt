@@ -201,6 +201,8 @@ private fun PositionItem(x: Position, vm: AppViewModel) {
             Text(listOf("${Fmt.num(x.shares, 4)} sh", "avg US$${Fmt.num(x.avgCost)}", "value US$${Fmt.num(x.marketValue)}",
                 "unrealised US$${Fmt.num(x.unrealised)}", "fees US$${Fmt.num(x.fees)}").joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!x.scannerCoverage) Text("${x.market ?: "Other market"}: held, but not scanned (NASDAQ only) — no SELL/HOLD ideas",
+                style = MaterialTheme.typography.labelSmall, color = LocalMarketColors.current.warn)
             if (x.held && x.lastPrice == null) Text("No price yet: value and P/L unavailable", style = MaterialTheme.typography.labelSmall)
         }
     }

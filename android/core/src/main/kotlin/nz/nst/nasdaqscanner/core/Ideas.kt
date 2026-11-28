@@ -146,6 +146,9 @@ data class Position(
     val firstBuy: String? = null,
     val lastTrade: String? = null,
     val transactions: Int = 0,
+    val market: String? = null,
+    /** False for holdings on other US markets (e.g. NYSE): held, but not scanned, so no SELL/HOLD idea. */
+    val scannerCoverage: Boolean = true,
 )
 
 @Serializable data class PortfolioTotals(val marketValue: Double? = null, val cost: Double? = null, val unrealised: Double? = null,
