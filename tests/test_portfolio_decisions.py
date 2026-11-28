@@ -31,7 +31,7 @@ def _bar(conn, sym, close, session="2026-11-20"):
 def test_csv_dry_run_then_import_is_idempotent(conn):
     d = portfolio.import_csv(conn, CSV, dry_run=True)
     assert d["parsed"] == 3 and d["added"] == 0 and d["missing_required"] == []
-    assert d["errors"] and "not a NASDAQ trade" in d["errors"][0]["problems"][0]
+    assert d["errors"] and "not a US-listed trade" in d["errors"][0]["problems"][0]
     assert conn.execute("SELECT COUNT(*) FROM portfolio_transactions").fetchone()[0] == 0
     r = portfolio.import_csv(conn, CSV, dry_run=False)
     assert r["added"] == 3
@@ -244,3 +244,20 @@ def test_sharesies_holdings_summary_is_recognised_not_imported(conn):
     r = portfolio.import_csv(conn, hdr + "2026-01-01,1,1,1,1,0,0,1,100,101,100\n", dry_run=False)
     assert r["report_type"] == "sharesies_holdings_summary" and r["hint"] and r["added"] == 0
     assert portfolio.positions(conn)["positions"] == []
+
+
+SHARESIES_TX = """Trade ID,Trade date,Instrument code,Instrument name,Market code,Quantity,Price,Transaction type,Currency,Amount,Transaction fee,Transaction method,Portfolio,Initiated by
+t-1,2025-11-13 14:30:02.489000 (UTC),SYNA,Synthetic A,NASDAQ,0.5,100.000,BUY,usd,50.0,0.95,BUY,Investments,X
+t-2,2025-11-20 17:57:20.085000 (UTC),SYNY,Synthetic NYSE,NYSE,1.25,20.000,BUY,usd,25.0,0.48,BUY,Investments,X
+t-3,2025-11-21 10:00:00.000000 (UTC),SYNZ,Synthetic ASX,ASX,3,1.000,BUY,aud,3.0,0.06,BUY,Investments,X
+t-4,2025-12-01 15:00:00.000000 (UTC),SYNA,Synthetic A,NASDAQ,0.2,110.000,SELL,usd,22.0,0.42,SELL,Investments,X
+"""
+
+
+def test_sharesies_transaction_report_format(conn):
+    r = portfolio.import_csv(conn, SHARESIES_TX, dry_run=False)
+    assert r["missing_required"] == [] and r["added"] == 3 and len(r["errors"]) == 1      # ASX skipped
+    assert r["mapping"]["order_id"] == "Trade ID" and r["preview"][0]["trade_date"] == "2025-11-13"
+    p = {x["symbol"]: x for x in portfolio.positions(conn)["positions"]}
+    assert p["SYNA"]["shares"] == pytest.approx(0.3) and p["SYNA"]["scanner_coverage"] is True
+    assert p["SYNY"]["market"] == "NYSE" and p["SYNY"]["scanner_coverage"] is False

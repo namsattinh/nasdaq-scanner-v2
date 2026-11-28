@@ -32,6 +32,18 @@ per-stock rows**, so holdings cannot be derived from it. The importer recognises
 sharesies_holdings_summary`), imports nothing and asks for the **transaction report**. The file itself is personal
 data and is not stored in the repo.
 
+## Sharesies transaction report: confirmed format (owner sample, 2026-11-28)
+Columns: `Trade ID, Trade date, Instrument code, Instrument name, Market code, Quantity, Price, Transaction type,
+Currency, Amount, Transaction fee, Transaction method, Portfolio, Initiated by`.
+- Dates look like `2025-11-13 14:30:02.489000 (UTC)`; the date part is used. Currency is lower case (`usd`, `aud`).
+- `Trade ID` is the dedupe key; `Amount` = quantity × price; `Transaction fee` is in the trade currency.
+- There is no exchange-rate or FX-fee column, so NZD cost and FX fees stay unknown (shown as unavailable).
+- Markets: NASDAQ is covered by the scanner. Other US markets (NYSE …) are imported as holdings with
+  `scanner_coverage = false`, so no SELL/HOLD idea is generated for them. ASX/NZX trades are skipped.
+- **The report covers only the chosen date range.** A sale of shares bought before the range start shows up as a
+  `problem` (oversell) and positions opened earlier are missing. Export from the account's first trade date.
+- The fee data matches the assumption: 1.9 % of the order value, capped at US$5 (e.g. a US$270 order paid US$5.00).
+
 ## Freshness
 Every import, manual entry or `POST /api/portfolio/confirm` updates `portfolio.confirmed_at`. After 14 days without a
 refresh, SELL/HOLD ideas pause with a warning (holdings may have changed in Sharesies).

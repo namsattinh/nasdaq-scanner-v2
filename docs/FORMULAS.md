@@ -216,6 +216,7 @@ Alpaca bar field `n` (stored in `bars.trade_count`) is the number of **executed 
 - `invested_nzd` uses each transaction's own NZD/USD rate plus its FX fee; `None` if any buy lacks a rate.
   Current NZD value is not shown: no live USD/NZD rate on the data feed.
 - A sell larger than the recorded shares is reported in `problems` and capped (no negative holdings).
+- Market: NASDAQ (or unknown, for manual entries) is `scanner_coverage = true`; other US markets are held but not scanned.
 - Holdings older than `STALE_DAYS` (14) since the last import/confirm are **not** used for SELL/HOLD.
 
 ## Decisions — BUY / SELL / HOLD (v0.13.0, `scanner/decisions.py`, DECISION_VERSION "d1")
@@ -237,7 +238,7 @@ Built on the R2 research state, scores and trade-count features of the latest se
 - **Sharesies costs (assumptions, env-configurable)**: brokerage per order = min(1.9 % × value, US$5)
   (`SHARESIES_US_FEE_PCT`, `SHARESIES_US_FEE_CAP_USD`); FX 0.5 % each way (`SHARESIES_FX_FEE_PCT`); slippage
   10 bps each way (`IDEAS_SLIPPAGE_BPS`); reference order US$500 (`IDEAS_ORDER_USD`). Round trip =
-  2·brokerage/value + 2·FX + 2·slippage. To be confirmed on sharesies.nz/pricing.
+  2·brokerage/value + 2·FX + 2·slippage. The 1.9 % / US$5 cap is consistent with the owner's Sharesies transaction report (2026-11-28); the FX fee is not in that report and stays an assumption.
 - **Levels** (detail screen): stop reference = invalidation level if below price, else price − 1.5·ATR14;
   targets = 1R/2R/3R scenarios from that stop. References, not forecasts.
 - **Alerts**: kind `idea`, only when an official idea appears or changes action (one per symbol per session).

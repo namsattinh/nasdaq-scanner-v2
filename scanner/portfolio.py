@@ -20,7 +20,9 @@ from datetime import datetime
 from .db import iso, kv_get, kv_set, parse_iso, utcnow
 
 EPS = 1e-9
-STALE_DAYS = 7     # holdings not imported/confirmed for longer than this are not used for SELL/HOLD
+STALE_DAYS = 14
+NASDAQ_CODES = ("NASDAQ", "NAS", "NMS", "XNAS")
+US_CODES = ("NYSE", "XNYS", "NYSEARCA", "ARCA", "AMEX", "NYSEAMERICAN", "BATS", "CBOE", "US")     # holdings not imported/confirmed for longer than this are not used for SELL/HOLD
 
 # Header aliases for CSV import (case-insensitive). The Sharesies transaction report's exact columns must be
 # confirmed with a real sample from the owner; unknown columns are reported, never guessed.
@@ -98,8 +100,10 @@ def parse_csv(text: str) -> dict:
         problems = [k for k in ("trade_date", "symbol", "side", "quantity", "price") if not row[k]]
         if row["quantity"] is not None and row["quantity"] <= 0:
             problems.append("quantity<=0")
-        if row["market"] and row["market"] not in ("NASDAQ", "NAS", "US", "NMS", "XNAS"):
-            problems.append(f"not a NASDAQ trade (market {row['market']})")
+        if row["market"] in NASDAQ_CODES:
+            row["market"] = "NASDAQ"
+        elif row["market"] and row["market"] not in US_CODES:
+            problems.append(f"not a US-listed trade (market {row['market']}); only US shares are supported")
         if problems:
             out["errors"].append({"line": i, "problems": problems})
             continue
@@ -117,9 +121,10 @@ def import_csv(conn, text: str, dry_run: bool = True) -> dict:
         for r in p["rows"]:
             cur = conn.execute(
                 "INSERT OR IGNORE INTO portfolio_transactions(trade_date,symbol,side,quantity,price,currency,fee,"
-                "fx_rate_nzd_per_usd,fx_fee_nzd,source,external_id,note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "fx_rate_nzd_per_usd,fx_fee_nzd,source,external_id,note,created_at,market) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (r["trade_date"], r["symbol"], r["side"], r["quantity"], r["price"], r["currency"], r["fee"],
-                 r["fx_rate_nzd_per_usd"], r["fx_fee_nzd"], "csv", "csv:" + r["order_id"], "", iso(utcnow())))
+                 r["fx_rate_nzd_per_usd"], r["fx_fee_nzd"], "csv", "csv:" + r["order_id"], "", iso(utcnow()),
+                 r["market"] or None))
             added += cur.rowcount
             dupes += 1 - cur.rowcount
         if added:
@@ -157,10 +162,12 @@ def positions(conn, now: datetime | None = None) -> dict:
     for t in tx:
         p = pos.setdefault(t["symbol"], {"symbol": t["symbol"], "shares": 0.0, "cost": 0.0, "realised": 0.0,
                                          "fees": 0.0, "fx_fees_nzd": 0.0, "invested_nzd": 0.0, "nzd_known": True,
-                                         "first_buy": None, "last_trade": None, "transactions": 0})
+                                         "first_buy": None, "last_trade": None, "transactions": 0,
+                                         "market": None})
         q, px, fee = t["quantity"], t["price"], t["fee"] or 0.0
         p["fees"] += fee; p["fx_fees_nzd"] += t["fx_fee_nzd"] or 0.0; p["transactions"] += 1
         p["last_trade"] = t["trade_date"]
+        p["market"] = t["market"] or p["market"]
         if t["side"] == "BUY":
             p["shares"] += q; p["cost"] += q * px + fee
             p["first_buy"] = p["first_buy"] or t["trade_date"]
@@ -193,7 +200,9 @@ def positions(conn, now: datetime | None = None) -> dict:
              "invested_nzd": p["invested_nzd"] if p["nzd_known"] else None,
              "total_return": (p["realised"] + (unreal or 0.0)) if (unreal is not None or p["shares"] <= EPS) else None,
              "held": p["shares"] > EPS, "first_buy": p["first_buy"], "last_trade": p["last_trade"],
-             "transactions": p["transactions"], "currency": "USD"}
+             "transactions": p["transactions"], "currency": "USD", "market": p["market"],
+             # NASDAQ (or unknown market, e.g. manual entry) can be covered; other US markets are not scanned.
+             "scanner_coverage": p["market"] in (None, "NASDAQ")}
         rows.append(r)
         tot["realised"] += p["realised"]; tot["fees"] += p["fees"]; tot["fx_fees_nzd"] += p["fx_fees_nzd"]
         if r["held"]:
