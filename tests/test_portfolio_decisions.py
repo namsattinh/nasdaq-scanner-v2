@@ -33,7 +33,7 @@ def _bar(conn, sym, close, session="2026-11-20"):
 def test_csv_dry_run_then_import_is_idempotent(conn):
     d = portfolio.import_csv(conn, CSV, dry_run=True)
     assert d["parsed"] == 3 and d["added"] == 0 and d["missing_required"] == []
-    assert d["errors"] and "not a US-listed trade" in d["errors"][0]["problems"][0]
+    assert d["errors"] and "not NASDAQ" in d["errors"][0]["problems"][0]
     assert conn.execute("SELECT COUNT(*) FROM portfolio_transactions").fetchone()[0] == 0
     r = portfolio.import_csv(conn, CSV, dry_run=False)
     assert r["added"] == 3
@@ -68,7 +68,9 @@ def test_full_sale_removes_holding_and_unknown_price_is_none(conn):
     assert p["positions"][0]["market_value"] is None and p["positions"][0]["unrealised"] is None   # no price: not 0
     portfolio.add_transaction(conn, {"trade_date": "2026-01-03", "symbol": "BBB", "side": "SELL", "quantity": 2, "price": 11})
     p = portfolio.positions(conn)
-    assert p["held_symbols"] == [] and p["positions"][0]["realised"] == pytest.approx(2.0)
+    assert p["held_symbols"] == [] and p["positions"] == []                    # sold out: hidden
+    assert p["totals"]["realised"] == pytest.approx(2.0)
+    assert portfolio.positions(conn, include_closed=True)["positions"][0]["realised"] == pytest.approx(2.0)
 
 
 def test_oversell_is_reported(conn):
@@ -180,7 +182,7 @@ def test_ideas_unvalidated_are_shadow_only(conn):
     _ev(conn)
     r = decisions.ideas(conn, horizon="5")
     assert r["buy"] == r["sell"] == r["hold"] == r["watch"] == []
-    assert r["shadow_counts"] == {"buy": 1, "sell": 1, "hold": 1, "watch": 1}       # BBB (chase risk) -> WATCH
+    assert {k: r["shadow_counts"][k] for k in ("buy", "sell", "hold", "watch")} == {"buy": 1, "sell": 1, "hold": 1, "watch": 1}
     opts = {o["key"]: o for o in r["sort_options"]["buy"]}
     assert not opts["expected_net"]["enabled"] and opts["expected_net"]["reason"] and opts["strength"]["enabled"]
     sh = decisions.ideas(conn, horizon="5", include_shadow=True)
@@ -197,7 +199,7 @@ def test_ideas_validated_become_official_with_net_return(conn):
     r = decisions.ideas(conn, horizon="5")
     assert [x["symbol"] for x in r["buy"]] == ["AAA"] and r["buy"][0]["official"]
     assert r["buy"][0]["expected_net_return"] == pytest.approx(0.02 - r["costs"]["round_trip_pct"])
-    assert r["sort_applied"]["buy"] == "risk_adjusted" and r["sell"] == []
+    assert r["sort_applied"]["buy"] == "trade_ratio" and r["sell"] == []       # default: buy trades vs normal
     assert decisions.ideas(conn, horizon="intraday")["buy"] == []          # no intraday validation
 
 
@@ -255,8 +257,8 @@ t-4,2025-12-01 15:00:00.000000 (UTC),SYNA,Synthetic A,NASDAQ,0.2,110.000,SELL,us
 
 def test_sharesies_transaction_report_format(conn):
     r = portfolio.import_csv(conn, SHARESIES_TX, dry_run=False)
-    assert r["missing_required"] == [] and r["added"] == 3 and len(r["errors"]) == 1      # ASX skipped
+    assert r["missing_required"] == [] and r["added"] == 2 and len(r["errors"]) == 2      # NYSE + ASX ignored
     assert r["mapping"]["order_id"] == "Trade ID" and r["preview"][0]["trade_date"] == "2025-11-13"
     p = {x["symbol"]: x for x in portfolio.positions(conn)["positions"]}
     assert p["SYNA"]["shares"] == pytest.approx(0.3) and p["SYNA"]["scanner_coverage"] is True
-    assert p["SYNY"]["market"] == "NYSE" and p["SYNY"]["scanner_coverage"] is False
+    assert "SYNY" not in p                                                       # non-NASDAQ: not tracked

@@ -120,5 +120,14 @@ Full requirements: `docs/PHASE_5_REQUIREMENTS.md`. Item-by-item status: `docs/PH
 - [ ] First weekly backtest with engine 5: read the `decision:*` verdicts (BUY/SELL/HOLD separately)
 - [ ] Next free sources after a licence check: SEC EDGAR shares outstanding; an earnings calendar
 
+## R6 — Aggressor-side trade counts + simple app (v0.14.0 / Android 0.8.0)
+- [x] Trade classification engine (quote rule, tick rule, Lee-Ready-style), BRTC/SRTC, same-time-of-day baselines
+- [x] Two-stage collection with page budgets; nightly back-fill; data-access probe; flow study (intraday horizons)
+- [x] BUY/SELL/HOLD/BUY WATCH/SELL WATCH ranked by BRTC/SRTC; NASDAQ only; sold positions hidden
+- [x] Android 0.8.0: simple Trade Ideas, plain-language detail, no refresh flicker, banner, working update check
+- [ ] Read `flow.probe` (Verify) and the first `flow.study` after a few nights of back-fill
+- [ ] Extend daily history to 3 years (disk/backup check first) for stronger next-day..5-day validation
+- [ ] P2: paper trading of the decision rules (no real orders); keep checking for an official Sharesies API
+
 ## Phase 6 — AI & machine learning
 - [ ] Only after Phase 5 has enough out-of-sample history. Models must be small enough for the 1 GB VM or run offline in CI. No predictions shown as probabilities without calibration. No automated trading.

@@ -72,7 +72,7 @@ fun WatchlistScreen(vm: AppViewModel) {
         "state" -> items0.sortedBy { States.ALL.keys.indexOf(bySetup[it.symbol]?.state ?: "").let { i -> if (i < 0) 99 else i } }
         else -> items0.sortedBy { it.symbol }
     }
-    PullToRefreshBox(isRefreshing = st.loading && st.data != null, onRefresh = { vm.refreshNow() }) {
+    PullToRefreshBox(isRefreshing = vm.manualRefreshing.collectAsState().value, onRefresh = { vm.refreshNow() }) {
         LazyColumn(Modifier.fillMaxSize(), state = vm.watchList) {
             item {
                 Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -150,7 +150,7 @@ fun AlertsScreen(vm: AppViewModel) {
     val infoCount = all.count { AlertRules.severity(it) == Severity.INFO && !it.suppressed }
     val shown = all.filter { (sevF == null || AlertRules.severity(it) == sevF) && (!unreadOnly || !read.isRead(it.id)) &&
             (!importantOnly || sevF != null || AlertRules.severity(it) != Severity.INFO) }
-    PullToRefreshBox(isRefreshing = st.loading && st.data != null, onRefresh = { vm.refreshNow() }) {
+    PullToRefreshBox(isRefreshing = vm.manualRefreshing.collectAsState().value, onRefresh = { vm.refreshNow() }) {
         LazyColumn(Modifier.fillMaxSize(), state = vm.alertList) {
             item {
                 Column(Modifier.padding(horizontal = 12.dp)) {

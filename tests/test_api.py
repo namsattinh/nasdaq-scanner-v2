@@ -266,3 +266,15 @@ def test_setups_endpoints(settings, conn):
     one = c.get("/api/symbols/HOT/setup", headers=H).json()
     assert one["symbol"] == "HOT" and one["latest"]["session_date"] == "2025-11-26"
     assert c.get("/api/setups", params={"state": "bad;"}, headers=H).status_code == 422
+
+
+def test_app_latest_prefers_newer_github_release(client, monkeypatch):
+    import scanner.api as api_mod
+    monkeypatch.setattr(api_mod, "_github_latest_android", lambda: {
+        "latest_version": "9.9.9", "released_at": "2026-12-01",
+        "release_url": "https://github.com/namsattinh/nasdaq-scanner-v2/releases/tag/android-v9.9.9"})
+    j = client.get("/api/app/latest", headers=H).json()
+    assert j["source"] == "github" and j["android"]["latest_version"] == "9.9.9"
+    assert j["android"]["signing_cert_sha256_prefix"]                       # bundled fields kept
+    monkeypatch.setattr(api_mod, "_github_latest_android", lambda: None)
+    assert client.get("/api/app/latest", headers=H).json()["source"] == "bundled"

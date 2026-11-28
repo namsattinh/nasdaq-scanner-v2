@@ -164,3 +164,12 @@ Report in **Vietnamese**, with times in **Pacific/Auckland**. Market times are A
 - Every transition is stored (history and backtest), and notable ones notify once (per-type switches).
 - Validated and experimental are separate. Nothing is promoted to validated without an out-of-sample verdict.
 - No automatic trading, ever.
+
+## 17. Aggressor-side trade counts and the simple app (owner decisions 2026-11-29; v0.14.0 / Android 0.8.0)
+- Buy/sell pressure comes from **trade-by-trade classification** (Lee-Ready-style quote rule plus tick rule) on free historical
+  SIP trades and quotes. Results are always labelled as estimates. Method: `docs/TRADE_CLASSIFICATION.md`.
+- Trade Ideas shows BUY, SELL, HOLD, BUY WATCH and SELL WATCH, top 5 each, ranked by BRTC/SRTC. Each list is always shown with
+  its EXPERIMENTAL or VALIDATED label.
+- Only NASDAQ stocks. Sold-out positions are hidden.
+- No live automated trading. Sharesies has no official public trading API, so no order placement is built. Paper
+  trading is a possible later step (P2), and only after evidence.

@@ -100,6 +100,8 @@ fun SettingsScreen(vm: AppViewModel) {
                     listOf(300, 600, 1000).forEach { ms -> FilterChip(flashMs == ms, { vm.setFlashMs(ms) }, { Text("$ms ms") }) }
                 }
                 SwitchRow("Reduce motion", "Turns off flashes and decorative animation.", reduce) { vm.setReduceMotion(it) }
+                val mq by vm.marquee.collectAsState()
+                SwitchRow("Scrolling title bar", "The top banner text scrolls; turn off for a still banner.", mq) { vm.setMarquee(it) }
             }
         }
         item {
@@ -367,8 +369,10 @@ fun UpdateStatus(vm: AppViewModel) {
     val uri = LocalUriHandler.current
     val rel = st.data?.android
     val status = Versions.status(BuildConfig.VERSION_NAME, rel)
+    val chk by vm.updateCheck.collectAsState()
     val text = when {
-        st.loading && st.data == null -> "Checking…"
+        chk == "checking" || (st.loading && st.data == null) -> "Checking…"
+        chk?.startsWith("error") == true -> "Could not check (${chk!!.removePrefix("error: ")})"
         st.error != null && st.data == null -> "Could not check (${st.error})"
         status == Versions.Status.UPDATE_REQUIRED -> "Update required: ${rel?.latestVersion}"
         status == Versions.Status.UPDATE_AVAILABLE -> "Update available: ${rel?.latestVersion}"
@@ -389,7 +393,11 @@ fun UpdateStatus(vm: AppViewModel) {
         Text("Download the APK there (signed with the same key; installs over this version, data kept).",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    OutlinedButton(onClick = { vm.checkForUpdates() }) { Text("Check for updates") }
+    if (st.updatedAt != null && chk != "checking") Text("This app: ${BuildConfig.VERSION_NAME} · last checked " +
+        java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss").withZone(NZ).format(st.updatedAt),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    OutlinedButton(onClick = { vm.checkForUpdatesNow() }, enabled = chk != "checking") {
+        Text(if (chk == "checking") "Checking…" else "Check for updates") }
 }
 
 

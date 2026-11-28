@@ -62,7 +62,7 @@ def c(conn):
 def test_watch_to_buy_leaves_watch_and_alerts(c):
     put(c, 0, "AAA", "SETUP FORMING", FADED)
     ev(c, 0)
-    assert state(c, "AAA") == ("WATCH", None)
+    assert state(c, "AAA") == ("WATCH", "BUY WATCH")
     put(c, 1, "AAA", "BULLISH SETUP", GOOD)
     out = ev(c, 1)
     assert state(c, "AAA") == ("BUY", None)
@@ -125,7 +125,7 @@ def test_hold_to_sell_immediately_and_sell_to_hold_only_with_evidence(c):
     assert state(c, "AAA") == ("SELL", "REDUCE")                            # no waiting window for risk
     put(c, 2, "AAA", "EARLY WATCH", {"bullish": 44, "bearish": 30, "risk": 20, "coverage": 1.0}, feats=SIG | {"trend_vs_sma20": -0.01})
     ev(c, 2)
-    assert state(c, "AAA")[0] is None                                       # SELL expired, no HOLD evidence
+    assert state(c, "AAA") == ("WATCH", "SELL WATCH")                 # SELL expired: risk signs remain
     put(c, 3, "AAA", "TREND CONTINUATION", GOOD); ev(c, 3)
     assert state(c, "AAA")[0] == "HOLD"
     put(c, 0, "BBB", "TREND CONTINUATION", GOOD); buy(c, "BBB", 0); ev(c, 3, hours=3)
@@ -261,3 +261,38 @@ def test_csv_import_reevaluates_and_rollback(settings, c):
     assert v["version"] >= 2
     hist = api.get("/api/symbols/AAA/history", headers=H).json()["transitions"]
     assert {h["new_state"] for h in hist} >= {"HOLD"}
+
+
+def _flow_rows(c, sym, day, buy, sell, base_days=12):
+    """Synthetic aggressor counts: `base_days` prior sessions of 10/10, then (buy, sell) on session D0+day."""
+    from scanner import flow
+    for i in range(base_days, 0, -1):
+        d = (D0 + timedelta(days=day - i - 30)).date().isoformat()
+        c.execute("INSERT INTO trade_flow VALUES(?,?,0,?,?,20,10,10,0,10,10,0,20,0,0,0,0)", (sym, d, d + "T14:30:00Z", flow.METHOD_VERSION))
+    d = (D0 + timedelta(days=day)).date().isoformat()
+    c.execute("INSERT INTO trade_flow VALUES(?,?,0,?,?,?,?,?,0,?,?,0,?,0,0,0,0)",
+              (sym, d, d + "T14:30:00Z", flow.METHOD_VERSION, buy + sell, buy, sell, buy, sell, buy + sell))
+
+
+def test_flow_vetoes_buy_and_ranks_by_brtc(c):
+    put(c, 0, "AAA", "BULLISH SETUP", GOOD); _flow_rows(c, "AAA", 0, 180, 20)       # buyers dominate: BRTC 18x
+    put(c, 0, "BBB", "BULLISH SETUP", GOOD); _flow_rows(c, "BBB", 0, 20, 180)       # sellers dominate: no BUY
+    put(c, 0, "CCC", "BULLISH SETUP", GOOD); _flow_rows(c, "CCC", 0, 40, 10)
+    ev(c, 0)
+    assert state(c, "BBB")[0] != "BUY"
+    from scanner import decisions
+    r = decisions.ideas(c, mode="experimental", limit=5)
+    assert [x["symbol"] for x in r["buy"]] == ["AAA", "CCC"]
+    assert r["buy"][0]["ratio"] == 18.0 and r["buy"][0]["ratio_kind"] == "buy trades (est.)"
+
+
+def test_seller_anomaly_on_holding_is_sell_and_watch_split(c):
+    put(c, 0, "AAA", "TREND CONTINUATION", GOOD, feats=SIG | {"change_pct": -0.02}); buy(c, "AAA", 0)
+    _flow_rows(c, "AAA", 0, 20, 160)
+    put(c, 0, "BBB", "SETUP FORMING", FADED)
+    ev(c, 0)
+    assert state(c, "AAA") == ("SELL", "REDUCE")
+    from scanner import decisions
+    r = decisions.ideas(c, mode="experimental")
+    assert r["sell"][0]["ratio"] == 16.0 and r["sell"][0]["ratio_kind"] == "sell trades (est.)"
+    assert [x["symbol"] for x in r["buy_watch"]] == ["BBB"] and r["sell_watch"] == []

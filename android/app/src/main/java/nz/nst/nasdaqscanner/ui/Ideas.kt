@@ -75,65 +75,102 @@ fun riskColor(level: String?): Color = when (level) {
     "LOW" -> MaterialTheme.colorScheme.onSurfaceVariant; else -> LocalMarketColors.current.neutral
 }
 
-/** Trade Ideas tab: only BUY (green), SELL (red) and HOLD (blue). Official = validated; shadow on request only. */
+/** Trade Ideas (0.8.0, simple): five groups, at most 5 stocks each, ranked by estimated buy/sell trades vs normal.
+ *  Every value updates in place on refresh (stable keys, no spinner, no full-screen redraw). */
 @Composable
 fun IdeasScreen(vm: AppViewModel) {
     val st by vm.ideas.collectAsState()
-    val decision by vm.ideasDecision.collectAsState()
     val horizon by vm.ideasHorizon.collectAsState()
     val sort by vm.ideasSort.collectAsState()
     val topN by vm.ideasTopN.collectAsState()
     val shadow by vm.ideasShowShadow.collectAsState()
+    var more by remember { mutableStateOf(false) }
     val r = st.data
     val mc = LocalMarketColors.current
-    PullToRefreshBox(isRefreshing = st.loading && r != null, onRefresh = { vm.refreshNow() }) {
+    PullToRefreshBox(isRefreshing = vm.manualRefreshing.collectAsState().value, onRefresh = { vm.refreshNow() }) {
         LazyColumn(Modifier.fillMaxSize(), state = vm.ideasList) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Ideas.DECISIONS.forEach { d ->
-                        val n = r?.counts?.get(d.lowercase()) ?: r?.let { Ideas.list(it, d).size }
-                        FilterChip(decision == d, { vm.setIdeasDecision(d) }, {
-                            Text("${Ideas.symbol(d)} $d${n?.let { " $it" } ?: ""}",
-                                color = mc.decision(d), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-                                style = MaterialTheme.typography.labelMedium)
-                        }, modifier = Modifier.weight(1f))
+            item(key = "head") {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text("What you could do now", style = MaterialTheme.typography.titleMedium)
+                    Text("Updated ${Fmt.bothZones(r?.evaluatedAt, NZ).substringBefore(" ·")} · prices delayed about 20 min · " +
+                            if (r?.mode == "validated") "only proven signals" else "EXPERIMENTAL: not yet proven by the historical test",
+                        style = MaterialTheme.typography.labelSmall, color = if (r?.mode == "validated") mc.up else mc.warn)
+                    r?.portfolio?.warning?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = mc.warn) }
+                    r?.emptyReason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    if (r == null) StateBox(false, st.loading, st.error, st.offline, "Loading…") { vm.refreshNow() }
+                }
+            }
+            Ideas.GROUPS.forEach { (label, colorKey, explain) ->
+                val rows = r?.let { Ideas.list(it, label) }.orEmpty()
+                item(key = "g|$label") {
+                    Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)) {
+                        Text("${Ideas.symbol(colorKey)} $label (${rows.size})", color = mc.decision(colorKey),
+                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(explain, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (r != null && rows.isEmpty()) Text(
+                            if (label == "SELL" || label == "HOLD" || label == "SELL WATCH") {
+                                if ((r.portfolio?.held ?: 0) == 0) "No holdings yet: import your Sharesies CSV in Portfolio." else "None right now."
+                            } else "None right now.",
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp))
                     }
                 }
-                IdeaControls(vm, r?.sortOptions?.get(decision.lowercase()).orEmpty(), r?.sortApplied?.get(decision.lowercase()),
-                    horizon, sort, topN, shadow)
-                val v = r?.validation?.status?.get(decision.lowercase())
-                Column(Modifier.padding(horizontal = 12.dp)) {
-                    Text("Validation (${Ideas.HORIZONS.firstOrNull { it.first == horizon }?.second ?: horizon}): " +
-                            (v?.verdict ?: "unknown"), style = MaterialTheme.typography.labelMedium,
-                        color = if (v?.validated == true) mc.up else mc.warn)
-                    Text(if (v?.validated == true) "Official list: validated out-of-sample. Still not a guarantee."
-                         else "Official list stays empty until this decision is validated out-of-sample. " +
-                            "Shadow ideas are research only.",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    r?.portfolio?.warning?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = mc.warn) }
-                    val meta by vm.ideasMeta.collectAsState()
-                    val market by vm.market.collectAsState()
-                    Text("Last signal evaluation ${Fmt.bothZones(r?.evaluatedAt ?: meta?.evaluatedAt, NZ)}" +
-                            (meta?.trigger?.let { " ($it)" } ?: "") +
-                            " · market data through ${Fmt.bothZones(market.data?.data?.latestIntradayDataThrough ?: market.data?.data?.latestDailyDataThrough, NZ)}" +
-                            " · portfolio ${Fmt.bothZones(r?.portfolio?.confirmedAt, NZ)}",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Evaluated after every daily scan (~17:35 ET), every intraday run (every 15 min in market hours) and " +
-                            "every portfolio change. This screen updates itself when the server has a new evaluation.",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Data: SIP delayed, session ${r?.sessionDate ?: Fmt.NA} ET · est. round-trip cost " +
-                            Fmt.pct(r?.costs?.roundTripPct, 2).removePrefix("+") + " (Sharesies fee + FX + slippage, assumed)",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                items(rows, key = { "$label|${it.symbol}" }) { x -> SimpleIdeaRow(x, label, colorKey, vm) }
+            }
+            item(key = "more") {
+                Column(Modifier.padding(12.dp)) {
+                    TextButton(onClick = { more = !more }) { Text(if (more) "Hide options" else "More options") }
+                    if (more) {
+                        IdeaControls(vm, r?.sortOptions?.get("buy").orEmpty(), r?.sortApplied?.get("buy"), horizon, sort, topN, shadow)
+                        Text("Experimental = rule-based ideas that the historical test has not proven yet. " +
+                                "Ratios like 18.2× are ESTIMATED buyer- or seller-initiated trades compared with the same time of day " +
+                                "in earlier sessions. They are not orders and not a promise about the price.",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-            val rows = r?.let { Ideas.list(it, decision) }.orEmpty()
-            item {
-                if (StateBox(r != null, st.loading, st.error, st.offline, "Loading ideas…") { vm.refreshNow() } && rows.isEmpty() && r != null)
-                    Text(Ideas.emptyText(r, decision, shadow), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(24.dp))
+            item(key = "end") { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+/** One line per stock: SYMBOL | STATE | $price | 18.2×  (+ one plain reason). */
+@Composable
+fun SimpleIdeaRow(x: IdeaRow, label: String, colorKey: String, vm: AppViewModel) {
+    val mc = LocalMarketColors.current
+    val c = mc.decision(colorKey)
+    Card(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp).clickable { vm.openDetail(x.symbol) },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(x.symbol, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.width(72.dp), maxLines = 1)
+                Surface(shape = RoundedCornerShape(6.dp), color = c.copy(alpha = 0.18f)) {
+                    Text("${Ideas.symbol(colorKey)} ${x.action?.takeIf { label == "SELL" } ?: label}", color = c,
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp), maxLines = 1)
+                }
+                Spacer(Modifier.weight(1f))
+                Column(horizontalAlignment = Alignment.End) {
+                    FlashText("D|${x.symbol}|price", "$" + Fmt.num(x.price), fontWeight = FontWeight.SemiBold)
+                    Text(arrowPct(x.changePct) + " today", color = changeColor(x.changePct), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(74.dp)) {
+                    FlashText("I|${x.symbol}|ratio", Ideas.ratioText(x.ratio), color = c, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium)
+                    Text(Ideas.ratioCaption(x), style = MaterialTheme.typography.labelSmall, maxLines = 2,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            items(rows, key = { "${it.decision}|${it.symbol}" }) { IdeaRowItem(it, vm) }
-            item { Spacer(Modifier.height(16.dp)) }
+            val reason = x.reasons.firstOrNull() ?: x.oneLine
+            if (reason.isNotBlank()) Text(reason, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row {
+                Text(if (x.official) "Proven" else "Experimental", style = MaterialTheme.typography.labelSmall,
+                    color = if (x.official) mc.up else mc.warn)
+                if (x.owned && x.unrealisedPct != null) Text(" · your P/L ${arrowPct(x.unrealisedPct)}",
+                    style = MaterialTheme.typography.labelSmall, color = changeColor(x.unrealisedPct))
+                if (x.dataStale) Text(" · data old", style = MaterialTheme.typography.labelSmall, color = mc.down)
+            }
         }
     }
 }
@@ -247,6 +284,10 @@ fun IdeaSection(d: IdeaDetail?, bars: List<PriceBar>) {
         }
         Text("Validation: ${d.validation?.verdict ?: Fmt.NA}", style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SimpleExplain(d)
+        var adv by remember { mutableStateOf(false) }
+        TextButton(onClick = { adv = !adv }) { Text(if (adv) "Hide advanced details" else "Advanced details") }
+        if (adv) {
         val p = d.plain
         if (p != null) {
             SectionTitle("Why")
@@ -334,9 +375,38 @@ fun IdeaSection(d: IdeaDetail?, bars: List<PriceBar>) {
                 }
             }
         }
+        }
         Text("Research aid from delayed data. Not financial advice or a trading instruction. No orders are placed.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
     }
+}
+
+/** Plain-language answers for a non-expert: why, how much more buying/selling, price, for/against, freshness, proof. */
+@Composable
+private fun SimpleExplain(d: IdeaDetail) {
+    val mc = LocalMarketColors.current
+    val f = d.flow
+    val p = d.plain
+    @Composable fun Q(q: String, a: String, color: Color = Color.Unspecified) {
+        Column(Modifier.padding(vertical = 3.dp)) {
+            Text(q, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(a, style = MaterialTheme.typography.bodyMedium, color = color)
+        }
+    }
+    Q("Why was it picked?", (p?.why?.take(2)?.joinToString("; ")).takeUnless { it.isNullOrBlank() } ?: "No clear reason recorded")
+    Q("How much more buying or selling than normal?",
+        if (f != null && (f.brtc != null || f.srtc != null))
+            "About ${Ideas.ratioText(f.brtc)} the usual number of buy trades and ${Ideas.ratioText(f.srtc)} the usual sell trades " +
+                "for this time of day (${f.buyPct?.let { Fmt.num(it, 0) } ?: "?"}% of trades were buys, estimated)."
+        else if (f != null) "Being measured: needs at least 10 earlier sessions for comparison (has ${f.baselineSessions})."
+        else "Not measured yet for this stock.")
+    Q("What did the price do?", d.levels?.price?.let { "Last price $" + Fmt.num(it) } ?: Fmt.NA)
+    Q("What supports it?", p?.evidenceFor?.take(3)?.joinToString("; ")?.ifBlank { null } ?: "Nothing specific", mc.up)
+    Q("What could make it wrong?", ((p?.evidenceAgainst.orEmpty() + p?.risks.orEmpty()).take(3).joinToString("; ")).ifBlank {
+        "Prices can move against any signal" }, mc.down)
+    Q("How fresh is the data?", "Data up to ${Fmt.bothZones(d.data?.dataThrough, NZ)} · delayed at least 20 min (not live prices)")
+    Q("Has this signal been proven?", if (d.official) "Yes: it passed the historical test (still not a guarantee)."
+        else "Not yet: experimental. The historical test has not shown that it works.", if (d.official) mc.up else mc.warn)
 }
 
 /** Executed trades per daily bar with the 20-bar average as a baseline line. Nothing drawn without data. */

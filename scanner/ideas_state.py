@@ -37,7 +37,8 @@ MAX_EXTRA_INTRADAY = 15         # holdings + BUY ideas added to intraday monitor
 NOTIFY = {("WATCH", "BUY"): "watch_to_buy", ("BUY", "WATCH"): "buy_to_watch", ("HOLD", "SELL"): "hold_to_sell",
           ("SELL", "HOLD"): "sell_to_hold", ("NONE", "BUY"): "new_buy", ("NONE", "SELL"): "holding_risk",
           ("BUY", "INVALIDATED"): "invalidated", ("HOLD", "INVALIDATED"): "invalidated",
-          ("WATCH", "INVALIDATED"): "invalidated", ("BUY", "HOLD"): "buy_to_hold", ("BUY", "SELL"): "holding_risk"}
+          ("WATCH", "INVALIDATED"): "invalidated", ("BUY", "HOLD"): "buy_to_hold", ("BUY", "SELL"): "holding_risk",
+          ("HOLD", "WATCH"): "sell_watch", ("WATCH", "SELL"): "holding_risk", ("WATCH", "HOLD"): "sell_to_hold"}
 
 
 def _inputs(conn) -> tuple[str | None, dict]:
@@ -101,6 +102,9 @@ def owned_step(prev: str, pending: int, new_data: bool, st, fl: dict, sc: dict, 
     if s:
         return {"state": "SELL", "action": s["action"], "why": s["why"], "pending": 0}
     h = dz.hold_rule(st, fl, sc, f)
+    w = dz.sell_watch_rule(st, fl, sc, f)
+    if w:
+        return {"state": "WATCH", "action": "SELL WATCH", "why": w["why"], "pending": 0}
     if prev == "SELL":
         if h:
             return {"state": "HOLD", "action": None, "why": ["recovered: " + "; ".join(h["why"])], "pending": 0}
@@ -127,13 +131,13 @@ def unowned_step(prev: str, pending: int, new_data: bool, st, fl: dict, sc: dict
     hard = dz.invalidated(st, fl, sc, f) or broke
     b = None if broke else dz.buy_rule(st, fl, sc, f)
     if b:
-        return {"state": "BUY", "why": b["why"] or [f"research state {st}"], "pending": 0,
+        return {"state": "BUY", "action": None, "why": b["why"] or [f"research state {st}"], "pending": 0,
                 "stage": b["stage"], "stage_rank": b["stage_rank"]}
 
     def soft(keep, why):
         n = pending + (1 if new_data else 0)
         if n < EXIT_CONFIRMATIONS:
-            return {"state": keep, "soft": True, "pending": n,
+            return {"state": keep, "action": "BUY WATCH" if keep == "WATCH" else None, "soft": True, "pending": n,
                     "why": [f"weakening ({n}/{EXIT_CONFIRMATIONS} confirmations to exit): {why}"]}
         return None
 
@@ -145,9 +149,9 @@ def unowned_step(prev: str, pending: int, new_data: bool, st, fl: dict, sc: dict
             return k
     w = dz.watch_rule(st, fl, sc, f)
     if w:
-        return {"state": "WATCH", "why": w["why"], "pending": 0}
+        return {"state": "WATCH", "action": "BUY WATCH", "why": w["why"], "pending": 0}
     if manual:
-        return {"state": "WATCH", "why": ["manually tracked (no automatic signal)"], "pending": 0}
+        return {"state": "WATCH", "action": "BUY WATCH", "why": ["manually tracked (no automatic signal)"], "pending": 0}
     if prev == "WATCH" and not hard:
         k = soft("WATCH", "potential faded")
         if k:
@@ -162,6 +166,18 @@ def merged_inputs(r) -> tuple:
     det = json.loads(r["detail_json"]) if r and r["detail_json"] else {}
     f = json.loads(r["features_json"]) if r and r["features_json"] else {}
     return det, det.get("flags") or {}, det.get("scores") or {}, (r["state"] if r else None), f
+
+
+def _flow(conn, symbol: str, session_date: str | None) -> dict | None:
+    """Latest aggressor-side ratios (flow.py) when they belong to the current or a later session."""
+    try:
+        from .flow import metrics
+        m = metrics(conn, symbol)
+    except Exception:  # noqa: BLE001 - table absent on old schema
+        return None
+    if not m or (session_date and m["session_date"] < session_date):
+        return None
+    return m
 
 
 def _decide(cur, r, pos, manual: bool, portfolio_ok: bool, now: datetime, conn) -> dict:
@@ -179,12 +195,16 @@ def _decide(cur, r, pos, manual: bool, portfolio_ok: bool, now: datetime, conn) 
     if stale:
         res.update(exit_kind="EXPIRED", why=["market data too old to evaluate"])
         if manual and not owned:
-            res.update(state="WATCH", why=["manually tracked; data too old to evaluate"])
+            res.update(state="WATCH", action="BUY WATCH", why=["manually tracked; data too old to evaluate"])
         return res
     px, _ = _intraday_price(conn, r["symbol"], dt)
     inv_level = (det.get("state") or {}).get("invalidation_level")
     broke = (f"delayed intraday price {px:.2f} below invalidation level {inv_level:.2f}"
              if (px is not None and inv_level and px < inv_level) else None)
+    fm = _flow(conn, r["symbol"], r["session_date"]) if r is not None else None
+    if fm:
+        f = {**f, "brtc": fm.get("brtc"), "srtc": fm.get("srtc"), "flow_imbalance": fm.get("imbalance")}
+    res["flow"] = fm
     pending = (cur["pending_exit"] or 0) if cur else 0
     new_data = cur is None or cur["pending_data"] != dt
     step = (owned_step(prev, pending, new_data, st, fl, sc, f, pos.get("unrealised_pct"), broke) if owned
@@ -277,6 +297,10 @@ def _apply(conn, mode, h, sym, cur, d, row, state, now, ts, trigger, validated, 
                     ["position fully sold (portfolio)"], d, ts, trigger, validated, changes)
         conn.execute("DELETE FROM idea_states WHERE mode=? AND horizon=? AND symbol=?", (mode, h, sym))
         cur, prev = None, "NONE"
+    fm = d.get("flow") or {}
+    row = {**row, **{k: fm.get(k) for k in ("brtc", "srtc", "buy_pct", "sell_pct", "unknown_pct", "imbalance",
+                                           "baseline_sessions", "classification_coverage", "quote_coverage")},
+           "flow_method": fm.get("method"), "flow_through": fm.get("through")}
     full = {**row, "decision": state, "action": action, "reasons": reasons, "owned": d["owned"],
             "manual_watch": d["manual"], "data_stale": d["stale"], "stage": d.get("stage"),
             "stage_rank": d.get("stage_rank"), "validated": validated, "mode": mode,

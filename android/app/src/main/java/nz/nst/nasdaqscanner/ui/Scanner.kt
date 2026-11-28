@@ -71,7 +71,7 @@ private fun DailyScanner(vm: AppViewModel) {
     val f by vm.filter.collectAsState()
     var showFilters by remember { mutableStateOf(false) }
     val rows = st.data?.rows?.let { f.apply(it) }
-    PullToRefreshBox(isRefreshing = st.loading && st.data != null, onRefresh = { vm.refreshNow() }) {
+    PullToRefreshBox(isRefreshing = vm.manualRefreshing.collectAsState().value, onRefresh = { vm.refreshNow() }) {
         LazyColumn(Modifier.fillMaxSize(), state = vm.dailyList) {
             item {
                 val run = st.data?.run
@@ -108,7 +108,7 @@ private fun DailyScanner(vm: AppViewModel) {
 @Composable
 private fun IntradayScanner(vm: AppViewModel) {
     val st by vm.intraday.collectAsState()
-    PullToRefreshBox(isRefreshing = st.loading && st.data != null, onRefresh = { vm.refreshNow() }) {
+    PullToRefreshBox(isRefreshing = vm.manualRefreshing.collectAsState().value, onRefresh = { vm.refreshNow() }) {
         LazyColumn(Modifier.fillMaxSize(), state = vm.intradayList) {
             item {
                 Text("Top 10 from the last daily scan (production rule unchanged). 5-min regular-session bars, delayed ≥20 min. " +

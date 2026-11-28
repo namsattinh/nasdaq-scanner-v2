@@ -233,6 +233,15 @@ Hard limits (never waived by this directive):
 - membench (3,500 symbols): daily 105 MB (budget 150), API 80 MB (120), intraday 63 MB.
 - The repo is **public** since 2026-11-28 (owner decision), so Actions minutes are free. Secrets stay in repository secrets.
 
+## Aggressor-side trade counts + simple app (v0.14.0 / Android 0.8.0, 2026-11-29)
+- `scanner/flow.py` + migration 0008 `trade_flow`: per 5-min bucket estimated buy/sell/unknown counts (Lee-Ready
+  and tick rule), stage-2 symbols only, page budgets `FLOW_*`. Covered in `docs/TRADE_CLASSIFICATION.md`.
+- The API start runs `flow.probe` (Alpaca trades/quotes access) and the result shows in status `flow.probe`. The daily worker runs the
+  back-fill, then `flow.study` (kv `flow.study`).
+- WATCH is split into BUY WATCH / SELL WATCH (`idea_states.action`); lists are ranked by BRTC/SRTC; top 5 by default.
+- `/api/app/latest` reads this public repo's GitHub releases (6 h cache), so the update check is right without a deploy.
+- Portfolio covers NASDAQ only and hides sold-out positions.
+
 ## Blockers / owner actions
 - **Still blocked on 2026-11-28 04:59 UTC** (Verify runs 16–18 failed in ~3 s).
 - **2026-11-26 23:36 UTC: GitHub Actions jobs fail within 1–2 s with no log** (Android release run, the master push run and Verify).

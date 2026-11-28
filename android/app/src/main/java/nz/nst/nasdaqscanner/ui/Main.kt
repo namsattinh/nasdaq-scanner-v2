@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -182,6 +183,7 @@ fun MainScreen(vm: AppViewModel) {
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+            BrandBanner(vm)
             DataStatusBar(market.data, conn, countdown, auto)
             when (top) {
                 is Route.Detail -> DetailScreen(vm)
@@ -204,3 +206,19 @@ fun MainScreen(vm: AppViewModel) {
 }
 
 fun agoText(at: Instant?): String = at?.let { "${Duration.between(it, Instant.now()).seconds.coerceAtLeast(0)} s ago" } ?: "never"
+
+
+/** Banner: app name, developer, version and year. Scrolls (marquee) unless turned off or Reduce motion is on. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun BrandBanner(vm: AppViewModel) {
+    val on by vm.marquee.collectAsState()
+    val reduce by vm.reduceMotion.collectAsState()
+    val text = "NASDAQ Scanner  ·  Developed by Johnny_Vu  ·  Version ${nz.nst.nasdaqscanner.BuildConfig.VERSION_NAME}  ·  © 2026  ·  " +
+        "Research aid — delayed data, not financial advice"
+    androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).let {
+                if (on && !reduce) it.basicMarquee(iterations = Int.MAX_VALUE) else it })
+    }
+}

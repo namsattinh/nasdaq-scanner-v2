@@ -99,7 +99,7 @@ fun HoldingsScreen(vm: AppViewModel) {
         }
     }
     val p = st.data
-    PullToRefreshBox(isRefreshing = st.loading && p != null, onRefresh = { vm.refreshNow(); vm.refreshTransactions() }) {
+    PullToRefreshBox(isRefreshing = vm.manualRefreshing.collectAsState().value, onRefresh = { vm.refreshNow(); vm.refreshTransactions() }) {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
                 Compact {

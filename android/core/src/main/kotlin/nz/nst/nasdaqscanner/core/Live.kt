@@ -97,6 +97,15 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.8.0", "2026-11-29", listOf(
+            "Simple Trade Ideas tab: BUY, SELL, HOLD, BUY WATCH and SELL WATCH, top 5 each, one line per stock: symbol, state, price and ×N",
+            "×N = ESTIMATED buyer- (or seller-) initiated trades compared with the same time of day in earlier sessions (trade-by-trade classification with quotes)",
+            "Stock screen: plain answers first (why, how much more buying/selling, what could go wrong, how fresh, proven or not); details under Advanced",
+            "Auto refresh no longer flashes the whole screen: only changed values update",
+            "Scrolling banner with developer, version and year (can be turned off)",
+            "Check for updates works: shows Checking, Up to date or the new version",
+            "Only NASDAQ stocks; sold-out positions are hidden",
+        )),
         Entry("0.7.0", "2026-11-27", listOf(
             "New Trade Ideas tab: BUY (green), SELL (red), HOLD (blue) and WATCH (amber), with Top 3/5/10/20/50/Custom/All, horizon (intraday, 1–20 days) and sort; preferences are remembered",
             "Dynamic states: every stock has exactly one state; WATCH → BUY, BUY → WATCH, BUY → HOLD, HOLD → SELL, SELL → HOLD and closed positions update automatically after each scan, intraday run and portfolio change",

@@ -48,6 +48,16 @@ data class IdeaRow(
     val dataStale: Boolean = false,
     val pendingExit: Int = 0,
     val validated: Boolean = false,
+    // aggressor-side trade counts (backend flow.py, v0.14.0): estimates, not exchange-reported orders
+    val ratio: Double? = null,
+    val ratioKind: String? = null,
+    val brtc: Double? = null,
+    val srtc: Double? = null,
+    val buyPct: Double? = null,
+    val sellPct: Double? = null,
+    val imbalance: Double? = null,
+    val flowMethod: String? = null,
+    val baselineSessions: Int? = null,
 )
 
 @Serializable data class IdeasVersion(val version: Long = 0, val evaluatedAt: String? = null, val trigger: String? = null,
@@ -101,6 +111,8 @@ data class IdeasResponse(
     val sell: List<IdeaRow> = emptyList(),
     val hold: List<IdeaRow> = emptyList(),
     val watch: List<IdeaRow> = emptyList(),
+    val buyWatch: List<IdeaRow> = emptyList(),
+    val sellWatch: List<IdeaRow> = emptyList(),
     val mode: String = "validated",
     val version: Long = 0,
     val evaluatedAt: String? = null,
@@ -160,6 +172,16 @@ data class IdeaDetail(
     val note: String? = null,
     val history: List<Transition> = emptyList(),
     val stateInfo: StateInfoTimes? = null,
+    val flow: FlowMetrics? = null,
+)
+
+/** Estimated buyer/seller-initiated executed trades vs the same time of day in earlier sessions. */
+@Serializable
+data class FlowMetrics(
+    val method: String? = null, val baselineSessions: Int = 0, val trades: Long? = null,
+    val buyTrades: Long? = null, val sellTrades: Long? = null, val rtc: Double? = null, val brtc: Double? = null,
+    val srtc: Double? = null, val buyPct: Double? = null, val sellPct: Double? = null, val unknownPct: Double? = null,
+    val imbalance: Double? = null, val through: String? = null, val note: String = "",
 )
 
 // ---- Portfolio ---------------------------------------------------------------------------------------------
@@ -254,14 +276,32 @@ object Ideas {
     val DECISIONS = listOf("BUY", "SELL", "HOLD", "WATCH")
 
     fun list(r: IdeasResponse, decision: String): List<IdeaRow> = when (decision) {
-        "BUY" -> r.buy; "SELL" -> r.sell; "WATCH" -> r.watch; else -> r.hold
+        "BUY" -> r.buy; "SELL" -> r.sell; "WATCH" -> r.watch; "BUY WATCH" -> r.buyWatch; "SELL WATCH" -> r.sellWatch
+        else -> r.hold
+    }
+
+    /** The five simple groups of the Trade Ideas tab, in display order: (label, colour key, plain explanation). */
+    val GROUPS = listOf(
+        Triple("BUY", "BUY", "Possible new buys: buyers are unusually active and the price is going up."),
+        Triple("SELL", "SELL", "Stocks you own with strong selling pressure: consider selling or reducing."),
+        Triple("HOLD", "HOLD", "Stocks you own that still look healthy: keep them."),
+        Triple("BUY WATCH", "BUY", "Not a buy yet. Keep an eye on these: they may turn into BUY."),
+        Triple("SELL WATCH", "SELL", "Stocks you own with early warning signs: watch them closely."))
+
+    /** "18.2×" — how many times more (estimated) buy or sell trades than normal for this time of day. */
+    fun ratioText(v: Double?): String = v?.let { String.format(java.util.Locale.US, "%.1f×", it) } ?: "—"
+
+    fun ratioCaption(row: IdeaRow): String = when (row.ratioKind) {
+        "buy trades (est.)" -> "buy trades vs normal"
+        "sell trades (est.)" -> "sell trades vs normal"
+        else -> "all trades vs normal"
     }
 
     fun symbol(d: String) = when (d) { "BUY" -> "▲"; "SELL" -> "▼"; "WATCH" -> "◆"; else -> "●" }
 
     /** Exclusive state check (mirrors the backend guarantee): every symbol appears in at most one list. */
     fun isExclusive(r: IdeasResponse): Boolean {
-        val all = (r.buy + r.sell + r.hold + r.watch).map { it.symbol }
+        val all = (r.buy + r.sell + r.hold + r.watch.ifEmpty { r.buyWatch + r.sellWatch }).map { it.symbol }
         return all.size == all.toSet().size
     }
 

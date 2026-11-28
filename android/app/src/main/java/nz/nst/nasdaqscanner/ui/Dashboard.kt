@@ -61,10 +61,9 @@ fun DashboardScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { while (true) { now = Instant.now(); delay(1000) } }
     val rows = setups.data?.rows.orEmpty()
     val loading = ranking.loading || market.loading || setups.loading
-    PullToRefreshBox(isRefreshing = loading && market.data != null, onRefresh = { vm.refreshNow() }) {
+    PullToRefreshBox(isRefreshing = vm.manualRefreshing.collectAsState().value, onRefresh = { vm.refreshNow() }) {
         LazyColumn(Modifier.fillMaxSize(), state = vm.dashboardList) {
             item { MarketCard(vm, now, lastOk) }
-            item { IdeasSummary(vm) }
             item {
                 Compact {
                     Text("Signals: EXPERIMENTAL · NOT VALIDATED", style = MaterialTheme.typography.labelMedium,

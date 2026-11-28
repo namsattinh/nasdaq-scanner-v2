@@ -149,7 +149,8 @@
   }
 
   // ---- Trade Ideas (0.13.0): exclusive BUY / SELL / HOLD / WATCH from the persisted backend states.
-  const SYM = { BUY: "▲", SELL: "▼", HOLD: "●", WATCH: "◆" };
+  const SYM = { BUY: "▲", SELL: "▼", HOLD: "●", WATCH: "◆", "BUY WATCH": "◆", "SELL WATCH": "◆" };
+  const keyOf = (d) => d.toLowerCase().replace(" ", "_");
   let ideasDecision = "BUY", ideasVersion = -1;
   const dec = (d, a) => { const s = document.createElement("span"); s.className = "d-" + d; s.textContent = `${SYM[d] || ""} ${a || d}`; return s; };
   async function loadIdeas() {
@@ -157,11 +158,11 @@
     const r = await api(`/api/ideas?horizon=${$("ideas-h").value}&mode=${mode}&limit=${$("ideas-n").value}`);
     ideasVersion = r.version;
     const chips = $("ideas-chips"); chips.textContent = "";
-    ["BUY", "SELL", "HOLD", "WATCH"].forEach(d => {
-      const b = btn(`${SYM[d]} ${d} ${r.counts[d.toLowerCase()] ?? 0}`, () => { ideasDecision = d; loadIdeas(); });
-      b.className = "d-" + d + (d === ideasDecision ? " active" : ""); chips.appendChild(b);
+    ["BUY", "SELL", "HOLD", "BUY WATCH", "SELL WATCH"].forEach(d => {
+      const b = btn(`${SYM[d]} ${d} ${r.counts[keyOf(d)] ?? 0}`, () => { ideasDecision = d; loadIdeas(); });
+      b.className = "d-" + d.split(" ")[0] + (d === ideasDecision ? " active" : ""); chips.appendChild(b);
     });
-    const v = r.validation.status[ideasDecision.toLowerCase()] || {};
+    const v = r.validation.status[ideasDecision.split(" ").pop().toLowerCase()] || {};
     $("ideas-meta").textContent = `Mode ${r.mode} · validation (${r.horizon}): ${v.verdict || "—"} · last evaluation ${both(r.evaluated_at)} · ` +
       `session ${r.session_date || "—"} ET · est. round trip ${fmtPct(r.costs.round_trip_pct)} (assumed Sharesies fee + FX + slippage)` +
       (r.portfolio.warning ? " · " + r.portfolio.warning : "") + (r.empty_reason ? " · " + r.empty_reason : "");
@@ -170,13 +171,14 @@
       { h: "State", l: 1, f: x => dec(x.decision, x.action), s: x => x.decision },
       { h: "Price", f: x => fmtNum(x.price), s: x => x.price, fk: "price" }, { h: "Change", f: x => arrowPct(x.change_pct), s: x => x.change_pct, fk: "chg" },
       { h: "Strength", f: x => fmtNum(x.decision === "SELL" ? x.bearish : x.bullish, 0), s: x => x.decision === "SELL" ? x.bearish : x.bullish },
-      { h: "Risk", f: x => x.risk_level || "—", s: x => x.risk }, { h: "Rel. trades", f: x => fmtNum(x.relative_trade_count) + "×", s: x => x.relative_trade_count },
+      { h: "×N vs normal", f: x => x.ratio != null ? fmtNum(x.ratio, 1) + "× " + (x.ratio_kind || "") : "—", s: x => x.ratio, fk: "ratio" },
+      { h: "Risk", f: x => x.risk_level || "—", s: x => x.risk },
       { h: "Exp. net", f: x => x.official && x.expected_net_return != null ? arrowPct(x.expected_net_return) : "—", s: x => x.expected_net_return },
       { h: "P/L", f: x => x.unrealised_pct != null ? arrowPct(x.unrealised_pct) : "—", s: x => x.unrealised_pct },
       { h: "Since", f: x => both(x.first_detected), s: x => x.first_detected }, { h: "Data", f: x => both(x.data_through), s: x => x.data_through },
       { h: "Status", l: 1, f: x => [x.official ? "VALIDATED" : "EXPERIMENTAL", x.manual_watch ? "manual" : "", x.data_stale ? "data stale" : "", x.pending_exit ? `weakening ${x.pending_exit}/2` : ""].filter(Boolean).join(" · ") },
       { h: "Reason", l: 1, f: x => x.one_line || "" },
-    ], r[ideasDecision.toLowerCase()] || []);
+    ], r[keyOf(ideasDecision)] || []);
   }
   // Lightweight polling: the lists reload only when the backend's version changes.
   setInterval(async () => {

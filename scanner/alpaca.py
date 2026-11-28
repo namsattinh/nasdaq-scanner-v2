@@ -30,6 +30,10 @@ class RateLimitError(AlpacaError):
     pass
 
 
+class BudgetExceeded(AlpacaError):
+    """Our own request budget for one symbol/run was reached (not an API error)."""
+
+
 class RequestError(AlpacaError):
     def __init__(self, status: int, message: str):
         super().__init__(f"HTTP {status}: {message}")
@@ -116,6 +120,25 @@ class AlpacaClient:
             token = data.get("next_page_token")
             if not token:
                 return out
+            params = {**params, "page_token": token}
+
+    def iter_ticks(self, kind: str, symbol: str, start: str, end: str, limit: int = 10000,
+                   max_pages: int | None = None):
+        """Historical SIP trades (kind="trades") or quotes (kind="quotes") for ONE symbol, oldest first,
+        streamed page by page (bounded memory). Yields raw Alpaca objects. Stops after `max_pages` (budget);
+        the generator's `.truncated` flag is not available, so callers count pages via `requests_made`."""
+        params = {"start": start, "end": end, "feed": self.feed, "limit": limit, "sort": "asc"}
+        pages = 0
+        while True:
+            data = self._get(f"{self.data_url}/v2/stocks/{symbol}/{kind}", params)
+            pages += 1
+            for x in data.get(kind) or []:
+                yield x
+            token = data.get("next_page_token")
+            if not token:
+                return
+            if max_pages is not None and pages >= max_pages:
+                raise BudgetExceeded(f"{kind} for {symbol}: page budget {max_pages} reached")
             params = {**params, "page_token": token}
 
     def get_calendar(self, start: str, end: str) -> list[dict]:

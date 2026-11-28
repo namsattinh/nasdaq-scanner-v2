@@ -102,8 +102,8 @@ def parse_csv(text: str) -> dict:
             problems.append("quantity<=0")
         if row["market"] in NASDAQ_CODES:
             row["market"] = "NASDAQ"
-        elif row["market"] and row["market"] not in US_CODES:
-            problems.append(f"not a US-listed trade (market {row['market']}); only US shares are supported")
+        elif row["market"]:
+            problems.append(f"not NASDAQ (market {row['market']}): ignored")
         if problems:
             out["errors"].append({"line": i, "problems": problems})
             continue
@@ -163,9 +163,10 @@ def rollback_import(conn, import_id: int) -> int:
 def add_transaction(conn, t: dict) -> int:
     cur = conn.execute(
         "INSERT INTO portfolio_transactions(trade_date,symbol,side,quantity,price,currency,fee,fx_rate_nzd_per_usd,"
-        "fx_fee_nzd,source,note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        "fx_fee_nzd,source,note,created_at,market) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (t["trade_date"], t["symbol"], t["side"], t["quantity"], t["price"], t.get("currency", "USD"), t.get("fee", 0.0),
-         t.get("fx_rate_nzd_per_usd"), t.get("fx_fee_nzd", 0.0), "manual", t.get("note", ""), iso(utcnow())))
+         t.get("fx_rate_nzd_per_usd"), t.get("fx_fee_nzd", 0.0), "manual", t.get("note", ""), iso(utcnow()),
+         t.get("market")))
     kv_set(conn, "portfolio.confirmed_at", iso(utcnow()))
     return cur.lastrowid
 
@@ -179,7 +180,7 @@ def _last_prices(conn, symbols: list[str]) -> dict:
     return out
 
 
-def positions(conn, now: datetime | None = None) -> dict:
+def positions(conn, now: datetime | None = None, include_closed: bool = False) -> dict:
     """Average-cost positions with realised/unrealised P/L, fees and FX costs. Never infers missing holdings."""
     now = now or utcnow()
     tx = conn.execute("SELECT * FROM portfolio_transactions ORDER BY trade_date, id").fetchall()
@@ -215,6 +216,8 @@ def positions(conn, now: datetime | None = None) -> dict:
     rows = []
     tot = {"market_value": 0.0, "cost": 0.0, "unrealised": 0.0, "realised": 0.0, "fees": 0.0, "fx_fees_nzd": 0.0}
     for s, p in sorted(pos.items()):
+        if p["market"] not in (None, "NASDAQ"):
+            continue                    # owner decision 2026-11-29: non-NASDAQ holdings are ignored entirely
         lp = prices.get(s)
         mv = p["shares"] * lp["price"] if (lp and p["shares"] > EPS) else None
         unreal = (mv - p["cost"]) if mv is not None else None
@@ -238,6 +241,8 @@ def positions(conn, now: datetime | None = None) -> dict:
     confirmed = kv_get(conn, "portfolio.confirmed_at")
     age = (now - parse_iso(confirmed)).days if confirmed else None
     stale = confirmed is None or age > STALE_DAYS
+    if not include_closed:
+        rows = [r for r in rows if r["held"]]     # sold-out positions are hidden (history kept for cost basis/dedupe)
     return {"positions": rows, "held_symbols": [r["symbol"] for r in rows if r["held"]], "totals": tot,
             "problems": problems, "confirmed_at": confirmed, "age_days": age, "stale": stale,
             "note": ("Average-cost method, trade currency USD. Current NZD value needs a live USD/NZD rate, which is not "

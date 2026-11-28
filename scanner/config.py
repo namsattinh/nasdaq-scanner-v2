@@ -62,6 +62,12 @@ class Settings:
     intraday_top_n: int = field(default_factory=lambda: min(_int("INTRADAY_TOP_N", 10), 10))
     intraday_cadence_minutes: int = field(default_factory=lambda: _int("INTRADAY_CADENCE_MINUTES", 15))
     daily_cap_days: int = 365
+    # Trade classification (v0.14.0, docs/TRADE_CLASSIFICATION.md): Stage-2 trades/quotes budgets in API pages.
+    flow_enabled: bool = field(default_factory=lambda: _bool("FLOW_ENABLED", True))
+    flow_top_n: int = field(default_factory=lambda: _int("FLOW_TOP_N", 30))
+    flow_live_pages: int = field(default_factory=lambda: _int("FLOW_LIVE_PAGES", 300))
+    flow_daily_pages: int = field(default_factory=lambda: _int("FLOW_DAILY_PAGES", 1500))
+    flow_backfill_sessions: int = field(default_factory=lambda: _int("FLOW_BACKFILL_SESSIONS", 20))
     intraday_cap_days: int = 60
     intraday_initial_days: int = 45
     overlap_days: int = 3

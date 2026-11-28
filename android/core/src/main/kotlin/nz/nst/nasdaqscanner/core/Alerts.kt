@@ -35,9 +35,10 @@ data class AlertSettings(
             "watch_to_buy" to "WATCH → BUY", "new_buy" to "New BUY opportunity", "buy_to_watch" to "BUY → WATCH",
             "hold_to_sell" to "HOLD → SELL", "holding_risk" to "Significant holding risk", "sell_to_hold" to "SELL → HOLD",
             "buy_to_hold" to "BUY → HOLD (after purchase)", "invalidated" to "Signal invalidated",
-            "position_closed" to "Position closed", "strength_change" to "Significant strength change")
+            "position_closed" to "Position closed", "strength_change" to "Significant strength change",
+            "sell_watch" to "HOLD → SELL WATCH")
         val IDEA_DEFAULT = setOf("watch_to_buy", "new_buy", "buy_to_watch", "hold_to_sell", "holding_risk", "sell_to_hold",
-            "invalidated")
+            "invalidated", "sell_watch")
     }
 }
 
