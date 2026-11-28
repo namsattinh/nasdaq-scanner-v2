@@ -6,7 +6,9 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from scanner import decisions, portfolio
+from datetime import datetime, timedelta, timezone
+
+from scanner import decisions, ideas_state, portfolio
 from scanner.api import create_app
 from scanner.db import iso, utcnow
 from tests.conftest import seed_symbols
@@ -95,11 +97,15 @@ def test_buy_rule_requires_quality_and_excludes_chase():
 
 
 def test_early_watch_needs_trade_count_evidence():
-    sc = {"bullish": 40, "bearish": 20, "risk": 10, "coverage": 1.0}
+    sc = {"bullish": 48, "bearish": 20, "risk": 10, "coverage": 1.0}
     e = decisions.buy_rule("EARLY WATCH", {}, sc, SIG_OK)
     assert e["stage"] == "early" and e["trade_count_evidence"] and "executed trades" in e["why"][0]
     assert decisions.buy_rule("EARLY WATCH", {}, sc, SIG_OK | {"relative_trade_count": 1.0}) is None
     assert decisions.buy_rule("EARLY WATCH", {}, sc, SIG_OK | {"relative_trade_count": None, "trade_count_accel": None}) is None
+    # trade activity alone is never enough: weak bullish evidence, a falling session or selling pressure veto it
+    assert decisions.buy_rule("EARLY WATCH", {}, sc | {"bullish": 40}, SIG_OK) is None
+    assert decisions.buy_rule("EARLY WATCH", {}, sc, SIG_OK | {"change_pct": -0.02}) is None
+    assert decisions.buy_rule("EARLY WATCH", {}, sc, SIG_OK | {"close_location": -0.6}) is None
 
 
 def test_sell_subtypes_and_hold_needs_evidence():
@@ -124,7 +130,10 @@ def test_round_trip_cost_cap():
 
 # ---- ideas with gating --------------------------------------------------------------------------------------
 
-def _state(conn, sym, state, scores, flags=None, feats=None, session="2026-11-20"):
+SESSION = (utcnow() - timedelta(days=1)).date().isoformat()     # recent synthetic session (data not stale)
+
+
+def _state(conn, sym, state, scores, flags=None, feats=None, session=SESSION):
     det = {"state": {"state": state, "supporting": ["s"], "contradicting": [], "risks": [], "invalidation": "x",
                      "invalidation_level": None, "unavailable_data": []}, "scores": scores, "flags": flags or {}}
     conn.execute("INSERT INTO signal_states(session_date,symbol,setup_version,state,since,age,bullish,bearish,risk,"
@@ -159,11 +168,19 @@ def _seed_ideas(conn):
         portfolio.add_transaction(conn, {"trade_date": "2026-11-01", "symbol": s, "side": "BUY", "quantity": 1, "price": 40})
 
 
+NOW = datetime.fromisoformat(SESSION + "T23:00:00+00:00")      # shortly after the synthetic session close
+
+
+def _ev(conn, now=NOW):
+    return ideas_state.evaluate(conn, now)
+
+
 def test_ideas_unvalidated_are_shadow_only(conn):
     _seed_ideas(conn)
+    _ev(conn)
     r = decisions.ideas(conn, horizon="5")
-    assert r["buy"] == r["sell"] == r["hold"] == []
-    assert r["shadow_counts"] == {"buy": 1, "sell": 1, "hold": 1}
+    assert r["buy"] == r["sell"] == r["hold"] == r["watch"] == []
+    assert r["shadow_counts"] == {"buy": 1, "sell": 1, "hold": 1, "watch": 1}       # BBB (chase risk) -> WATCH
     opts = {o["key"]: o for o in r["sort_options"]["buy"]}
     assert not opts["expected_net"]["enabled"] and opts["expected_net"]["reason"] and opts["strength"]["enabled"]
     sh = decisions.ideas(conn, horizon="5", include_shadow=True)
@@ -176,6 +193,7 @@ def test_ideas_unvalidated_are_shadow_only(conn):
 def test_ideas_validated_become_official_with_net_return(conn):
     _seed_ideas(conn)
     _validated_backtest(conn, "buy", "5", 0.01)
+    _ev(conn)
     r = decisions.ideas(conn, horizon="5")
     assert [x["symbol"] for x in r["buy"]] == ["AAA"] and r["buy"][0]["official"]
     assert r["buy"][0]["expected_net_return"] == pytest.approx(0.02 - r["costs"]["round_trip_pct"])
@@ -186,18 +204,21 @@ def test_ideas_validated_become_official_with_net_return(conn):
 def test_wrong_direction_is_not_validated(conn):
     _seed_ideas(conn)
     _validated_backtest(conn, "buy", "5", -0.01)
+    _ev(conn)
     assert decisions.ideas(conn, horizon="5")["buy"] == []
 
 
 def test_stale_portfolio_pauses_sell_hold(conn):
     _seed_ideas(conn)
     conn.execute("UPDATE kv SET value='2020-01-01T00:00:00Z' WHERE key='portfolio.confirmed_at'")
+    _ev(conn)
     r = decisions.ideas(conn, include_shadow=True)
     assert r["sell"] == r["hold"] == [] and r["portfolio"]["warning"]
 
 
 def test_idea_detail_plain_language_and_no_unvalidated_potential(conn):
     _seed_ideas(conn)
+    _ev(conn)
     d = decisions.idea_detail(conn, "AAA")
     assert d["decision"] == "BUY" and d["official"] is False
     assert "not validated" in d["plain"]["potential"]
@@ -222,28 +243,6 @@ def test_api_portfolio_and_ideas(settings, conn):
     j = c.get("/api/ideas?horizon=3&include_shadow=true&limit=0", headers=H).json()
     assert j["horizon"] == "3" and j["shadow_counts"]["buy"] == 1
     assert c.get("/api/ideas?horizon=7", headers=H).status_code == 422
-
-
-def test_idea_alerts_only_for_validated_transitions(conn):
-    from datetime import date, datetime, timezone
-    from scanner.scan import write_idea_alerts
-    _seed_ideas(conn)
-    now = datetime(2026, 11, 20, 22, 0, tzinfo=timezone.utc)
-    close = datetime(2026, 11, 20, 21, 0, tzinfo=timezone.utc)
-    assert write_idea_alerts(conn, date(2026, 11, 20), now, close, "synthetic") == 0      # shadow: no alerts
-    _validated_backtest(conn, "buy", "5", 0.01)
-    assert write_idea_alerts(conn, date(2026, 11, 20), now, close, "synthetic") == 1
-    assert write_idea_alerts(conn, date(2026, 11, 20), now, close, "synthetic") == 0      # no transition: no repeat
-    a = conn.execute("SELECT kind, symbol, details_json FROM alerts").fetchall()
-    assert [(x[0], x[1]) for x in a] == [("idea", "AAA")] and json.loads(a[0][2])["validated"] is True
-
-
-def test_sharesies_holdings_summary_is_recognised_not_imported(conn):
-    hdr = ("Date,NZD Wallet (NZD),USD Wallet (USD),AUD Wallet (AUD),Wallets total (NZD),Save total (NZD),"
-           "NZ Investments (NZD),AU Investments (AUD),US Investments (USD),Investments total (NZD),FIF cost (NZD)\n")
-    r = portfolio.import_csv(conn, hdr + "2026-01-01,1,1,1,1,0,0,1,100,101,100\n", dry_run=False)
-    assert r["report_type"] == "sharesies_holdings_summary" and r["hint"] and r["added"] == 0
-    assert portfolio.positions(conn)["positions"] == []
 
 
 SHARESIES_TX = """Trade ID,Trade date,Instrument code,Instrument name,Market code,Quantity,Price,Transaction type,Currency,Amount,Transaction fee,Transaction method,Portfolio,Initiated by

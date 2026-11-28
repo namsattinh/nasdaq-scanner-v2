@@ -45,7 +45,7 @@ from .db import iso, utcnow
 from .market_calendar import MarketCalendar
 from .scan import is_candidate, is_eligible, metrics_for_session
 
-ENGINE_VERSION = "5"   # v5: + decision:buy/sell/hold flags (d1) and trade-count flags. v4: + R2 experimental flags/states (early:*, state:*). v3: session-clustered validation (NW t, BH-FDR, verdicts), QQQ, cost/spread sensitivity,
+ENGINE_VERSION = "6"   # v6: + live state-machine replay (state_transitions: WATCH->BUY conversion, lead time, flips, BUY->SELL). v5: + decision:buy/sell/hold flags (d1) and trade-count flags. v4: + R2 experimental flags/states (early:*, state:*). v3: session-clustered validation (NW t, BH-FDR, verdicts), QQQ, cost/spread sensitivity,
                       #     rolling walk-forward, split detection with dollar-volume check. v2: long-only strategy
 HOLDING_PERIODS = (1, 2, 3, 5, 10, 20)
 SPLIT_JUMP = 0.45                      # |open/prev_close - 1| above this inside a window = likely corporate action
@@ -345,6 +345,99 @@ class _State:
     # flag -> horizon -> session -> [sum net, n]: per-session means for session-clustered statistics
     session_flag: dict = field(default_factory=dict)
     symbols: int = 0
+    trans: dict = field(default_factory=dict)            # state-machine study counters (v6)
+
+
+class _Sim:
+    """Per-symbol replay of the LIVE state machine (ideas_state.owned_step / unowned_step), one step per
+    session, point-in-time. A BUY is assumed bought at the next open and then evaluated as a holding until the
+    first SELL (any SELL subtype = full exit in this study)."""
+    __slots__ = ("state", "pending", "held", "entry", "entry_i", "watch_i", "buy_i", "hist")
+
+    def __init__(self):
+        self.state, self.pending, self.held, self.entry = "NONE", 0, False, None
+        self.entry_i = self.watch_i = self.buy_i = None
+        self.hist: list = []
+
+
+def _tc(st: _State, key: str, v: float = 1.0) -> None:
+    st.trans[key] = st.trans.get(key, 0) + v
+
+
+def _sim_step(st: _State, sim: _Sim, i: int, m: dict, out: dict, cost: float) -> None:
+    from .ideas_state import owned_step, unowned_step
+    su = m.get("setup") or {}
+    fl, sc = su.get("flags") or {}, su.get("scores") or {}
+    stt = (su.get("state") or {}).get("state")
+    f = {**(m.get("signals") or {}), **{k: m.get(k) for k in ("close_location", "change_pct", "cmf20", "mfi14", "rvol")}}
+    prev = sim.state
+    if sim.held:
+        upct = (m["price"] / sim.entry - 1) if (sim.entry and m.get("price")) else None
+        r = owned_step("NONE" if prev not in ("HOLD", "SELL") else prev, sim.pending, True, stt, fl, sc, f, upct)
+        new = r["state"] or "HELD-NE"            # held, not evaluable
+    else:
+        r = unowned_step(prev if prev in ("BUY", "WATCH") else "NONE", sim.pending, True, stt, fl, sc, f)
+        new = r["state"] or "NONE"
+    sim.pending = r.get("pending", 0)
+    o10 = out.get(10)
+    if o10 is not None and o10[0] >= 0.10:                     # big forward mover: was it flagged beforehand?
+        _tc(st, "big_movers")
+        if prev in ("BUY", "WATCH") or new in ("BUY", "WATCH"):
+            _tc(st, "big_movers_flagged")
+    if new != prev:
+        _tc(st, f"n:{prev}>{new}")
+        for h, o in out.items():
+            if o is not None:
+                _add(st.groups, f"transition:{prev}>{new}", h, o)
+        if len(sim.hist) >= 2 and sim.hist[-2][1] == new and i - sim.hist[-2][0] <= 3:
+            _tc(st, "flips_within_3")                           # A -> B -> A within 3 sessions
+        sim.hist = (sim.hist + [(i, new)])[-3:]
+        if new == "WATCH" and prev == "NONE":
+            sim.watch_i = i; _tc(st, "watch_entries")
+        if new == "BUY":
+            _tc(st, "buy_entries")
+            if prev == "WATCH" and sim.watch_i is not None:
+                _tc(st, "watch_to_buy"); _tc(st, "watch_to_buy_lead_sessions", i - sim.watch_i)
+            sim.buy_i = i
+            if out.get(1) is not None:                         # bought at the next open
+                sim.held, sim.entry, sim.entry_i = True, m["price"], i
+                _tc(st, "positions_opened")
+                if out.get(20) is not None:
+                    _tc(st, "buy_hold20_sum", out[20][0]); _tc(st, "buy_hold20_n")
+        if prev == "BUY" and new in ("WATCH", "NONE") and sim.buy_i is not None and i - sim.buy_i <= 5:
+            _tc(st, "buy_short_lived")
+        if new == "SELL" and sim.held:
+            ret = (m["price"] / sim.entry - 1) - cost if sim.entry else None
+            if ret is not None:
+                _tc(st, "positions_closed"); _tc(st, "exit_ret_sum", ret); _tc(st, "exit_wins", ret > 0)
+                _tc(st, "exit_hold_sessions", i - sim.entry_i)
+            sim.held, sim.entry = False, None
+            new = "NONE"
+    sim.state = new
+
+
+def _transition_report(st: _State) -> dict:
+    t = st.trans
+    g = {k[11:]: {str(h): s.summary() for h, s in hs.items() if h in (1, 5, 10, 20)}
+         for k, hs in st.groups.items() if k.startswith("transition:")}
+    div = lambda a, b: round(t.get(a, 0) / t[b], 4) if t.get(b) else None
+    return {
+        "note": ("Replay of the live state machine (ideas_state, strategy s1) per symbol, point-in-time. Forward "
+                 "returns are net of the configured round-trip cost from the next open after the transition. "
+                 "Technical transitions are not evidence of investment value; read the verdicts in `validation`."),
+        "counts": {k[2:]: v for k, v in t.items() if k.startswith("n:")},
+        "watch_entries": t.get("watch_entries", 0), "watch_to_buy_conversion": div("watch_to_buy", "watch_entries"),
+        "watch_to_buy_mean_lead_sessions": div("watch_to_buy_lead_sessions", "watch_to_buy"),
+        "buy_entries": t.get("buy_entries", 0), "buy_short_lived_rate": div("buy_short_lived", "buy_entries"),
+        "flip_rate_per_transition": round(t.get("flips_within_3", 0) / max(sum(v for k, v in t.items() if k.startswith("n:")), 1), 4),
+        "big_movers_10d": t.get("big_movers", 0), "big_movers_flagged_rate": div("big_movers_flagged", "big_movers"),
+        "positions": {"opened": t.get("positions_opened", 0), "closed_by_sell": t.get("positions_closed", 0),
+                      "mean_net_return_buy_to_sell": div("exit_ret_sum", "positions_closed"),
+                      "win_rate_buy_to_sell": div("exit_wins", "positions_closed"),
+                      "mean_sessions_held": div("exit_hold_sessions", "positions_closed"),
+                      "mean_net_return_buy_and_hold_20": div("buy_hold20_sum", "buy_hold20_n")},
+        "forward_returns_after_transition": g,
+    }
 
 
 def _add(groups: dict, name: str, h: int, o: tuple) -> None:
@@ -392,6 +485,7 @@ def run_backtest(conn: sqlite3.Connection, cal: MarketCalendar, settings, cfg: B
             continue
         bars = {r["session_date"]: r for r in rows}
         st.symbols += 1
+        sim = _Sim()
         for i in sig_idx:
             sess = sessions[i]
             if sess not in bars:
@@ -437,6 +531,7 @@ def run_backtest(conn: sqlite3.Connection, cal: MarketCalendar, settings, cfg: B
                 for dim, lab in dims.items():
                     if lab is not None:
                         _add(st.groups, f"{dim}:{lab}", h, o)
+            _sim_step(st, sim, i, m, out, cost)
             # Strategy universe: LONG only, so only candidates whose signal-day move was UP (engine v2).
             # Down-move candidates stay in the signal evaluation, where both directions are reported.
             if m["candidate"] and (m.get("change_pct") or 0) > 0:
@@ -461,6 +556,7 @@ def run_backtest(conn: sqlite3.Connection, cal: MarketCalendar, settings, cfg: B
         "SELECT session_date, open, close FROM bars WHERE symbol=? AND timeframe='1Day'", (BENCHMARK_SYMBOL,))}
     report = _report(st, cfg, sessions, sig_idx)
     report["validation"] = _validation(st, cfg, sessions, sig_idx, qqq)
+    report["state_transitions"] = _transition_report(st)
     if checkpoint_path:
         Path(checkpoint_path).unlink(missing_ok=True)
     return report
@@ -481,7 +577,7 @@ def _save_checkpoint(path: str, key: str, st: _State) -> None:
     tmp = path + ".tmp"
     d = {"done_symbols": st.done_symbols, "session_market": st.session_market, "session_bench": st.session_bench,
          "candidate_events": st.candidate_events, "counts": st.counts, "symbols": st.symbols,
-         "session_flag": st.session_flag,
+         "session_flag": st.session_flag, "trans": st.trans,
          "sample_idx": _b64(st.sample_idx),
          "sample_feat": {k: _b64(a) for k, a in st.sample_feat.items()},
          "sample_ret": {k: _b64(a) for k, a in st.sample_ret.items()}}
@@ -494,7 +590,8 @@ def _save_checkpoint(path: str, key: str, st: _State) -> None:
 def _load_state(d: dict) -> _State:
     st = _State(done_symbols=d["done_symbols"], session_market=d["session_market"], session_bench=d["session_bench"],
                 candidate_events=[(e[0], e[1], e[2], tuple(e[3])) for e in d["candidate_events"]],
-                counts=d["counts"], symbols=d["symbols"], session_flag=d.get("session_flag", {}))
+                counts=d["counts"], symbols=d["symbols"], session_flag=d.get("session_flag", {}),
+                trans=d.get("trans", {}))
     st.sample_idx = _unb64("H", d["sample_idx"])
     st.sample_feat = {k: _unb64("f", v) for k, v in d["sample_feat"].items()}
     st.sample_ret = {k: _unb64("f", v) for k, v in d["sample_ret"].items()}
@@ -618,7 +715,7 @@ def _report(st: _State, cfg: BacktestConfig, sessions: list[str], sig_idx: list[
                 s["excess_vs_all_eligible"] = round(s["mean_net"] - b["mean_net"], 6)
     dims = {}
     for k, v in st.groups.items():
-        if ":" in k and not k.startswith("signal:"):
+        if ":" in k and not k.startswith(("signal:", "transition:")):
             d, lab = k.split(":", 1)
             dims.setdefault(d, {})[lab] = {str(h): s.summary() for h, s in v.items()}
     pairs = {k: v for k, v in table(st.pairs, MIN_GROUP_N).items()}

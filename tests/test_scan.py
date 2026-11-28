@@ -39,7 +39,9 @@ def test_daily_candidates_vs_eligibility(conn, cal, settings):
     # DOWN rvol ~6.67 > HOT 5 -> rank 1
     assert rows["DOWN"]["rank"] == 1 and rows["HOT"]["rank"] == 2
     assert out["top"] == ["DOWN", "HOT"]
-    assert [r[0] for r in conn.execute("SELECT symbol FROM intraday_state ORDER BY rank")] == ["DOWN", "HOT"]
+    tracked = conn.execute("SELECT symbol, reason FROM intraday_state ORDER BY rank").fetchall()
+    assert [r[0] for r in tracked][:2] == ["DOWN", "HOT"]                     # daily top-N first
+    assert all(r[1] in ("holding", "BUY idea") for r in tracked[2:])          # then holdings / BUY ideas
     run = conn.execute("SELECT realtime, feed FROM scan_runs WHERE run_id='daily-2025-11-26'").fetchone()
     assert run["realtime"] == 0 and run["feed"] == "sip"
 

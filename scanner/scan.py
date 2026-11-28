@@ -7,7 +7,7 @@ from itertools import groupby
 from datetime import date, datetime, timedelta
 
 from . import indicators as ind
-from . import setups
+from . import ideas_state, setups
 from . import signals as sig
 from .collector import completed_end
 from .db import iso, kv_get, kv_set, parse_iso, transaction
@@ -147,12 +147,18 @@ def run_daily_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, now:
                                                 "price": m["price"], "volume": m["volume"]})
         stats["features_written"] = write_daily_features(conn, metrics, d.isoformat(), iso(now), iso(sess.close_utc))
         stats["states"] = write_signal_states(conn, cal, metrics, d, now, sess.close_utc)
-        stats["idea_alerts"] = write_idea_alerts(conn, d, now, sess.close_utc, feeds[0])
-        # Intraday top-N (<=10) selection for the next session.
+        stats["ideas"] = ideas_state.evaluate(conn, now, trigger="scan", in_transaction=True)
+        # Intraday monitoring for the next session: top-N (<=10) daily candidates, then holdings and BUY ideas
+        # (prioritised; bounded by ideas_state.MAX_EXTRA_INTRADAY).
         conn.execute("DELETE FROM intraday_state")
+        chosen = []
         for m in cands[: settings.intraday_top_n]:
+            chosen.append((m["symbol"], "daily candidate rank"))
+        have = {c[0] for c in chosen}
+        chosen += [(s_, why) for s_, why in ideas_state.extra_intraday_symbols(conn) if s_ not in have]
+        for i, (sym_, why) in enumerate(chosen, 1):
             conn.execute("INSERT INTO intraday_state(symbol,rank,session_date,selected_at,reason) VALUES(?,?,?,?,?)",
-                         (m["symbol"], m["rank"], d.isoformat(), iso(now), "daily candidate rank"))
+                         (sym_, i, d.isoformat(), iso(now), why))
     return {"run_id": run_id, "session_date": d.isoformat(), **stats,
             "top": [m["symbol"] for m in cands[: settings.intraday_top_n]]}
 
@@ -255,26 +261,6 @@ def alert_quality(price: float | None, volume: int | None) -> str:
     if volume is not None and volume < 5000:
         return "low_liquidity"
     return "normal"
-
-
-def write_idea_alerts(conn, d: date, now: datetime, close_utc, feed: str, horizon: str = "5") -> int:
-    """'idea' alert only when an OFFICIAL (validated) BUY/SELL/HOLD idea appears or changes action.
-    Shadow ideas never alert. One alert per symbol per session at most (dedupe key) and only on a transition."""
-    from .decisions import ideas
-    r = ideas(conn, horizon=horizon, limit=None)
-    prev = json.loads(kv_get(conn, "ideas.official_prev") or "{}")
-    cur, n = {}, 0
-    for dec in ("buy", "sell", "hold"):
-        for x in r[dec]:
-            label = x["decision"] + (f":{x['action']}" if x.get("action") else "")
-            cur[x["symbol"]] = label
-            if prev.get(x["symbol"]) != label:
-                n += insert_alert(conn, now, x["symbol"], "idea", d.isoformat(), iso(close_utc), x.get("bullish"),
-                                  feed, {"decision": x["decision"], "action": x.get("action"), "previous": prev.get(x["symbol"]),
-                                          "horizon": horizon, "reason": x["one_line"], "price": x.get("price"),
-                                          "validated": True})
-    kv_set(conn, "ideas.official_prev", json.dumps(cur, sort_keys=True))
-    return n
 
 
 def insert_alert(conn, now: datetime, symbol: str, kind: str, session_date: str, bar_ts: str,
@@ -445,8 +431,10 @@ def run_intraday_scan(conn: sqlite3.Connection, cal: MarketCalendar, settings, n
                                        m["rvol_slot"], m["feed"], details, suppressed=bool(prev))
         for sym, ts in checkpoints.items():
             kv_set(conn, f"intraday.last_eval.{sym}", ts)
+    # Re-evaluate Trade Ideas with the new delayed intraday prices (intraday invalidation, freshness/expiry).
+    ev = ideas_state.evaluate(conn, now, trigger="intraday")
     return {"run_id": run_id, "tracked": len(tracked), "with_data": len(results),
-            "bars_evaluated": len(evaluations), "new_alerts": new_alerts}
+            "bars_evaluated": len(evaluations), "new_alerts": new_alerts, "idea_transitions": ev["transitions"]}
 
 
 def cal_tz():

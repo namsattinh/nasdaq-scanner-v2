@@ -115,23 +115,49 @@ def parse_csv(text: str) -> dict:
 
 
 def import_csv(conn, text: str, dry_run: bool = True) -> dict:
+    """Preview (dry_run) or import. An import is one batch in `portfolio_imports` (history, rollback);
+    re-uploading the full Sharesies history only adds trades whose Trade ID is new."""
     p = parse_csv(text)
     added = dupes = 0
-    if not dry_run and not p["missing_required"]:
+    import_id = None
+    known = {r[0] for r in conn.execute("SELECT external_id FROM portfolio_transactions WHERE external_id IS NOT NULL")}
+    new_rows = sum(1 for r in p["rows"] if "csv:" + r["order_id"] not in known)
+    if not dry_run and not p["missing_required"] and p["rows"]:
+        cur = conn.execute(
+            "INSERT INTO portfolio_imports(created_at,file_sha256,report_type,rows_parsed,rows_added,duplicates,skipped) "
+            "VALUES(?,?,?,?,?,?,?)", (iso(utcnow()), hashlib.sha256(text.encode()).hexdigest(), p["report_type"],
+                                      len(p["rows"]), new_rows, len(p["rows"]) - new_rows, len(p["errors"])))
+        import_id = cur.lastrowid
         for r in p["rows"]:
             cur = conn.execute(
                 "INSERT OR IGNORE INTO portfolio_transactions(trade_date,symbol,side,quantity,price,currency,fee,"
-                "fx_rate_nzd_per_usd,fx_fee_nzd,source,external_id,note,created_at,market) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "fx_rate_nzd_per_usd,fx_fee_nzd,source,external_id,note,created_at,market,import_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (r["trade_date"], r["symbol"], r["side"], r["quantity"], r["price"], r["currency"], r["fee"],
                  r["fx_rate_nzd_per_usd"], r["fx_fee_nzd"], "csv", "csv:" + r["order_id"], "", iso(utcnow()),
-                 r["market"] or None))
+                 r["market"] or None, import_id))
             added += cur.rowcount
             dupes += 1 - cur.rowcount
-        if added:
-            kv_set(conn, "portfolio.confirmed_at", iso(utcnow()))
+        kv_set(conn, "portfolio.confirmed_at", iso(utcnow()))     # a (re-)upload also confirms the holdings
     return {**{k: p[k] for k in ("mapping", "unmapped_columns", "missing_required", "errors", "report_type", "hint")},
             "parsed": len(p["rows"]), "added": added, "duplicates_skipped": dupes, "dry_run": dry_run,
+            "import_id": import_id,
+            "new_in_file": new_rows,
             "preview": p["rows"][:20]}
+
+
+def imports(conn) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM portfolio_imports ORDER BY id DESC LIMIT 50")]
+
+
+def rollback_import(conn, import_id: int) -> int:
+    """Removes exactly the transactions added by one import batch (safe undo). Returns the number removed."""
+    row = conn.execute("SELECT rolled_back_at FROM portfolio_imports WHERE id=?", (import_id,)).fetchone()
+    if row is None or row[0]:
+        return -1
+    n = conn.execute("DELETE FROM portfolio_transactions WHERE import_id=?", (import_id,)).rowcount
+    conn.execute("UPDATE portfolio_imports SET rolled_back_at=? WHERE id=?", (iso(utcnow()), import_id))
+    return n
 
 
 def add_transaction(conn, t: dict) -> int:

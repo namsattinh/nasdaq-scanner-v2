@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 import os
 
+from .db import kv_get
+
 DECISION_VERSION = "d1"
 HORIZONS = ("intraday", "1", "3", "5", "10", "20")
 SORTS = ("risk_adjusted", "expected_net", "strength", "lowest_risk", "win_rate", "earliest", "rel_trade_count")
@@ -67,8 +69,13 @@ def buy_rule(state: str | None, flags: dict, scores: dict, sig: dict) -> dict | 
     if b["dv"] is None or b["dv"] < 5e6 or (b["bear"] is not None and b["bull"] < b["bear"] + 10):
         return None
     tc_ok = (b["rtc"] is not None and b["rtc"] >= 1.5) or (b["tca"] is not None and b["tca"] >= 1.5)
-    if state == "EARLY WATCH" and not tc_ok:
-        return None                  # early watch needs unusual executed-trade activity to become a BUY idea
+    # Direction / price reaction: trade activity alone is never a BUY. Selling pressure (close in the lower part of
+    # the range) or a falling session vetoes the entry.
+    cl, ch = sig.get("close_location"), sig.get("change_pct")
+    if cl is not None and cl < -0.3:
+        return None
+    if state == "EARLY WATCH" and (not tc_ok or b["bull"] < 45 or (ch is not None and ch < 0)):
+        return None                  # early watch needs unusual executed trades WITH bullish evidence and price reaction
     if state != "EARLY WATCH" and b["bull"] < 50:
         return None
     why = []
@@ -110,29 +117,89 @@ def hold_rule(state: str | None, flags: dict, scores: dict, sig: dict) -> dict |
     return None
 
 
+# ---- hysteresis rules (docs/SIGNAL_STATE_MANAGEMENT.md): entry is stricter than staying in a state -------------
+INVALIDATING_STATES = ("FAILED SETUP", "BEARISH SETUP", "AVOID", "INSUFFICIENT DATA")
+WATCH_STATES = BUY_STATES + ("CHASE RISK",)
+
+
+def invalidated(state: str | None, flags: dict, scores: dict, sig: dict) -> str | None:
+    """Hard invalidation: exit BUY/WATCH immediately (no persistence window). Returns the reason or None."""
+    if state in INVALIDATING_STATES:
+        return f"research state {state}"
+    if (scores.get("coverage") or 0) < 0.6:
+        return "data coverage below 60 %"
+    if (scores.get("risk") or 0) >= 60:
+        return f"risk score {scores['risk']:.0f} >= 60"
+    return None
+
+
+def buy_keep(state: str | None, flags: dict, scores: dict, sig: dict) -> bool:
+    """Exit threshold for an existing BUY (looser than buy_rule): bullish >= 45, >= bearish + 5, risk < 45,
+    avg $-volume >= $5M, not stretched (chase risk turns a BUY into WATCH)."""
+    bull, bear, risk = scores.get("bullish"), scores.get("bearish") or 0, scores.get("risk") or 0
+    dv = sig.get("avg20_dollar_volume")
+    if bull is None or invalidated(state, flags, scores, sig) or flags.get("chase_risk") or sig.get("overextended_up"):
+        return False
+    return bull >= 45 and bull >= bear + 5 and risk < 45 and dv is not None and dv >= 5e6
+
+
+def watch_rule(state: str | None, flags: dict, scores: dict, sig: dict) -> dict | None:
+    """Potential but not (yet) a BUY: a constructive research state, bullish >= 40, risk < 60, coverage >= 0.6,
+    avg $-volume >= $1M. Chase risk is a WATCH (wait for a pullback), never a BUY."""
+    bull, dv = scores.get("bullish"), sig.get("avg20_dollar_volume")
+    if state not in WATCH_STATES or bull is None or bull < 40 or invalidated(state, flags, scores, sig):
+        return None
+    if dv is None or dv < 1e6:
+        return None
+    why = [f"research state {state}"]
+    if state == "CHASE RISK" or flags.get("chase_risk"):
+        why.append("stretched: wait for consolidation before any entry")
+    rtc = sig.get("relative_trade_count")
+    if rtc is not None and rtc >= 1.5:
+        why.append(f"executed trades {rtc:.1f}x normal (activity alone is not a BUY)")
+    return {"why": why}
+
+
+def hold_keep(state: str | None, flags: dict, scores: dict, sig: dict) -> bool:
+    """Exit threshold for an existing HOLD (looser than hold_rule): bullish >= 45 and not clearly below trend."""
+    bull = scores.get("bullish")
+    return (bull is not None and bull >= 45 and (sig.get("trend_vs_sma20") or 0) > -0.02
+            and (scores.get("coverage") or 0) >= 0.6)
+
+
 def backtest_flags(m: dict) -> list[str]:
     """Holdings-independent decision flags for the backtest (decision:buy / sell / hold conditions)."""
     su = m.get("setup") or {}
     st = (su.get("state") or {}).get("state")
-    fl, sc, sig = su.get("flags") or {}, su.get("scores") or {}, m.get("signals") or {}
+    fl, sc = su.get("flags") or {}, su.get("scores") or {}
+    sig = {**(m.get("signals") or {}), **{k: m.get(k) for k in ("close_location", "change_pct", "cmf20", "mfi14", "rvol")}}
     out = []
     if buy_rule(st, fl, sc, sig): out.append("decision:buy")
     if sell_rule(st, fl, sc, sig): out.append("decision:sell")
     elif hold_rule(st, fl, sc, sig): out.append("decision:hold")
+    if "decision:buy" not in out and watch_rule(st, fl, sc, sig): out.append("decision:watch")
     return out
 
 
+_VAL_CACHE: dict = {}
+
+
 def validation(conn) -> dict:
-    """Latest backtest evidence per decision x horizon: verdict, and stats only when validated."""
-    row = conn.execute("SELECT id, created_at, report_json FROM backtest_runs WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
+    """Latest backtest evidence per decision x horizon: verdict, and stats only when validated.
+    Cached per backtest run id (the report is parsed once, not on every evaluation)."""
+    head = conn.execute("SELECT id, created_at FROM backtest_runs WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
     out = {"run_id": None, "as_of": None, "by": {}}
-    if row is None:
+    if head is None:
         return out
+    key = (conn.execute("PRAGMA database_list").fetchone()[2], head["id"], head["created_at"])
+    if _VAL_CACHE.get("key") == key:
+        return _VAL_CACHE["value"]
+    row = conn.execute("SELECT id, created_at, report_json FROM backtest_runs WHERE id=?", (head["id"],)).fetchone()
     rep = json.loads(row["report_json"])
     tests = (rep.get("validation") or {}).get("tests") or {}
     by_sig = (rep.get("signal_evaluation") or {}).get("by_signal") or {}
     out.update(run_id=row["id"], as_of=row["created_at"])
-    for d, want_pos in (("buy", True), ("sell", False), ("hold", True)):
+    for d, want_pos in (("buy", True), ("sell", False), ("hold", True), ("watch", True)):
         for h in HORIZONS[1:]:
             t = tests.get(f"decision:{d}|{h}") or {}
             v = t.get("verdict") or "INSUFFICIENT EVIDENCE"
@@ -145,6 +212,7 @@ def validation(conn) -> dict:
                                                                        "win_rate", "win_rate_ci95", "mae_mean", "mfe_mean")}
                                                | {"excess_vs_all_eligible": ex, "excess_vs_qqq": t.get("excess_vs_qqq")})
                                      if ok else None}
+    _VAL_CACHE.clear(); _VAL_CACHE.update(key=key, value=out)
     return out
 
 
@@ -188,81 +256,73 @@ def _one_line(decision: str, st: str | None, why: list[str]) -> str:
 
 
 def ideas(conn, horizon: str = "5", sort: str | None = None, limit: int | None = 10,
-          include_shadow: bool = False, holdings: dict | None = None) -> dict:
-    """BUY / SELL / HOLD lists of the latest scanned session. Computed on request from stored point-in-time rows."""
+          include_shadow: bool = False, mode: str | None = None) -> dict:
+    """BUY / SELL / HOLD / WATCH lists from the persisted dynamic states (ideas_state.py).
+    mode=validated (default): only decisions validated out-of-sample at `horizon`; mode=experimental: every
+    rule-based state (labelled). `include_shadow` is the pre-0.13 name of mode=experimental."""
+    from .ideas_state import ALL_HORIZON, EXPERIMENTAL, VALIDATED
     from .portfolio import positions
-    from .setups import SETUP_VERSION
     horizon = horizon if horizon in HORIZONS else "5"
+    mode = mode or (EXPERIMENTAL if include_shadow else VALIDATED)
     val = validation(conn)
-    last = conn.execute("SELECT MAX(session_date) FROM signal_states WHERE setup_version=?", (SETUP_VERSION,)).fetchone()[0]
-    pf = holdings if holdings is not None else positions(conn)
+    pf = positions(conn)
     held = {p["symbol"]: p for p in pf["positions"] if p["held"]}
-    base = {"session_date": last, "decision_version": DECISION_VERSION, "horizon": horizon,
-            "validation": {"backtest_run": val["run_id"], "as_of": val["as_of"],
-                           "status": {d: (val["by"].get(_vk(d, horizon)) or {"verdict": "no intraday validation yet", "validated": False})
-                                      for d in ("buy", "sell", "hold")}},
-            "costs": round_trip_cost(), "portfolio": {"held": len(held), "stale": pf["stale"],
-                                                      "confirmed_at": pf["confirmed_at"]},
-            "sort_options": {d: sort_options(val, d, horizon) for d in ("buy", "sell", "hold")},
-            "note": ("Official lists hold only decisions validated out-of-sample at this horizon. Others run in shadow "
-                     "mode. Delayed SIP data (not realtime). Not a trading instruction; targets are never certain.")}
-    if last is None:
-        return {**base, "buy": [], "sell": [], "hold": [], "shadow_counts": {"buy": 0, "sell": 0, "hold": 0},
-                "empty_reason": "no research states yet (computed by the daily scan)"}
-    names = {r[0]: r[1] for r in conn.execute("SELECT symbol, name FROM symbols")}
-    q = ("SELECT s.symbol, s.state, s.since, s.age, s.detail_json, f.features_json, f.data_through FROM signal_states s "
-         "LEFT JOIN daily_features f ON f.session_date=s.session_date AND f.symbol=s.symbol AND f.feature_version=(SELECT MAX(feature_version) FROM daily_features "
-             "WHERE session_date=s.session_date AND symbol=s.symbol) "
-         "WHERE s.session_date=? AND s.setup_version=?")
-    out = {"buy": [], "sell": [], "hold": []}
-    use_holdings = not pf["stale"]
-    for r in conn.execute(q, (last, SETUP_VERSION)):
-        det = json.loads(r["detail_json"])
-        f = json.loads(r["features_json"]) if r["features_json"] else {}
-        fl, sc, st = det.get("flags") or {}, det.get("scores") or {}, r["state"]
-        if r["symbol"] in held and use_holdings:
-            p = held[r["symbol"]]
-            s = sell_rule(st, fl, sc, f, p.get("unrealised_pct"))
-            dec, ev = ("sell", s) if s else ("hold", hold_rule(st, fl, sc, f))
-            if not ev:
-                continue
-            row = _row_common(r, f, det, names) | {"decision": dec.upper(), "reasons": ev["why"],
-                                                   "owned": True, "shares": p["shares"], "avg_cost": p["avg_cost"],
-                                                   "unrealised": p["unrealised"], "unrealised_pct": p["unrealised_pct"]}
-            if dec == "sell":
-                row["action"] = s["action"]; row["priority"] = SELL_PRIORITY[s["action"]]
-        else:
-            ev = buy_rule(st, fl, sc, f)
-            if not ev:
-                continue
-            dec = "buy"
-            row = _row_common(r, f, det, names) | {"decision": "BUY", "reasons": ev["why"], "owned": r["symbol"] in held,
-                                                   "stage": ev["stage"], "stage_rank": ev["stage_rank"]}
-        v = base["validation"]["status"][dec]
-        row["official"] = bool(v.get("validated"))
-        stats = v.get("stats") if row["official"] else None
-        cost = base["costs"]["round_trip_pct"]
-        row["expected_net_return"] = (stats["mean_net"] - cost) if stats and stats.get("mean_net") is not None else None
-        row["win_rate"] = stats.get("win_rate") if stats else None
-        row["one_line"] = _one_line(dec, st, row["reasons"])
-        out[dec].append(row)
-    sort_default = {d: ("risk_adjusted" if base["validation"]["status"][d].get("validated") else
-                        ("lowest_risk" if d == "sell" else "strength")) for d in out}
-    res = {**base, "shadow_counts": {d: sum(1 for x in v if not x["official"]) for d, v in out.items()},
-           "official_counts": {d: sum(1 for x in v if x["official"]) for d, v in out.items()}, "sort_applied": {}}
-    for d, rows in out.items():
-        opts = {o["key"]: o for o in base["sort_options"][d]}
-        s = sort if (sort in opts and opts[sort]["enabled"]) else sort_default[d]
-        res["sort_applied"][d] = s
-        rows.sort(key=_sort_key(s, d))
-        if not include_shadow:
-            rows = [x for x in rows if x["official"]]
-        for i, x in enumerate(rows, 1):
+    key_h = ALL_HORIZON if mode == EXPERIMENTAL else horizon
+    status = {d: (val["by"].get(_vk(d, horizon)) or {"verdict": "no intraday validation yet", "validated": False})
+              for d in ("buy", "sell", "hold", "watch")}
+    out = {"buy": [], "sell": [], "hold": [], "watch": []}
+    rows = conn.execute("SELECT * FROM idea_states WHERE mode=? AND horizon=?", (mode, key_h)).fetchall()
+    if mode == VALIDATED and horizon == "intraday":
+        rows = []
+    for r in rows:
+        x = json.loads(r["row_json"])
+        x.update(first_detected=r["first_detected"], last_evaluated=r["last_evaluated"],
+                 last_updated=r["last_updated"], valid_until=r["valid_until"], official=bool(x.get("validated")),
+                 pending_exit=r["pending_exit"])
+        p = held.get(r["symbol"])
+        if p and r["state"] in ("SELL", "HOLD"):
+            x.update(shares=p["shares"], avg_cost=p["avg_cost"], unrealised=p["unrealised"], unrealised_pct=p["unrealised_pct"])
+        if r["state"] == "SELL":
+            x["priority"] = SELL_PRIORITY.get(r["action"] or "", 0)
+        x.setdefault("expected_net_return", None); x.setdefault("win_rate", None)
+        out[r["state"].lower()].append(x)
+    exp_counts = {s.lower(): n for s, n in conn.execute(
+        "SELECT state, COUNT(*) FROM idea_states WHERE mode=? AND horizon=? GROUP BY state", (EXPERIMENTAL, ALL_HORIZON))}
+    res = {"session_date": conn.execute("SELECT MAX(session_date) FROM signal_states").fetchone()[0],
+           "decision_version": DECISION_VERSION, "horizon": horizon, "mode": mode,
+           "version": int(kv_get(conn, "ideas.version") or "0"), "evaluated_at": kv_get(conn, "ideas.evaluated_at"),
+           "validation": {"backtest_run": val["run_id"], "as_of": val["as_of"], "status": status},
+           "costs": round_trip_cost(),
+           "portfolio": {"held": len(held), "stale": pf["stale"], "confirmed_at": pf["confirmed_at"]},
+           "sort_options": {d: sort_options(val, d, horizon) for d in ("buy", "sell", "hold", "watch")},
+           "counts": {d: len(v) for d, v in out.items()},
+           "official_counts": {d: (len(out[d]) if mode == VALIDATED else 0) for d in out},
+           "shadow_counts": {d: max(exp_counts.get(d, 0) - (len(out[d]) if mode == VALIDATED else 0), 0)
+                             if mode == VALIDATED else exp_counts.get(d, 0) for d in out},
+           "sort_applied": {},
+           "note": ("Each symbol has exactly one state per mode and horizon; states update automatically after "
+                    "every evaluation. Validated = proven out-of-sample at this horizon; experimental = rule-based, "
+                    "not validated. Delayed SIP data (not realtime). Not a trading instruction.")}
+    if res["evaluated_at"] is None:
+        res["empty_reason"] = "no evaluation yet (runs after each scan and portfolio change)"
+    for d, lst in out.items():
+        opts = {o["key"]: o for o in res["sort_options"][d]}
+        dflt = "risk_adjusted" if (mode == VALIDATED and status[d].get("validated")) else (
+            "lowest_risk" if d == "sell" else "strength")
+        sk = sort if (sort in opts and opts[sort]["enabled"]) else dflt
+        res["sort_applied"][d] = sk
+        lst.sort(key=_sort_key(sk, d))
+        for i, x in enumerate(lst, 1):
             x["rank"] = i
-        res[d] = rows if not limit else rows[:limit]
+        res[d] = lst if not limit else lst[:limit]
     if pf["stale"] and held:
         res["portfolio"]["warning"] = "holdings not confirmed recently: SELL/HOLD are paused until you import or confirm"
     return res
+
+
+def ideas_version(conn) -> dict:
+    return {"version": int(kv_get(conn, "ideas.version") or "0"), "evaluated_at": kv_get(conn, "ideas.evaluated_at"),
+            "trigger": kv_get(conn, "ideas.evaluated_trigger"), "portfolio_confirmed_at": kv_get(conn, "portfolio.confirmed_at")}
 
 
 def _sort_key(s: str, d: str):
@@ -279,7 +339,8 @@ def _sort_key(s: str, d: str):
         if s == "lowest_risk":
             return (pri, x["risk"] if x["risk"] is not None else big, x["symbol"])
         if s == "earliest":
-            return (pri, x.get("stage_rank", 9), x["signal_age_sessions"] or 0, x["symbol"])
+            return (pri, x.get("stage_rank") if x.get("stage_rank") is not None else 9, x.get("signal_age_sessions") or 0,
+                    x["symbol"])
         if s == "rel_trade_count":
             return (pri, -(x["relative_trade_count"] if x["relative_trade_count"] is not None else -big), x["symbol"])
         strength = x["bearish"] if d == "sell" else x["bullish"]
@@ -300,17 +361,17 @@ def idea_detail(conn, symbol: str, horizon: str = "5") -> dict:
         return {"symbol": symbol, "decision": None, "note": "no research state for this symbol yet"}
     det = json.loads(r["detail_json"]); f = json.loads(r["features_json"]) if r["features_json"] else {}
     fl, sc, st, sd = det.get("flags") or {}, det.get("scores") or {}, r["state"], det.get("state") or {}
+    from .ideas_state import ALL_HORIZON, EXPERIMENTAL, VALIDATED, history
     pf = positions(conn)
     p = next((x for x in pf["positions"] if x["symbol"] == symbol and x["held"]), None)
     owned = p is not None and not pf["stale"]
-    dec, ev = None, None
-    if owned:
-        s = sell_rule(st, fl, sc, f, p.get("unrealised_pct"))
-        dec, ev = ("SELL", s) if s else ("HOLD", hold_rule(st, fl, sc, f))
-        if not ev: dec = None
-    else:
-        ev = buy_rule(st, fl, sc, f)
-        dec = "BUY" if ev else None
+    cur = conn.execute("SELECT * FROM idea_states WHERE mode=? AND horizon=? AND symbol=?",
+                       (EXPERIMENTAL, ALL_HORIZON, symbol)).fetchone()
+    vrow = conn.execute("SELECT 1 FROM idea_states WHERE mode=? AND horizon=? AND symbol=?",
+                        (VALIDATED, horizon, symbol)).fetchone()
+    dec = cur["state"] if cur else None
+    curd = json.loads(cur["row_json"]) if cur else {}
+    ev = {"action": cur["action"], "why": curd.get("reasons", [])} if cur else None
     val = validation(conn)
     vk = (dec or "buy").lower()
     v = val["by"].get(_vk(vk, horizon)) or {"verdict": "no intraday validation yet", "validated": False}
@@ -323,7 +384,10 @@ def idea_detail(conn, symbol: str, horizon: str = "5") -> dict:
     stage = STAGE.get(st, (None, None))[1]
     return {
         "symbol": symbol, "session_date": r["session_date"], "decision": dec,
-        "action": (ev or {}).get("action"), "official": bool(v.get("validated")) and dec is not None,
+        "action": (ev or {}).get("action"), "official": vrow is not None,
+        "state_info": ({k: cur[k] for k in ("first_detected", "last_evaluated", "last_updated", "valid_until",
+                                            "data_through", "pending_exit", "manual_watch")} if cur else None),
+        "history": history(conn, symbol, 50),
         "validation": v, "owned": owned, "position": p,
         "plain": {
             "why": (ev or {}).get("why", []) + sd.get("supporting", [])[:3],

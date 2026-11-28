@@ -323,14 +323,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/watchlist", dependencies=auth)
     def watch_add(body: WatchBody, conn=Depends(rw)):
         sym = _sym(body.symbol)
-        conn.execute("INSERT INTO watchlist(symbol,note,added_at) VALUES(?,?,?) ON CONFLICT(symbol) DO UPDATE SET note=excluded.note",
-                     (sym, body.note, iso(utcnow())))
-        return {"symbol": sym}
+        return _with_reeval(conn, lambda: (conn.execute(
+            "INSERT INTO watchlist(symbol,note,added_at) VALUES(?,?,?) ON CONFLICT(symbol) DO UPDATE SET note=excluded.note",
+            (sym, body.note, iso(utcnow()))), {"symbol": sym})[1])
 
     @app.delete("/api/watchlist/{symbol}", dependencies=auth)
     def watch_del(symbol: str, conn=Depends(rw)):
-        conn.execute("DELETE FROM watchlist WHERE symbol=?", (_sym(symbol),))
-        return {"symbol": symbol.upper()}
+        return _with_reeval(conn, lambda: (conn.execute("DELETE FROM watchlist WHERE symbol=?", (_sym(symbol),)),
+                                           {"symbol": symbol.upper()})[1])
 
     # ---- Portfolio (v0.13.0): the owner's holdings; personal data, never leaves the VM except in private backups.
     @app.get("/api/portfolio", dependencies=auth)
@@ -341,40 +341,81 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/portfolio/transactions", dependencies=auth)
     def portfolio_tx(conn=Depends(ro)):
         rows = conn.execute("SELECT id, trade_date, symbol, side, quantity, price, currency, fee, fx_rate_nzd_per_usd, "
-                            "fx_fee_nzd, source, note FROM portfolio_transactions ORDER BY trade_date DESC, id DESC").fetchall()
+                            "fx_fee_nzd, source, note, market, import_id FROM portfolio_transactions ORDER BY trade_date DESC, id DESC").fetchall()
         return {"transactions": [dict(r) for r in rows]}
+
+    def _with_reeval(conn, fn):
+        """Portfolio / watchlist change and the Trade Ideas re-evaluation in ONE transaction (atomic): ownership
+        and SELL/HOLD/BUY/WATCH are never out of step, and nothing waits for the next market scan."""
+        from . import ideas_state
+        from .db import transaction
+        with transaction(conn):
+            out = fn()
+            ev = ideas_state.evaluate(conn, trigger="portfolio", in_transaction=True)
+        return {**out, "ideas": {k: ev[k] for k in ("evaluated_at", "counts", "transitions")}} if isinstance(out, dict) else out
 
     @app.post("/api/portfolio/transactions", dependencies=auth)
     def portfolio_add(body: TxBody, conn=Depends(rw)):
         from .portfolio import add_transaction
         t = body.model_dump(); t["symbol"] = _sym(t["symbol"])
-        return {"id": add_transaction(conn, t)}
+        return _with_reeval(conn, lambda: {"id": add_transaction(conn, t)})
 
     @app.delete("/api/portfolio/transactions/{tx_id}", dependencies=auth)
     def portfolio_del(tx_id: int, conn=Depends(rw)):
-        cur = conn.execute("DELETE FROM portfolio_transactions WHERE id=?", (tx_id,))
-        if cur.rowcount == 0:
-            raise HTTPException(404, "not found")
-        return {"id": tx_id}
+        def go():
+            if conn.execute("DELETE FROM portfolio_transactions WHERE id=?", (tx_id,)).rowcount == 0:
+                raise HTTPException(404, "not found")
+            return {"id": tx_id}
+        return _with_reeval(conn, go)
 
     @app.post("/api/portfolio/import", dependencies=auth)
     def portfolio_import(body: ImportBody, conn=Depends(rw)):
-        """Sharesies transaction-report CSV. dry_run=true (default) only previews the mapping and rows."""
+        """Sharesies transaction-report CSV. dry_run=true (default) only previews the mapping and rows.
+        A real import updates ownership and re-evaluates every Trade Idea at once."""
         from .portfolio import import_csv
-        return import_csv(conn, body.csv, dry_run=body.dry_run)
+        if body.dry_run:
+            return import_csv(conn, body.csv, dry_run=True)
+        return _with_reeval(conn, lambda: import_csv(conn, body.csv, dry_run=False))
+
+    @app.get("/api/portfolio/imports", dependencies=auth)
+    def portfolio_imports(conn=Depends(ro)):
+        from .portfolio import imports
+        return {"imports": imports(conn)}
+
+    @app.post("/api/portfolio/imports/{import_id}/rollback", dependencies=auth)
+    def portfolio_rollback(import_id: int, conn=Depends(rw)):
+        from .portfolio import rollback_import
+        def go():
+            n = rollback_import(conn, import_id)
+            if n < 0:
+                raise HTTPException(404, "import not found or already rolled back")
+            return {"import_id": import_id, "removed": n}
+        return _with_reeval(conn, go)
 
     @app.post("/api/portfolio/confirm", dependencies=auth)
     def portfolio_confirm(conn=Depends(rw)):
         from .portfolio import confirm
-        return {"confirmed_at": confirm(conn)}
+        return _with_reeval(conn, lambda: {"confirmed_at": confirm(conn)})
 
     # ---- Trade Ideas (v0.13.0): BUY / SELL / HOLD with validation gating (shadow mode until validated).
     @app.get("/api/ideas", dependencies=auth)
     def ideas_get(horizon: str = Query("5", pattern=r"^(intraday|1|3|5|10|20)$"),
                   sort: str | None = Query(None, pattern=r"^[a-z_]{3,20}$"), limit: int = Query(10, ge=0, le=5000),
-                  include_shadow: bool = False, conn=Depends(ro)):
+                  include_shadow: bool = False, mode: str | None = Query(None, pattern=r"^(validated|experimental)$"),
+                  conn=Depends(ro)):
         from .decisions import ideas
-        return ideas(conn, horizon=horizon, sort=sort, limit=limit or None, include_shadow=include_shadow)
+        return ideas(conn, horizon=horizon, sort=sort, limit=limit or None, include_shadow=include_shadow, mode=mode)
+
+    @app.get("/api/ideas/version", dependencies=auth)
+    def ideas_version_get(conn=Depends(ro)):
+        """Tiny endpoint for lightweight polling: clients re-fetch lists only when `version` changes."""
+        from .decisions import ideas_version
+        return ideas_version(conn)
+
+    @app.get("/api/symbols/{symbol}/history", dependencies=auth)
+    def symbol_history(symbol: str, conn=Depends(ro)):
+        from .ideas_state import history
+        return {"symbol": _sym(symbol), "transitions": history(conn, _sym(symbol), 200)}
 
     @app.get("/api/symbols/{symbol}/idea", dependencies=auth)
     def symbol_idea(symbol: str, horizon: str = Query("5", pattern=r"^(intraday|1|3|5|10|20)$"), conn=Depends(ro)):
