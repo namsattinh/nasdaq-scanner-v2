@@ -1,15 +1,16 @@
 {
   "_comment": "Latest published Android release. Updated in the repo after each android-vX.Y.Z release and shipped with the next backend deploy. The app compares it with its own version; no GitHub token is involved.",
   "android": {
-    "latest_version": "0.5.0",
-    "released_at": "2026-11-26",
-    "release_url": "https://github.com/namsattinh/nasdaq-scanner-v2/releases/tag/android-v0.5.0",
+    "latest_version": "0.7.0",
+    "released_at": "2026-11-28",
+    "release_url": "https://github.com/namsattinh/nasdaq-scanner-v2/releases/tag/android-v0.7.0",
     "min_supported_version": "0.1.0",
     "signing_cert_sha256_prefix": "cab36a68",
     "notes": [
-      "Overextension flag: price stretched ≥3 ATR from its 20-day average is marked (chase risk); the score is unchanged",
-      "Intraday alerts now check every 5-minute bar",
-      "Each intraday alert shows its detection delay"
+      "Trade Ideas: dynamic BUY / SELL / HOLD / WATCH, one state per stock, updated automatically",
+      "Portfolio: Sharesies CSV import (checked first, undo), holdings and P/L",
+      "Signal history timeline and transition notifications (choose the types in Settings)",
+      "Rises and positive P/L are now green, falls red"
     ]
   }
 }
