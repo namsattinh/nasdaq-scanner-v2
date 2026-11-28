@@ -24,10 +24,20 @@ data class AlertSettings(
     val cooldownMinutes: Int = 30,                       // per symbol, on the phone, on top of the server cooldown
     val sound: Boolean = true,
     val vibrate: Boolean = true,
+    /** Trade Ideas transition types to notify (backend `transition`); experimental ones only when allowed. */
+    val ideaTypes: Set<String> = IDEA_DEFAULT,
+    val ideaExperimental: Boolean = true,
 ) {
     companion object {
         val COOLDOWN_CHOICES = listOf(0, 15, 30, 60, 120)
         val RVOL_CHOICES = listOf(0.0, 3.0, 5.0, 8.0)
+        val IDEA_TYPES = linkedMapOf(
+            "watch_to_buy" to "WATCH → BUY", "new_buy" to "New BUY opportunity", "buy_to_watch" to "BUY → WATCH",
+            "hold_to_sell" to "HOLD → SELL", "holding_risk" to "Significant holding risk", "sell_to_hold" to "SELL → HOLD",
+            "buy_to_hold" to "BUY → HOLD (after purchase)", "invalidated" to "Signal invalidated",
+            "position_closed" to "Position closed", "strength_change" to "Significant strength change")
+        val IDEA_DEFAULT = setOf("watch_to_buy", "new_buy", "buy_to_watch", "hold_to_sell", "holding_risk", "sell_to_hold",
+            "invalidated")
     }
 }
 
@@ -39,6 +49,8 @@ object AlertRules {
 
     /** Research state named by a `setup` alert (e.g. "BULLISH SETUP"), else null. */
     fun setupState(a: Alert): String? = (a.details?.get("state") as? JsonPrimitive)?.content
+    fun ideaTransition(a: Alert): String? = (a.details?.get("transition") as? JsonPrimitive)?.content
+    fun ideaValidated(a: Alert): Boolean = (a.details?.get("validated") as? JsonPrimitive)?.content == "true"
 
     fun rvolSlot(a: Alert): Double? = num(a, "rvol_slot") ?: if (a.kind == "intraday_volume") a.score else null
 
@@ -56,7 +68,11 @@ object AlertRules {
             }
             "setup" -> Severity.WARNING              // research-state transition (backend ≥ 0.12.0)
             // validated BUY/SELL/HOLD idea (backend ≥ 0.13.0): a SELL of a holding is CRITICAL, others WARNING
-            "idea" -> if ((a.details?.get("decision") as? JsonPrimitive)?.content == "SELL") Severity.CRITICAL else Severity.WARNING
+            "idea" -> when (ideaTransition(a)) {
+                "hold_to_sell", "holding_risk" -> Severity.CRITICAL                 // risk to a holding first
+                null -> if ((a.details?.get("decision") as? JsonPrimitive)?.content == "SELL") Severity.CRITICAL else Severity.WARNING
+                else -> Severity.WARNING
+            }
             else -> Severity.INFO
         }
         return if (a.quality != "normal" && base == Severity.CRITICAL) Severity.WARNING else base
@@ -83,6 +99,11 @@ object AlertRules {
                    watchlist: Set<String>, lastNotifiedAt: Map<String, Long>): Skip? {
         if (a.suppressed) return Skip.SUPPRESSED
         if (a.kind == "daily_candidate" && !s.includeDaily) return Skip.KIND
+        if (a.kind == "idea") {
+            val t = ideaTransition(a)
+            if (t != null && t !in s.ideaTypes) return Skip.KIND
+            if (!ideaValidated(a) && !s.ideaExperimental) return Skip.KIND
+        }
         val sev = severity(a)
         if (sev.ordinal < s.minSeverity.ordinal) return Skip.SEVERITY
         if (a.kind == "intraday_volume" && s.minRvolSlot > 0) {

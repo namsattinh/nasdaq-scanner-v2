@@ -98,8 +98,12 @@ object ReleaseNotes {
 
     val ALL = listOf(
         Entry("0.7.0", "2026-11-27", listOf(
-            "New Trade Ideas tab: only BUY (green), SELL (red) and HOLD (blue), with Top 3/5/10/20/50/Custom/All, horizon (intraday, 1–20 days) and sort; preferences are remembered",
-            "Official lists show only decisions validated out-of-sample; unvalidated ideas run in shadow mode (switch to view, clearly labelled)",
+            "New Trade Ideas tab: BUY (green), SELL (red), HOLD (blue) and WATCH (amber), with Top 3/5/10/20/50/Custom/All, horizon (intraday, 1–20 days) and sort; preferences are remembered",
+            "Dynamic states: every stock has exactly one state; WATCH → BUY, BUY → WATCH, BUY → HOLD, HOLD → SELL, SELL → HOLD and closed positions update automatically after each scan, intraday run and portfolio change",
+            "Anti-flicker: stricter entry than exit and two confirmations before a soft exit; SELL and invalidations are immediate",
+            "Signal history timeline on the stock screen; transition notifications (choose the types in Settings)",
+            "Sharesies import history with one-tap undo of an import",
+            "Validated lists show only decisions proven out-of-sample; Experimental shows every rule-based idea, clearly labelled",
             "SELL (Sell all / Reduce / Take profit) and HOLD only for stocks you actually hold",
             "New Portfolio tab: Sharesies CSV import (checked before import) and manual transactions; average cost, realised/unrealised P/L, fees, FX fees; fractional shares",
             "Decision analysis on the stock screen: why, why now, early or late, evidence against, risks, invalidation, levels and scenarios, executed-trade activity with chart, estimated costs",

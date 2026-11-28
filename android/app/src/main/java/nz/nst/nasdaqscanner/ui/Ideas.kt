@@ -62,7 +62,7 @@ import nz.nst.nasdaqscanner.core.PriceBar
 fun DecisionBadge(decision: String?, action: String? = null) {
     if (decision == null) return
     val c = LocalMarketColors.current.decision(decision)
-    val sym = when (decision) { "BUY" -> "▲"; "SELL" -> "▼"; else -> "●" }
+    val sym = Ideas.symbol(decision)
     Surface(shape = RoundedCornerShape(6.dp), color = c.copy(alpha = 0.18f)) {
         Text("$sym ${action ?: decision}", color = c, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
@@ -90,11 +90,12 @@ fun IdeasScreen(vm: AppViewModel) {
         LazyColumn(Modifier.fillMaxSize(), state = vm.ideasList) {
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("BUY", "SELL", "HOLD").forEach { d ->
-                        val n = r?.let { Ideas.list(it, d).size }
+                    Ideas.DECISIONS.forEach { d ->
+                        val n = r?.counts?.get(d.lowercase()) ?: r?.let { Ideas.list(it, d).size }
                         FilterChip(decision == d, { vm.setIdeasDecision(d) }, {
-                            Text("${when (d) { "BUY" -> "▲"; "SELL" -> "▼"; else -> "●" }} $d${n?.let { " ($it)" } ?: ""}",
-                                color = mc.decision(d), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            Text("${Ideas.symbol(d)} $d${n?.let { " $it" } ?: ""}",
+                                color = mc.decision(d), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                                style = MaterialTheme.typography.labelMedium)
                         }, modifier = Modifier.weight(1f))
                     }
                 }
@@ -110,6 +111,16 @@ fun IdeasScreen(vm: AppViewModel) {
                             "Shadow ideas are research only.",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     r?.portfolio?.warning?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = mc.warn) }
+                    val meta by vm.ideasMeta.collectAsState()
+                    val market by vm.market.collectAsState()
+                    Text("Last signal evaluation ${Fmt.bothZones(r?.evaluatedAt ?: meta?.evaluatedAt, NZ)}" +
+                            (meta?.trigger?.let { " ($it)" } ?: "") +
+                            " · market data through ${Fmt.bothZones(market.data?.data?.latestIntradayDataThrough ?: market.data?.data?.latestDailyDataThrough, NZ)}" +
+                            " · portfolio ${Fmt.bothZones(r?.portfolio?.confirmedAt, NZ)}",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Evaluated after every daily scan (~17:35 ET), every intraday run (every 15 min in market hours) and " +
+                            "every portfolio change. This screen updates itself when the server has a new evaluation.",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Data: SIP delayed, session ${r?.sessionDate ?: Fmt.NA} ET · est. round-trip cost " +
                             Fmt.pct(r?.costs?.roundTripPct, 2).removePrefix("+") + " (Sharesies fee + FX + slippage, assumed)",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -158,9 +169,9 @@ private fun IdeaControls(vm: AppViewModel, options: List<nz.nst.nasdaqscanner.co
                     }
                 }
             }
-            Text("Shadow", style = MaterialTheme.typography.labelMedium)
+            Text("Experimental", style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.width(4.dp))
-            Switch(shadow, { vm.setIdeasShowShadow(it) }, modifier = Modifier.semantics { contentDescription = "Show unvalidated shadow ideas" })
+            Switch(shadow, { vm.setIdeasShowShadow(it) }, modifier = Modifier.semantics { contentDescription = "Show experimental (unvalidated) ideas" })
         }
     }
     if (customOpen) {
@@ -188,7 +199,10 @@ fun IdeaRowItem(x: IdeaRow, vm: AppViewModel) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(x.symbol, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         DecisionBadge(x.decision, x.action)
-                        if (!x.official) Badge("SHADOW · not validated", textColor = mc.warn)
+                        if (!x.official) Badge("EXPERIMENTAL", textColor = mc.warn)
+                        if (x.manualWatch) Badge("Manual")
+                        if (x.dataStale) Badge("Data stale", textColor = mc.down)
+                        if (x.pendingExit > 0) Badge("Weakening ${x.pendingExit}/2", textColor = mc.warn)
                     }
                     x.name?.let { Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -208,7 +222,7 @@ fun IdeaRowItem(x: IdeaRow, vm: AppViewModel) {
                 }
                 if (x.owned && x.unrealisedPct != null)
                     Text("P/L ${arrowPct(x.unrealisedPct)}", style = MaterialTheme.typography.labelSmall, color = changeColor(x.unrealisedPct))
-                Text("Age ${x.signalAgeSessions ?: Fmt.NA} sess.", style = MaterialTheme.typography.labelSmall)
+                Text("In ${x.decision} since ${Fmt.bothZones(x.firstDetected, NZ).substringBefore(" ·")}", style = MaterialTheme.typography.labelSmall)
                 Text("Data ${Fmt.ago(Fmt.ageMinutes(x.dataThrough))}", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -228,7 +242,7 @@ fun IdeaSection(d: IdeaDetail?, bars: List<PriceBar>) {
             if (d.decision != null) DecisionBadge(d.decision, d.action)
             else Text("No BUY / SELL / HOLD idea", style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.width(6.dp))
-            if (d.decision != null) Badge(if (d.official) "VALIDATED" else "SHADOW · not validated",
+            if (d.decision != null) Badge(if (d.official) "VALIDATED" else "EXPERIMENTAL",
                 textColor = if (d.official) mc.up else mc.warn)
         }
         Text("Validation: ${d.validation?.verdict ?: Fmt.NA}", style = MaterialTheme.typography.labelSmall,
@@ -298,6 +312,28 @@ fun IdeaSection(d: IdeaDetail?, bars: List<PriceBar>) {
             MetricLine("Average cost", "US$" + Fmt.num(po.avgCost))
             MetricLine("Unrealised P/L", "US$" + Fmt.num(po.unrealised) + " (" + arrowPct(po.unrealisedPct) + ")", changeColor(po.unrealised))
         }
+        d.stateInfo?.let { si ->
+            MetricLine("In this state since", Fmt.bothZones(si.firstDetected, NZ))
+            MetricLine("Last evaluated", Fmt.bothZones(si.lastEvaluated, NZ))
+            MetricLine("Valid until (unless re-confirmed)", Fmt.bothZones(si.validUntil, NZ))
+        }
+        if (d.history.isNotEmpty()) {
+            SectionTitle("Signal history (latest first)")
+            d.history.filter { it.mode == "experimental" }.take(20).forEach { t ->
+                Column(Modifier.padding(vertical = 2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(Fmt.bothZones(t.at, NZ).substringBefore(" ·"), style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.width(96.dp))
+                        Text(Ideas.transitionLabel(t), color = mc.decision(t.newState), fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        Text(t.price?.let { "\$" + Fmt.num(it) } ?: "", style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (t.reason.isNotBlank()) Text(t.reason, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 96.dp))
+                }
+            }
+        }
         Text("Research aid from delayed data. Not financial advice or a trading instruction. No orders are placed.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
     }
@@ -340,13 +376,13 @@ fun IdeasSummary(vm: AppViewModel) {
     Compact(title = "Trade Ideas", action = { TextButton(onClick = { vm.selectTab(Tab.IDEAS) }) { Text("Open", maxLines = 1) } }) {
         val mc = LocalMarketColors.current
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("BUY", "SELL", "HOLD").forEach { d ->
+            Ideas.DECISIONS.forEach { d ->
                 val k = d.lowercase()
-                Text("${when (d) { "BUY" -> "▲"; "SELL" -> "▼"; else -> "●" }} $d ${r.officialCounts[k] ?: 0}" +
-                        " (+${r.shadowCounts[k] ?: 0} shadow)", color = mc.decision(d), style = MaterialTheme.typography.labelMedium)
+                Text("${Ideas.symbol(d)} $d ${r.officialCounts[k] ?: 0}" +
+                        " (+${r.shadowCounts[k] ?: 0} exp.)", color = mc.decision(d), style = MaterialTheme.typography.labelMedium)
             }
         }
-        Text("Only validated ideas are official. Shadow ideas are still being tested.", style = MaterialTheme.typography.labelSmall,
+        Text("Only validated ideas are official. Experimental ideas are still being tested.", style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = { vm.selectTab(Tab.PORTFOLIO) }, modifier = Modifier.padding(top = 4.dp)) { Text("Holdings: ${r.portfolio?.held ?: 0}") }
     }

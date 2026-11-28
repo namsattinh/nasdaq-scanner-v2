@@ -236,6 +236,8 @@ def _evaluate(conn, now: datetime, trigger: str) -> dict:
                 d, row = (t if t else (None, None))
                 state = d["state"] if d else None
                 validated = False
+                if d and state and mode == EXPERIMENTAL:      # experimental row: is this decision validated anywhere?
+                    validated = any((val["by"].get(f"{state.lower()}|{x}") or {}).get("validated") for x in VALIDATED_HORIZONS)
                 if d and state and mode == VALIDATED:
                     v = val["by"].get(f"{state.lower()}|{h}") or {}
                     validated = bool(v.get("validated"))

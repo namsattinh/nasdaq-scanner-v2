@@ -96,8 +96,11 @@ class ScannerApi(
     suspend fun ideas(horizon: String = "5", sort: String? = null, limit: Int = 10, includeShadow: Boolean = false) =
         get<IdeasResponse>("api/ideas", buildMap {
             put("horizon", horizon); sort?.let { put("sort", it) }; put("limit", limit.toString())
-            if (includeShadow) put("include_shadow", "true")
+            put("mode", if (includeShadow) "experimental" else "validated")
         })
+    suspend fun ideasVersion() = get<IdeasVersion>("api/ideas/version")
+    suspend fun imports() = get<ImportsResponse>("api/portfolio/imports")
+    suspend fun rollbackImport(id: Long): ApiResult<Unit> = send("POST", "api/portfolio/imports/$id/rollback", null)
     suspend fun idea(symbol: String, horizon: String = "5") =
         get<IdeaDetail>("api/symbols/${Symbols.normalize(symbol)}/idea", mapOf("horizon" to horizon))
     suspend fun portfolio() = get<PortfolioResponse>("api/portfolio")

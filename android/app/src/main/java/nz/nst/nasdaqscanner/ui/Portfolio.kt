@@ -81,6 +81,8 @@ fun HoldingsScreen(vm: AppViewModel) {
     val tx by vm.transactions.collectAsState()
     val msg by vm.portfolioMessage.collectAsState()
     val preview by vm.importResult.collectAsState()
+    val imps by vm.imports.collectAsState()
+    var confirmRollback by remember { mutableStateOf<Long?>(null) }
     var adding by remember { mutableStateOf(false) }
     var showTx by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<Long?>(null) }
@@ -154,8 +156,27 @@ fun HoldingsScreen(vm: AppViewModel) {
                     IconButton(onClick = { confirmDelete = t.id }) { Icon(Icons.Filled.Delete, "Delete transaction ${t.id}") }
                 }
             }
+            imps.data?.takeIf { it.isNotEmpty() }?.let { list ->
+                item { SectionTitle("  Import history") }
+                items(list, key = { "i|" + it.id }) { b ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("#${b.id} ${Fmt.bothZones(b.createdAt, NZ).substringBefore(" ·")} · ${b.rowsAdded} new, ${b.duplicates} duplicate, " +
+                                "${b.skipped} skipped" + (b.rolledBackAt?.let { " · rolled back" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        if (b.rolledBackAt == null && b.rowsAdded > 0)
+                            TextButton(onClick = { confirmRollback = b.id }) { Text("Undo", maxLines = 1) }
+                    }
+                }
+            }
             item { Spacer(Modifier.height(24.dp)) }
         }
+    }
+    confirmRollback?.let { id ->
+        AlertDialog(onDismissRequest = { confirmRollback = null },
+            confirmButton = { TextButton(onClick = { vm.rollbackImport(id); confirmRollback = null }) { Text("Undo import") } },
+            dismissButton = { TextButton(onClick = { confirmRollback = null }) { Text("Cancel") } },
+            title = { Text("Undo import #$id?") },
+            text = { Text("Removes exactly the transactions this import added. Positions, P/L and Trade Ideas are recalculated.") })
     }
     if (adding) AddTransactionDialog(onDismiss = { adding = false }) { vm.addTransaction(it); adding = false }
     preview?.let { r ->
@@ -169,7 +190,7 @@ fun HoldingsScreen(vm: AppViewModel) {
                     r.hint?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (r.missingRequired.isNotEmpty() && r.hint == null) Text("Missing required columns: ${r.missingRequired.joinToString()}. " +
                             "Please send a sample (values blanked) so the mapping can be added.", color = MaterialTheme.colorScheme.error)
-                    Text("Rows ready: ${r.parsed} · rows skipped: ${r.errors.size}")
+                    Text("Rows ready: ${r.parsed} (${r.newInFile} new) · rows skipped: ${r.errors.size}")
                     Text("Columns used: " + r.mapping.entries.joinToString { "${it.key}←${it.value}" }, style = MaterialTheme.typography.labelSmall)
                     if (r.unmappedColumns.isNotEmpty()) Text("Ignored columns: ${r.unmappedColumns.joinToString()}", style = MaterialTheme.typography.labelSmall)
                     r.errors.take(10).forEach { e -> Text("Line ${e.line}: ${e.problems.joinToString()}", style = MaterialTheme.typography.labelSmall) }

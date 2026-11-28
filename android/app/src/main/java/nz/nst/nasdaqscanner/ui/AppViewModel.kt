@@ -274,6 +274,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         api.ideas(ideasHorizon.value, ideasSort.value, nz.nst.nasdaqscanner.core.Ideas.limitFor(ideasTopN.value), ideasShowShadow.value)
     }) { it }
     fun refreshPortfolio() = load("portfolio", portfolio, { api.portfolio() }) { it }
+    val imports = MutableStateFlow(Load<List<nz.nst.nasdaqscanner.core.ImportBatch>>())
+    fun refreshImports() = load("imports", imports, { api.imports() }) { it.imports }
+    fun rollbackImport(id: Long) = portfolioCall("Import #$id rolled back") { api.rollbackImport(id) }
+
+    /** Lightweight change detection (tiny, ETag-cached request): lists re-load only when the backend's
+     *  Trade Ideas version changes, so states update on any screen without manual refresh. */
+    val ideasMeta = MutableStateFlow<nz.nst.nasdaqscanner.core.IdeasVersion?>(null)
+    private var ideasVersionSeen: Long = -1
+    fun checkIdeasVersion() {
+        if (!_loggedIn.value || !policy.shouldStart("ideas_version")) return
+        viewModelScope.launch {
+            try {
+                val r = api.ideasVersion()
+                if (r is ApiResult.Success) {
+                    ideasMeta.value = r.value
+                    if (r.value.version != ideasVersionSeen) {
+                        val first = ideasVersionSeen < 0
+                        ideasVersionSeen = r.value.version
+                        if (!first || ideas.value.data == null) refreshIdeas()
+                        if (!first) { refreshPortfolio(); refreshAlerts(); detail.value?.symbol?.let { reloadIdea(it) } }
+                    }
+                }
+            } finally { policy.finished("ideas_version") }
+        }
+    }
+    private fun reloadIdea(sym: String) = viewModelScope.launch {
+        val id = api.idea(sym, ideasHorizon.value)
+        if (id is ApiResult.Success) detail.update { if (it?.symbol == sym) it.copy(idea = id.value) else it }
+    }
     fun refreshTransactions() = load("transactions", transactions, { api.transactions() }) { it.transactions }
     fun setIdeasDecision(d: String) { ideasDecision.value = d; prefs.ideasDecision = d }
     fun setIdeasHorizon(h: String) { ideasHorizon.value = h; prefs.ideasHorizon = h; refreshIdeas() }
@@ -282,7 +311,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setIdeasShowShadow(on: Boolean) { ideasShowShadow.value = on; prefs.ideasShowShadow = on; refreshIdeas() }
 
     private fun afterPortfolioChange(msg: String) {
-        portfolioMessage.value = msg; refreshPortfolio(); refreshTransactions(); refreshIdeas()
+        // The backend re-evaluated every Trade Idea in the same transaction; reload what depends on ownership.
+        portfolioMessage.value = msg; refreshPortfolio(); refreshTransactions(); refreshIdeas(); refreshImports()
+        checkIdeasVersion()
     }
     private fun portfolioCall(ok: String, call: suspend () -> ApiResult<Unit>) = viewModelScope.launch {
         when (val r = call()) {
@@ -355,6 +386,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Refreshes ONLY what the visible screen needs (+ the light market status). */
     fun refreshVisible() {
         refreshMarket()
+        checkIdeasVersion()
         val top = routes.value.lastOrNull()
         when {
             top is Route.Detail -> Unit
@@ -376,6 +408,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Tab.IDEAS -> { refreshIdeas(); if (portfolio.value.data == null) refreshPortfolio() }
                 Tab.PORTFOLIO -> {
                     refreshPortfolio(); refreshWatchlist(); refreshSetups()
+                    if (stale(imports.value.updatedAt, 10)) refreshImports()
                     if (stale(ranking.value.updatedAt, 5)) refreshRanking()
                     if (stale(transactions.value.updatedAt, 10)) refreshTransactions()
                 }
@@ -434,7 +467,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             when (val r = api.addWatch(symbol, note)) {
                 is ApiResult.Unauthorized -> logout("Session ended. Sign in again.")
-                is ApiResult.Success -> refreshWatchlist()
+                is ApiResult.Success -> { refreshWatchlist(); checkIdeasVersion() }
                 is ApiResult.Offline -> watchlist.update { it.copy(error = "Offline — not added") }
                 is ApiResult.Failure -> watchlist.update { it.copy(error = r.message) }
             }
@@ -444,7 +477,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun removeWatch(symbol: String) = viewModelScope.launch {
         when (api.removeWatch(symbol)) {
             is ApiResult.Unauthorized -> logout("Session ended. Sign in again.")
-            else -> refreshWatchlist()
+            else -> { refreshWatchlist(); checkIdeasVersion() }
         }
     }
 

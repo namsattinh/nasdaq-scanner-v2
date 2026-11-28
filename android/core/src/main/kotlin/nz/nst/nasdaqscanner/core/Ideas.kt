@@ -37,7 +37,38 @@ data class IdeaRow(
     val unrealised: Double? = null,
     val unrealisedPct: Double? = null,
     val stage: String? = null,
+    // dynamic state (backend ideas_state, v0.13.0)
+    val researchState: String? = null,
+    val firstDetected: String? = null,
+    val lastEvaluated: String? = null,
+    val lastUpdated: String? = null,
+    val validUntil: String? = null,
+    val dataDelayMin: Double? = null,
+    val manualWatch: Boolean = false,
+    val dataStale: Boolean = false,
+    val pendingExit: Int = 0,
+    val validated: Boolean = false,
 )
+
+@Serializable data class IdeasVersion(val version: Long = 0, val evaluatedAt: String? = null, val trigger: String? = null,
+                                      val portfolioConfirmedAt: String? = null)
+
+@Serializable
+data class Transition(
+    val at: String, val prevState: String, val newState: String, val action: String? = null, val mode: String = "experimental",
+    val horizon: String = "*", val price: Double? = null, val prevScore: Double? = null, val newScore: Double? = null,
+    val risk: Double? = null, val reason: String = "", val dataThrough: String? = null, val owned: Int = 0,
+    val validated: Int = 0, val trigger: String = "",
+)
+
+@Serializable data class StateInfoTimes(val firstDetected: String? = null, val lastEvaluated: String? = null,
+                                        val lastUpdated: String? = null, val validUntil: String? = null,
+                                        val dataThrough: String? = null, val pendingExit: Int = 0, val manualWatch: Int = 0)
+
+@Serializable data class ImportBatch(val id: Long, val createdAt: String, val reportType: String = "", val rowsParsed: Int = 0,
+                                     val rowsAdded: Int = 0, val duplicates: Int = 0, val skipped: Int = 0,
+                                     val rolledBackAt: String? = null)
+@Serializable data class ImportsResponse(val imports: List<ImportBatch> = emptyList())
 
 @Serializable data class SortOption(val key: String, val label: String, val enabled: Boolean, val reason: String? = null)
 
@@ -69,6 +100,11 @@ data class IdeasResponse(
     val buy: List<IdeaRow> = emptyList(),
     val sell: List<IdeaRow> = emptyList(),
     val hold: List<IdeaRow> = emptyList(),
+    val watch: List<IdeaRow> = emptyList(),
+    val mode: String = "validated",
+    val version: Long = 0,
+    val evaluatedAt: String? = null,
+    val counts: Map<String, Int> = emptyMap(),
     val shadowCounts: Map<String, Int> = emptyMap(),
     val officialCounts: Map<String, Int> = emptyMap(),
     val sortOptions: Map<String, List<SortOption>> = emptyMap(),
@@ -122,6 +158,8 @@ data class IdeaDetail(
     val costs: RoundTripCost? = null,
     val data: IdeaData? = null,
     val note: String? = null,
+    val history: List<Transition> = emptyList(),
+    val stateInfo: StateInfoTimes? = null,
 )
 
 // ---- Portfolio ---------------------------------------------------------------------------------------------
@@ -192,6 +230,8 @@ data class ImportResult(
     val duplicatesSkipped: Int = 0,
     val dryRun: Boolean = true,
     val reportType: String? = null,
+    val newInFile: Int = 0,
+    val importId: Long? = null,
     /** Server explanation when the file is a different Sharesies report (e.g. the holdings summary). */
     val hint: String? = null,
 )
@@ -211,8 +251,28 @@ object Ideas {
     fun effectiveSort(wanted: String?, options: List<SortOption>, applied: String?): String? =
         if (wanted != null && options.any { it.key == wanted && it.enabled }) wanted else applied
 
+    val DECISIONS = listOf("BUY", "SELL", "HOLD", "WATCH")
+
     fun list(r: IdeasResponse, decision: String): List<IdeaRow> = when (decision) {
-        "BUY" -> r.buy; "SELL" -> r.sell; else -> r.hold
+        "BUY" -> r.buy; "SELL" -> r.sell; "WATCH" -> r.watch; else -> r.hold
+    }
+
+    fun symbol(d: String) = when (d) { "BUY" -> "▲"; "SELL" -> "▼"; "WATCH" -> "◆"; else -> "●" }
+
+    /** Exclusive state check (mirrors the backend guarantee): every symbol appears in at most one list. */
+    fun isExclusive(r: IdeasResponse): Boolean {
+        val all = (r.buy + r.sell + r.hold + r.watch).map { it.symbol }
+        return all.size == all.toSet().size
+    }
+
+    /** Plain timeline label for one transition. */
+    fun transitionLabel(t: Transition): String {
+        val to = when (t.newState) {
+            "POSITION CLOSED" -> "Position closed"; "EXPIRED" -> "Signal expired"; "INVALIDATED" -> "Signal invalidated"
+            "NONE" -> "No signal"; else -> t.newState + (t.action?.let { " ($it)" } ?: "")
+        }
+        val from = if (t.prevState == "NONE") "" else "${t.prevState} → "
+        return from + to
     }
 
     /** Empty-list explanation: honest, never a fabricated idea. */
@@ -220,8 +280,10 @@ object Ideas {
         val key = decision.lowercase()
         val shadow = r.shadowCounts[key] ?: 0
         if (r.emptyReason != null) return r.emptyReason
-        if (decision != "BUY" && (r.portfolio?.held ?: 0) == 0) return "No holdings recorded. Import your Sharesies CSV or add transactions in Portfolio."
-        if (decision != "BUY" && r.portfolio?.warning != null) return r.portfolio.warning
+        val ownedList = decision == "SELL" || decision == "HOLD"
+        if (ownedList && (r.portfolio?.held ?: 0) == 0) return "No holdings recorded. Import your Sharesies CSV or add transactions in Portfolio."
+        if (ownedList && r.portfolio?.warning != null) return r.portfolio.warning
+        if (!showingShadow && decision == "WATCH") return "WATCH is never validated. Switch to Experimental to see it (${r.shadowCounts["watch"] ?: 0})."
         if (!showingShadow && shadow > 0) return "No validated $decision ideas. $shadow unvalidated idea(s) are being tested in shadow mode."
         return "No $decision ideas meet the rules right now."
     }

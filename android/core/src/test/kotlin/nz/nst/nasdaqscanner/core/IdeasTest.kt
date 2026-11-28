@@ -75,3 +75,36 @@ class IdeaAlertSeverityTest {
         assertEquals(Severity.WARNING, AlertRules.severity(a[1]))
     }
 }
+
+class DynamicStateTest {
+    private fun row(sym: String, d: String) = IdeaRow(symbol = sym, decision = d)
+
+    @Test fun exclusiveCheck() {
+        val ok = IdeasResponse(buy = listOf(row("A", "BUY")), watch = listOf(row("B", "WATCH")))
+        assertTrue(Ideas.isExclusive(ok))
+        assertTrue(!Ideas.isExclusive(ok.copy(watch = listOf(row("A", "WATCH")))))
+        assertEquals("B", Ideas.list(ok, "WATCH").single().symbol)
+    }
+
+    @Test fun timelineLabels() {
+        assertEquals("WATCH → BUY", Ideas.transitionLabel(Transition(at = "t", prevState = "WATCH", newState = "BUY")))
+        assertEquals("HOLD → SELL (REDUCE)", Ideas.transitionLabel(Transition(at = "t", prevState = "HOLD", newState = "SELL", action = "REDUCE")))
+        assertEquals("SELL → Position closed", Ideas.transitionLabel(Transition(at = "t", prevState = "SELL", newState = "POSITION CLOSED")))
+    }
+
+    @Test fun ideaNotificationsFollowTypeAndValidationSettings() {
+        val json = """[{"id":1,"created_at":"2026-11-27T00:00:00Z","symbol":"AAA","kind":"idea","session_date":"2026-11-26",
+          "bar_ts":"2026-11-26T21:00:00Z","feed":"sip","quality":"normal","suppressed":false,
+          "details":{"transition":"strength_change","validated":false}},
+          {"id":2,"created_at":"2026-11-27T00:00:00Z","symbol":"BBB","kind":"idea","session_date":"2026-11-26",
+          "bar_ts":"2026-11-26T21:00:00Z","feed":"sip","quality":"normal","suppressed":false,
+          "details":{"transition":"hold_to_sell","validated":false}}]"""
+        val a = ScannerJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Alert.serializer()), json)
+        val s = AlertSettings(notificationsEnabled = true, quietEnabled = false, cooldownMinutes = 0)
+        val noon = java.time.LocalTime.NOON
+        assertEquals(AlertRules.Skip.KIND, AlertRules.skipReason(a[0], s, noon, 0, emptySet(), emptyMap()))   // type off by default
+        assertNull(AlertRules.skipReason(a[1], s, noon, 0, emptySet(), emptyMap()))
+        assertEquals(Severity.CRITICAL, AlertRules.severity(a[1]))
+        assertEquals(AlertRules.Skip.KIND, AlertRules.skipReason(a[1], s.copy(ideaExperimental = false), noon, 0, emptySet(), emptyMap()))
+    }
+}

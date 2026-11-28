@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.sp
  * NASDAQ Scanner design system (docs/ANDROID_DESIGN_SPEC.md):
  * - market colours (0.7.0, owner requirement): GREEN = up / positive P/L, RED = down / negative, grey = unchanged or missing,
  *   always paired with ▲ ▼, a sign or a text label (never colour alone);
- * - decisions: BUY green, SELL red, HOLD blue; high risk orange;
+ * - decisions: BUY green, SELL red, HOLD blue, WATCH amber (◆); high risk orange;
  * - dark theme by default; navy brand palette shared with the web dashboard;
  * - tabular (fixed-width) digits everywhere so numbers line up in columns.
  */
@@ -29,7 +29,7 @@ val LocalMarketColors = staticCompositionLocalOf {
 }
 
 /** Colour of a decision label (always shown with its text). */
-fun MarketColors.decision(d: String?): Color = when (d) { "BUY" -> buy; "SELL" -> sell; "HOLD" -> hold; else -> neutral }
+fun MarketColors.decision(d: String?): Color = when (d) { "BUY" -> buy; "SELL" -> sell; "HOLD" -> hold; "WATCH" -> warn; else -> neutral }
 
 object Brand {
     val Navy = Color(0xFF0B1A33)

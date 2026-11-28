@@ -112,10 +112,25 @@ object AlertMonitor {
         return PendingIntent.getActivity(ctx, requestCode, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
+    private fun d(a: Alert, k: String): String? =
+        (a.details?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it != "null" }
+
+    /** "⚠ AAA: HOLD → SELL (REDUCE) · \$12.30 · strength 68 · risk High · EXPERIMENTAL" */
+    fun ideaTitle(a: Alert, sev: Severity): String {
+        val prev = d(a, "previous") ?: "?"; val new = d(a, "new") ?: "?"
+        val st = if (AlertRules.ideaTransition(a) == "strength_change") "$new strength ${d(a, "previous_strength")?.toDoubleOrNull()?.toInt()} → ${d(a, "strength")?.toDoubleOrNull()?.toInt()}"
+                 else (if (prev == "NONE") "new $new" else "$prev → $new") + (d(a, "action")?.let { " ($it)" } ?: "")
+        val px = d(a, "price")?.toDoubleOrNull()?.let { " · \$" + Fmt.num(it) } ?: ""
+        val risk = d(a, "risk_level")?.let { " · risk ${it.lowercase()}" } ?: ""
+        val v = if (AlertRules.ideaValidated(a)) "VALIDATED" else "EXPERIMENTAL"
+        return "${if (sev == Severity.CRITICAL) "⚠ " else ""}${a.symbol}: $st$px$risk · $v"
+    }
+
     fun title(a: Alert, sev: Severity): String = when (a.kind) {
         "intraday_volume" -> "${if (sev == Severity.CRITICAL) "⚠ " else ""}${a.symbol}: unusual volume (slot RVOL ${Fmt.ratio(AlertRules.rvolSlot(a))})"
         "daily_candidate" -> "${a.symbol}: daily scanner candidate"
         "setup" -> "${a.symbol}: ${nz.nst.nasdaqscanner.core.States.info(AlertRules.setupState(a))?.label ?: "research state changed"}"
+        "idea" -> ideaTitle(a, sev)
         else -> "${a.symbol}: ${a.kind.replace('_', ' ')}"
     }
 
@@ -151,7 +166,9 @@ object AlertMonitor {
                         val n = NotificationCompat.Builder(ctx, channelFor(sev, s))
                             .setSmallIcon(R.drawable.ic_stat_alert)
                             .setContentTitle(title(a, sev))
-                            .setContentText("${Fmt.bothZones(a.createdAt, ZoneId.of("Pacific/Auckland"))} · delayed SIP, not realtime")
+                            .setContentText((if (a.kind == "idea") (d(a, "reason")?.take(80)?.plus(" · ") ?: "") +
+                                "data ${d(a, "data_delay_min")?.toDoubleOrNull()?.toInt() ?: "?"} min old · " else "") +
+                                "${Fmt.bothZones(a.createdAt, ZoneId.of("Pacific/Auckland"))} · delayed SIP, not realtime")
                             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
                             .setPriority(if (sev == Severity.CRITICAL) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
                             .setAutoCancel(true)

@@ -277,7 +277,8 @@ def ideas(conn, horizon: str = "5", sort: str | None = None, limit: int | None =
     for r in rows:
         x = json.loads(r["row_json"])
         x.update(first_detected=r["first_detected"], last_evaluated=r["last_evaluated"],
-                 last_updated=r["last_updated"], valid_until=r["valid_until"], official=bool(x.get("validated")),
+                 last_updated=r["last_updated"], valid_until=r["valid_until"],
+                 official=(mode == VALIDATED) or bool(status[r["state"].lower()].get("validated")),
                  pending_exit=r["pending_exit"])
         p = held.get(r["symbol"])
         if p and r["state"] in ("SELL", "HOLD"):
