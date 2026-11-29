@@ -524,6 +524,9 @@ def build_status(conn, settings: Settings) -> dict:
     # Weekly research jobs (run inside the daily worker): compact, aggregate-only summary (no market data rows),
     # so the read-only Verify workflow can report validation results without an API token.
     workers["backtest"] = {"enabled": workers.get("daily", {}).get("enabled", False), "last_run": research_summary(conn)}
+    # Trade classification (v0.14.0): data-access probe + stored buckets. Inside `workers` because the VM's
+    # read-only status filter (nsv2-install) only passes version/schema/integrity/counts/workers/last_backup.
+    workers["flow"] = {"enabled": True, "last_run": _flow_status(conn)}
     latest = {}
     for tf in ("1Day", "5Min"):
         r = conn.execute("SELECT MAX(ts) FROM bars WHERE timeframe=?", (tf,)).fetchone()
