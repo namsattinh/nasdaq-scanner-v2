@@ -61,7 +61,7 @@ return final records), and off-exchange venue nuances.
 - **After the close**:
   - completes today and back-fills up to 20 prior sessions, newest first;
   - quotes for holdings, tick rule for the rest;
-  - ≤ `FLOW_DAILY_PAGES` = 1,500 pages, resumable through `kv flow.cp.*`.
+  - ≤ `FLOW_DAILY_PAGES` = 12,000 pages and time-boxed to end by 19:05 ET (before the 19:20 ET backup), resumable through `kv flow.cp.*`. It runs after the daily scan and backtest.
 - **Resources**: streaming page by page with bounded memory. Only aggregates are stored (~78 rows per symbol per session).
 - **Baseline build-up**: liquid stocks have many pages per session, so a full 20-session baseline for every Stage-2 symbol takes
   several days of nightly back-fill. Ratios show "being measured" until then.

@@ -336,20 +336,31 @@ def run_backfill(conn, client, cal, settings, now: datetime | None = None) -> di
     days = [last] + cal.previous_sessions(last, settings.flow_backfill_sessions)
     syms = select_symbols(conn, settings.flow_top_n)
     plan = [(cal.session(d), None) for d in days]
-    return _run(conn, client, plan, syms, end, settings.flow_daily_pages)
+    from .market_calendar import ET
+    hh, mm = (int(x) for x in settings.flow_daily_deadline_et.split(":"))
+    local = now.astimezone(ET)
+    deadline = local.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    if deadline <= local:                      # started late (manual run): allow one hour
+        deadline = local + timedelta(hours=1)
+    return _run(conn, client, plan, syms, end, settings.flow_daily_pages, deadline=deadline)
 
 
-def _run(conn, client, plan, syms, end, budget) -> dict:
+def _run(conn, client, plan, syms, end, budget, deadline=None) -> dict:
+    """Bounded by `budget` API pages and an optional wall-clock `deadline` (aware datetime)."""
     from .alpaca import AuthError
     start = client.requests_made
     done, errors, skipped = 0, 0, 0
+    # pages one collect_session may use before the deadline is re-checked (~0.35 s per page)
+    chunk = 600
     holdings = {s for s, why in syms if why == "holding"}
     for sess, quotes in plan:
         for sym, why in syms:
             left = budget - (client.requests_made - start)
-            if left <= 2:
+            if left <= 2 or (deadline is not None and utcnow() >= deadline):
                 skipped += 1
                 continue
+            if deadline is not None:
+                left = min(left, chunk)
             wq = quotes if quotes is not None else (sym in holdings)
             try:
                 r = collect_session(conn, client, sym, sess, end, wq, max_pages=max(1, left // (2 if wq else 1)))
@@ -360,7 +371,8 @@ def _run(conn, client, plan, syms, end, budget) -> dict:
                 errors += 1
                 log.warning("flow %s %s: %s", sym, sess.open_et.date(), type(e).__name__)
     return {"symbols": len(syms), "buckets_written": done, "requests": client.requests_made - start,
-            "budget": budget, "skipped_for_budget": skipped, "errors": errors}
+            "budget": budget, "skipped_for_budget": skipped, "errors": errors,
+            "deadline": iso(deadline) if deadline is not None else None}
 
 
 STUDY_HORIZONS_MIN = (5, 15, 30, 60, 120, "eod")
