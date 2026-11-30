@@ -527,6 +527,8 @@ def build_status(conn, settings: Settings) -> dict:
     # Trade classification (v0.14.0): data-access probe + stored buckets. Inside `workers` because the VM's
     # read-only status filter (nsv2-install) only passes version/schema/integrity/counts/workers/last_backup.
     workers["flow"] = {"enabled": workers.get("daily", {}).get("enabled", False), "last_run": _flow_status(conn)}
+    # Trade Ideas (aggregate counts only, never symbols: Verify logs of this public repo are public).
+    workers["ideas"] = {"enabled": workers.get("daily", {}).get("enabled", False), "last_run": _ideas_status(conn)}
     latest = {}
     for tf in ("1Day", "5Min"):
         r = conn.execute("SELECT MAX(ts) FROM bars WHERE timeframe=?", (tf,)).fetchone()
@@ -596,6 +598,31 @@ def _github_latest_android() -> dict | None:
         value = None
     _GH_CACHE.update(at=now, value=value)
     return value
+
+
+def _ideas_status(conn) -> dict:
+    """Counts per Trade Ideas group and the validation verdict per decision x horizon. No tickers, and holdings
+    are reported as one combined count so the owner's portfolio is not exposed in public CI logs."""
+    out: dict = {"evaluated_at": kv_get(conn, "ideas.evaluated_at"), "trigger": kv_get(conn, "ideas.evaluated_trigger"),
+                 "version": kv_get(conn, "ideas.version"), "experimental": None, "validated": None, "decisions": None}
+    try:
+        exp = {"BUY": 0, "BUY WATCH": 0, "holdings_evaluated": 0}
+        for state, action, n in conn.execute("SELECT state, action, COUNT(*) FROM idea_states WHERE mode='experimental' "
+                                             "GROUP BY state, action"):
+            if state == "BUY":
+                exp["BUY"] += n
+            elif state == "WATCH" and action != "SELL WATCH":
+                exp["BUY WATCH"] += n
+            else:
+                exp["holdings_evaluated"] += n
+        out["experimental"] = exp
+        out["validated"] = {h: n for h, n in conn.execute("SELECT horizon, COUNT(*) FROM idea_states WHERE mode='validated' "
+                                                          "GROUP BY horizon")}
+        from .decisions import validation
+        out["decisions"] = {k: v["verdict"][:24] for k, v in validation(conn)["by"].items()}
+    except Exception:  # noqa: BLE001 - tables missing on older schema / unreadable report
+        pass
+    return out
 
 
 def _flow_status(conn) -> dict:
