@@ -242,7 +242,21 @@ Hard limits (never waived by this directive):
 - `/api/app/latest` reads this public repo's GitHub releases (6 h cache), so the update check is right without a deploy.
 - Portfolio covers NASDAQ only and hides sold-out positions.
 
+## Live acceptance, first daily run on v0.14.2 (session 2026-11-30; Verify run 46538769098, 2026-11-30 23:42 UTC)
+- Version 0.14.2, schema 8, integrity OK, `problems: []`, 300 MB RAM available, 0 OOM kills.
+- **Backtest engine 6** finished in 1,271 s:
+  - 233 sessions, 440,780 events;
+  - verdicts: 87 CONSISTENT OUT-OF-SAMPLE, 207 NOT VALIDATED;
+  - `daily_candidate` 5-day mean net −0.97% (CI −1.29% to −0.66%), win rate 43.6%;
+  - score IC out-of-sample −0.0065;
+  - the strongest consistent effects are negative (gap fade, MFI ≥ 80, gap up).
+  - So the official (validated) lists stay empty unless a `decision:*` flag validates; everything else is shown as experimental.
+- **Flow back-fill** was still running at 23:42 UTC: 48,122 buckets, 127 symbols, 6 sessions. It is time-boxed to 19:05 ET.
+- **v0.14.3** adds `workers.ideas` to status: counts per group and the `decision:*` verdict per horizon, **never symbols**, and holdings
+  as one combined count, because the Verify logs of this public repo are public.
+
 ## Blockers / owner actions
+- Resolved 2026-11-28: the owner made the repo public, so Actions minutes are free. The history below is kept for reference.
 - **Still blocked on 2026-11-28 04:59 UTC** (Verify runs 16–18 failed in ~3 s).
 - **2026-11-26 23:36 UTC: GitHub Actions jobs fail within 1–2 s with no log** (Android release run, the master push run and Verify).
   - Most likely the private repo's monthly free minutes (2,000) are exhausted and the $0 budget blocks further jobs, so no money is spent. The owner must confirm under Settings → Billing → Usage.

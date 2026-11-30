@@ -49,6 +49,17 @@ def test_status_labels_delayed_feed(client):
     assert all(not w["enabled"] for w in st["workers"].values())
 
 
+def test_status_ideas_summary_has_counts_not_symbols(client, conn):
+    conn.execute("INSERT INTO idea_states(mode,horizon,symbol,state,action,first_detected,last_evaluated,last_updated,row_json) "
+                 "VALUES('experimental','*','SECRETHOLD','SELL','REDUCE','t','t','t','{}'),"
+                 "('experimental','*','PUBBUY','BUY',NULL,'t','t','t','{}'),"
+                 "('experimental','*','PUBWATCH','WATCH','BUY WATCH','t','t','t','{}')")
+    r = client.get("/api/status", headers=H)
+    ideas = r.json()["workers"]["ideas"]["last_run"]
+    assert ideas["experimental"] == {"BUY": 1, "BUY WATCH": 1, "holdings_evaluated": 1}
+    assert "SECRETHOLD" not in r.text and "PUBBUY" not in r.text
+
+
 def test_watchlist_crud(client):
     assert client.post("/api/watchlist", json={"symbol": "aaa", "note": "n"}, headers=H).status_code == 200
     assert [w["symbol"] for w in client.get("/api/watchlist", headers=H).json()["watchlist"]] == ["AAA"]
