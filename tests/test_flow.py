@@ -173,3 +173,11 @@ def test_study_point_in_time_and_groups(conn):
     assert g["brtc_lee_ready_ge2"]["60"]["n"] > 0 and g["brtc_lee_ready_ge2"]["60"]["mean_net"] > 0
     assert g["baseline_all_events"]["60"]["n"] >= g["brtc_lee_ready_ge2"]["60"]["n"]
     assert g["brtc_lee_ready_ge2"]["60"]["insufficient_sample"] is True
+
+
+def test_run_stops_at_deadline(conn):
+    from datetime import datetime, timezone
+    c = FakeClient([tr(30, 10.0)], [qt(1, 9.9, 10.1)])
+    past = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    r = flow._run(conn, c, [(SESS, True)], [("AAA", "holding"), ("BBB", "idea")], SESS.close_utc, 1000, deadline=past)
+    assert r["skipped_for_budget"] == 2 and r["requests"] == 0

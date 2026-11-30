@@ -119,19 +119,20 @@ def run_daily(conn, client, settings, now: datetime | None = None) -> dict:
     out = {"requested": res.requested, "ok": len(res.ok), "failed": len(res.failed),
            "skipped_backoff": len(res.skipped_backoff), "bars": res.bars_written, "batches": res.batches}
     out["scan"] = run_daily_scan(conn, cal, settings, now)
+    out["evaluation"] = refresh_evaluation(conn, cal, settings)
+    out["backtest"] = refresh_backtest(conn, cal, settings)
+    # Nightly trade-classification back-fill LAST (it uses the time left before the backup window).
     if settings.flow_enabled:
         from . import flow, ideas_state
         try:
-            out["flow"] = flow.run_backfill(conn, client, cal, settings, now)
-            ideas_state.evaluate(conn, now, trigger="flow")
+            out["flow"] = flow.run_backfill(conn, client, cal, settings, utcnow())
+            ideas_state.evaluate(conn, utcnow(), trigger="flow")
             from .decisions import round_trip_cost
             rep = flow.study(conn, round_trip_cost()["round_trip_pct"])
             kv_set(conn, "flow.study", json.dumps(rep))
             out["flow"]["study_groups"] = len(rep["groups"])
         except Exception as e:  # noqa: BLE001 - classification never blocks the daily scan
             out["flow"] = {"error": type(e).__name__}
-    out["evaluation"] = refresh_evaluation(conn, cal, settings)
-    out["backtest"] = refresh_backtest(conn, cal, settings)
     return out
 
 
