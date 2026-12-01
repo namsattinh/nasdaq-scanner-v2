@@ -252,6 +252,11 @@ Hard limits (never waived by this directive):
   - the strongest consistent effects are negative (gap fade, MFI ≥ 80, gap up).
   - So the official (validated) lists stay empty unless a `decision:*` flag validates; everything else is shown as experimental.
 - **Flow back-fill** was still running at 23:42 UTC: 48,122 buckets, 127 symbols, 6 sessions. It is time-boxed to 19:05 ET.
+- **Final result of that daily run** (finished 00:06:34 UTC; v0.14.3 deployed 00:31 UTC; Verify run 46546215365 green, 473 MB RAM available):
+  - scan: 3,159 symbols fetched, 1,864 eligible, 101 candidates;
+  - Trade Ideas (experimental): 45 BUY, 53 BUY WATCH, 2 holdings states;
+  - validated lists: empty. `decision:sell` is CONSISTENT OUT-OF-SAMPLE at 1/10/20 days; buy, hold and watch are NOT VALIDATED at every horizon;
+  - flow back-fill: 5,874 of the 12,000-page budget used before the 19:05 ET deadline, 1,776 symbol-sessions deferred, 0 errors; 127 symbols over 8 sessions. The deadline, not the page budget, is the binding limit (≈100 pages/min).
 - **v0.14.3** adds `workers.ideas` to status: counts per group and the `decision:*` verdict per horizon, **never symbols**, and holdings
   as one combined count, because the Verify logs of this public repo are public.
 
