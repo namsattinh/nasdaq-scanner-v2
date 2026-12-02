@@ -24,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -75,6 +74,7 @@ private fun LinkRow(label: String, value: String = "›", onClick: () -> Unit) {
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
     val theme by vm.theme.collectAsState()
+    val lang by vm.language.collectAsState()
     val auto by vm.autoRefresh.collectAsState()
     val secs by vm.refreshSeconds.collectAsState()
     val flashOn by vm.flashEnabled.collectAsState()
@@ -87,6 +87,13 @@ fun SettingsScreen(vm: AppViewModel) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Group("Appearance") {
+                Text("Language / Ngôn ngữ", fontWeight = FontWeight.SemiBold)
+                nz.nst.nasdaqscanner.core.I18n.LANGUAGES.forEach { (k, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { vm.setLanguage(k) }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(lang == k, { vm.setLanguage(k) }); Text(label)
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 Text("Theme", fontWeight = FontWeight.SemiBold)
                 listOf("dark" to "Dark (default)", "light" to "Light", "system" to "Follow phone").forEach { (k, label) ->
                     Row(Modifier.fillMaxWidth().clickable { vm.setTheme(k) }, verticalAlignment = Alignment.CenterVertically) {
