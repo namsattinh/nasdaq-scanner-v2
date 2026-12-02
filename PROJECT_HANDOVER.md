@@ -260,6 +260,16 @@ Hard limits (never waived by this directive):
 - **v0.14.3** adds `workers.ideas` to status: counts per group and the `decision:*` verdict per horizon, **never symbols**, and holdings
   as one combined count, because the Verify logs of this public repo are public.
 
+## Android 0.9.0 — Vietnamese UI (2026-12-02, owner request)
+- Released as android-v0.9.0 (signed APK on the GitHub release).
+- **How it works:**
+  - `core/I18n.kt` holds an English → Vietnamese table, matched exactly first, then by multi-word phrases. Single words match only exactly, so tickers and numbers pass through. It is tested in `I18nTest`.
+  - `ui/LocalizedText.kt` defines a package-level `Text()`; the ui files no longer import material3 `Text`, so every screen is translated through this one function.
+  - Settings → Appearance → "Language / Ngôn ngữ" (default `vi`, Prefs `lang`).
+  - Notifications are localized as well.
+- **Not yet translated:** server-generated reason lines (why/risks/one_line), old release notes, and the web dashboard.
+- Owner guide: `docs/guides/Huong_dan_Trade_Ideas.pdf` (synthetic screenshots).
+
 ## Blockers / owner actions
 - Resolved 2026-11-28: the owner made the repo public, so Actions minutes are free. The history below is kept for reference.
 - **Still blocked on 2026-11-28 04:59 UTC** (Verify runs 16–18 failed in ~3 s).
