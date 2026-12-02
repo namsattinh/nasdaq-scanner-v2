@@ -129,5 +129,18 @@ Full requirements: `docs/PHASE_5_REQUIREMENTS.md`. Item-by-item status: `docs/PH
 - [ ] Extend daily history to 3 years (disk/backup check first) for stronger next-day..5-day validation
 - [ ] P2: paper trading of the decision rules (no real orders); keep checking for an official Sharesies API
 
+## NEXT app update — Vietnamese follow-ups (owner, 2026-12-02: "ghi nhớ sửa cho lần cập nhật sau")
+Seen on the owner's phone (0.9.0):
+- Untranslated app fragments:
+  - "About 2.1× … and 2.2× …" on the stock screen;
+  - the partial "met" line;
+  - "Intraday (top N)" and "slot RVOL N×" on Home;
+  - "idea" as the alert kind label (should read e.g. "Ý tưởng: WATCH → BUY");
+  - "Pre-open" in the status bar.
+- Server-generated reason lines (why / evidence against / risks / one_line, e.g. "negative money flow proxy (CMF20); price stretched far…") are English:
+  - add a Vietnamese rendering, either a server `lang=vi` parameter or app-side templates for the fixed reason phrases;
+  - keep the numbers exact.
+- The alert badge showed 99+ after the first evaluation (100 transitions). Consider not notifying the initial bulk creation of states (baseline run).
+
 ## Phase 6 — AI & machine learning
 - [ ] Only after Phase 5 has enough out-of-sample history. Models must be small enough for the 1 GB VM or run offline in CI. No predictions shown as probabilities without calibration. No automated trading.
