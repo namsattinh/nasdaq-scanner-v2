@@ -62,7 +62,7 @@ class RefreshPolicyTest {
     }
 
     @Test fun releaseNotesNewestFirst() {
-        assertEquals("0.8.0", ReleaseNotes.ALL.first().version)
+        assertEquals("0.9.0", ReleaseNotes.ALL.first().version)
     }
 }
 

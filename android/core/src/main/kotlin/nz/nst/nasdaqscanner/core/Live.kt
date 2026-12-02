@@ -97,6 +97,8 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.9.0", "2026-12-02", listOf(
+            "Vietnamese language (default) with a Language switch in Settings → Appearance; notifications follow the chosen language")),
         Entry("0.8.0", "2026-11-29", listOf(
             "Simple Trade Ideas tab: BUY, SELL, HOLD, BUY WATCH and SELL WATCH, top 5 each, one line per stock: symbol, state, price and ×N",
             "×N = ESTIMATED buyer- (or seller-) initiated trades compared with the same time of day in earlier sessions (trade-by-trade classification with quotes)",

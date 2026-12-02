@@ -101,6 +101,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- settings (persisted)
     val theme = MutableStateFlow(prefs.themeMode)
+    val language = MutableStateFlow(prefs.language).also { nz.nst.nasdaqscanner.core.I18n.lang = it.value }
     val autoRefresh = MutableStateFlow(prefs.autoRefresh)
     val refreshSeconds = MutableStateFlow(policy.intervalSeconds)
     val flashEnabled = MutableStateFlow(prefs.flashEnabled)
@@ -185,6 +186,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ================================================================= settings
     fun setTheme(mode: String) { prefs.themeMode = mode; theme.value = mode }
+    fun setLanguage(code: String) {
+        prefs.language = code; nz.nst.nasdaqscanner.core.I18n.lang = code; language.value = code
+    }
     fun setAutoRefresh(on: Boolean) { prefs.autoRefresh = on; autoRefresh.value = on; wakeUp?.cancel() }
     fun setRefreshSeconds(s: Int) {
         policy.intervalSeconds = s; prefs.refreshSeconds = policy.intervalSeconds

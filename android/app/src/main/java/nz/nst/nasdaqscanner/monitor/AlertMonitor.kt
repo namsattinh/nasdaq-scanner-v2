@@ -141,6 +141,7 @@ object AlertMonitor {
     @SuppressLint("MissingPermission")   // checked by canNotify() just before; SecurityException also caught
     fun runOnce(ctx: Context): String {
         val prefs = Prefs(ctx)
+        nz.nst.nasdaqscanner.core.I18n.lang = prefs.language
         val s = loadSettings(prefs)
         val token = TokenStore(ctx).get() ?: return "signed out".also { prefs.lastMonitorResult = it }
         val api = ScannerApi(BuildConfig.BACKEND_URL, { token })
@@ -165,10 +166,10 @@ object AlertMonitor {
                         val sev = AlertRules.severity(a)
                         val n = NotificationCompat.Builder(ctx, channelFor(sev, s))
                             .setSmallIcon(R.drawable.ic_stat_alert)
-                            .setContentTitle(title(a, sev))
-                            .setContentText((if (a.kind == "idea") (d(a, "reason")?.take(80)?.plus(" · ") ?: "") +
+                            .setContentTitle(nz.nst.nasdaqscanner.core.I18n.t(title(a, sev)))
+                            .setContentText(nz.nst.nasdaqscanner.core.I18n.t((if (a.kind == "idea") (d(a, "reason")?.take(80)?.plus(" · ") ?: "") +
                                 "data ${d(a, "data_delay_min")?.toDoubleOrNull()?.toInt() ?: "?"} min old · " else "") +
-                                "${Fmt.bothZones(a.createdAt, ZoneId.of("Pacific/Auckland"))} · delayed SIP, not realtime")
+                                "${Fmt.bothZones(a.createdAt, ZoneId.of("Pacific/Auckland"))} · delayed SIP, not realtime"))
                             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
                             .setPriority(if (sev == Severity.CRITICAL) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
                             .setAutoCancel(true)

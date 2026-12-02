@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) openFromNotification(intent)
         setContent {
             val theme by vm.theme.collectAsState()
+            val lang by vm.language.collectAsState()
             val loggedIn by vm.loggedIn.collectAsState()
             val owner = LocalLifecycleOwner.current
             // Foreground-only refresh loop: paused when the app is in the background, resumed when visible.
@@ -55,8 +57,11 @@ class MainActivity : ComponentActivity() {
                     navigationBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(transparent)
                         else androidx.activity.SystemBarStyle.light(transparent, transparent))
             }
-            ScannerTheme(theme) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { AppRoot(vm) }
+            // Changing the language re-composes every screen so all texts switch at once.
+            key(lang) {
+                ScannerTheme(theme) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { AppRoot(vm) }
+                }
             }
         }
     }
