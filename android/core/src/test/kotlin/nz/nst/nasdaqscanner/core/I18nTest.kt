@@ -20,6 +20,11 @@ class I18nTest {
         assertEquals("SYNE 34.92", I18n.t("SYNE 34.92"))
         assertEquals("Price closed higher", I18n.t("Price closed higher"))
         assertEquals("Giá vốn bình quân", I18n.t("Average cost"))
+        assertEquals("Khoảng 2.1× buyers", I18n.t("About 2.1× buyers"))
+        assertEquals("Trong phiên (tối đa 5)", I18n.t("Intraday (top 5)"))
+        assertEquals("RVOL khung giờ 2.1×", I18n.t("slot RVOL 2.1×"))
+        assertEquals("Ý tưởng", I18n.t("idea"))
+        assertEquals("Trước giờ mở cửa", I18n.t("Pre-open"))
     }
 
     @Test fun englishIsUnchanged() {
