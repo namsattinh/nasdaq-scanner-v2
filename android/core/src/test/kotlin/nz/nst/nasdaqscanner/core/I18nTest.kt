@@ -25,6 +25,12 @@ class I18nTest {
         assertEquals("RVOL khung giờ 2.1×", I18n.t("slot RVOL 2.1×"))
         assertEquals("Ý tưởng", I18n.t("idea"))
         assertEquals("Trước giờ mở cửa", I18n.t("Pre-open"))
+        assertEquals(
+            "dấu hiệu dòng tiền âm (CMF20); giá tăng quá xa trên trung bình 20 ngày (rủi ro mua đuổi)",
+            I18n.t("negative money flow proxy (CMF20); price stretched far above its 20-day average (chase risk)")
+        )
+        assertEquals("điểm rủi ro 60/100; thanh khoản thấp (TB $2.5 triệu USD/ngày)",
+            I18n.t("risk score 60/100; low liquidity (avg $2.5M/day)"))
     }
 
     @Test fun englishIsUnchanged() {
