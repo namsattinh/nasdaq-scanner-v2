@@ -286,3 +286,14 @@ Hard limits (never waived by this directive):
 - 2026-11-26 GitHub Actions run 45584063513 `memory-budget` (real cgroups, no swap, 3,500 symbols): backfill 45 MB, daily 48, intraday 62, backup 39, API 75 MB; offline install from release wheels OK.
 - Local: `python -m pytest` → 115 passed. ShellCheck 0.11.0 (warning level) clean. pip-audit clean. gitleaks v8.30.1 clean.
 - GitHub Actions CI run 45552214998 was green (first push). Later runs: see the Actions tab.
+
+
+## 2026-12-04 continuation check (Pacific/Auckland)
+- Repository inspected from `master`; latest commit at check: `378377cab2c018a569d6640d27e81aadeaa5a492` (2026-12-02 14:00:41 UTC), merge of PR #38. Development branches observed: `master`, `claude/adoring-planck-jfr8de`, `ui-renders`.
+- No open pull requests at check time. `HANDOVER.md` and `CHANGELOG.md` do not exist; the active handover is this file (`PROJECT_HANDOVER.md`).
+- CI run 46897723826 on master: success. Production Verify run 46941673061 (2026-12-02 18:33:46 UTC): success; release/current version `v0.14.3`, schema 8, integrity OK, `problems: []`, API and universe/daily/intraday/backup timers active, 418 MB available RAM, 0 OOM kills, 37,608 MB disk free. Backup restore drill passed; backup upload reported true.
+- Production dataset at Verify: 5,611 symbols, 1,021,610 bars, 974 alerts, 1 watchlist entry, 3,155 active common stocks. Daily run 2026-12-01: 3,159 requested/3,159 successful, 0 failures; 101 candidates. Intraday run completed 65/65 with 0 failures.
+- Backtest evidence remains cautionary: daily_candidate 5-session mean net -0.9729%, win rate 43.6%, score IC out-of-sample -0.0065; BUY/HOLD/WATCH remain unvalidated and experimental. SELL is validated at selected horizons only. Do not present experimental ideas as validated recommendations.
+- Android release `android-v0.9.0` is published (2026-12-02), signed APK SHA256 recorded on GitHub Release. Found stale `scanner/app_release.json` still advertising 0.7.0. Corrected source metadata to 0.9.0 on branch `claude/sync-android-090-release-metadata`; this metadata is not production-active until included in a backend release and deployed.
+- Outstanding owner-requested Android follow-ups remain: translate remaining fragments (multipliers, partial “met” line, Intraday/slot RVOL labels, alert kind “idea”, Pre-open), translate server-generated reason lines without changing numeric values, and avoid notification flood on initial baseline state creation. Do not silently change alert semantics without tests.
+- Infrastructure/data safety: preserve existing Oracle VM `nasdaq-scanner-vm` (1 GB E2.1.Micro, IP 159.13.63.133), existing production DB and configuration; no VM changes or production deployment were made during this inspection. NZD 35,000 vehicle budget is unrelated and remains a hard user planning constraint outside scanner scope.
