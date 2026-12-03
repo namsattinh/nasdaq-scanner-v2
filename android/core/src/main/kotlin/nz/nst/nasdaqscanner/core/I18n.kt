@@ -32,6 +32,8 @@ object I18n {
         synchronized(cache) { cache[text]?.let { return it } }
         var out = text
         for ((en, vi) in phrases) if (out.contains(en)) out = out.replace(en, vi)
+        // Server reason templates append this unit directly to a dynamic numeric value (e.g. $2.5M/day).
+        out = out.replace("M/day)", " triệu USD/ngày)")
         synchronized(cache) { cache[text] = out }
         return out
     }
@@ -315,7 +317,6 @@ quiet accumulation proxy: small move, rising volume, positive CMF => dấu hiệ
 3+ high-volume weak closes in 10 sessions (distribution proxy) => từ 3 phiên đóng cửa yếu với khối lượng cao trong 10 phiên (dấu hiệu phân phối)
 risk score\s => điểm rủi ro\s
 low liquidity (avg $ => thanh khoản thấp (TB $
- M/day) => triệu USD/ngày)
 low price ($ => giá thấp ($
 price stretched far above its 20-day average (chase risk) => giá tăng quá xa trên trung bình 20 ngày (rủi ro mua đuổi)
 large gap\s => khoảng trống giá lớn\s
