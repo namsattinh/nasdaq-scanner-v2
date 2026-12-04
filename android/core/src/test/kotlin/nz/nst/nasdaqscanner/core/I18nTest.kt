@@ -27,7 +27,7 @@ class I18nTest {
         assertEquals("Ý tưởng", I18n.t("Ideas"))
         assertEquals("Giá gần nhất $12.50", I18n.t("Last price $12.50"))
         assertEquals("Dữ liệu đến 2026-12-04", I18n.t("Data up to 2026-12-04"))
-        assertEquals("Mã tăng hôm nay", I18n.t("Stocks up today"))
+        assertEquals("Stocks up hôm nay", I18n.t("Stocks up today"))
         assertEquals("Trước giờ mở cửa", I18n.t("Pre-open"))
         assertEquals(
             "dấu hiệu dòng tiền âm (CMF20); giá tăng quá xa trên trung bình 20 ngày (rủi ro mua đuổi)",
