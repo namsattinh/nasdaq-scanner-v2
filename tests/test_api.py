@@ -293,27 +293,29 @@ def test_app_latest_prefers_newer_github_release(client, monkeypatch):
 
 
 def test_github_release_cache_refreshes_after_one_minute(monkeypatch):
+    from unittest.mock import Mock
     import httpx
     import scanner.api as api_module
 
     api_module._GH_CACHE.clear()
     calls = []
+    response = Mock(status_code=200)
+    response.json.return_value = [{
+        "tag_name": "android-v0.9.1",
+        "draft": False,
+        "prerelease": False,
+        "published_at": "2026-12-04T03:20:24Z",
+    }]
 
-    class Response:
-        status_code = 200
+    def fake_get(*args, **kwargs):
+        calls.append((args, kwargs))
+        return response
 
-        @staticmethod
-        def json():
-            return [{
-                "tag_name": "android-v0.9.1",
-                "draft": False,
-                "prerelease": False,
-                "published_at": "2026-12-04T03:20:24Z",
-            }]
+    monkeypatch.setattr(httpx, "get", fake_get)
 
-    monkeypatch.setattr(httpx, "get", lambda *args, **kwargs: calls.append(1) or Response())
-
-    assert api_module._github_latest_android()["latest_version"] == "0.9.1"
+    result = api_module._github_latest_android()
+    assert result is not None, f"GitHub release lookup returned None; calls={calls!r}"
+    assert result["latest_version"] == "0.9.1"
     assert api_module._github_latest_android()["latest_version"] == "0.9.1"
     assert len(calls) == 1  # still cached inside the one-minute window
 
