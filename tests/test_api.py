@@ -289,3 +289,38 @@ def test_app_latest_prefers_newer_github_release(client, monkeypatch):
     assert j["android"]["signing_cert_sha256_prefix"]                       # bundled fields kept
     monkeypatch.setattr(api_mod, "_github_latest_android", lambda: None)
     assert client.get("/api/app/latest", headers=H).json()["source"] == "bundled"
+
+
+
+def test_github_release_cache_refreshes_after_one_minute(monkeypatch):
+    import time
+    import httpx
+    import scanner.api as api_module
+
+    api_module._GH_CACHE.clear()
+    clock = [100.0]
+    calls = []
+
+    class Response:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return [{
+                "tag_name": "android-v0.9.1",
+                "draft": False,
+                "prerelease": False,
+                "published_at": "2026-12-04T03:20:24Z",
+            }]
+
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(httpx, "get", lambda *args, **kwargs: calls.append(1) or Response())
+
+    assert api_module._github_latest_android()["latest_version"] == "0.9.1"
+    clock[0] += 30
+    assert api_module._github_latest_android()["latest_version"] == "0.9.1"
+    assert len(calls) == 1  # still cached inside the one-minute window
+
+    clock[0] += 31
+    assert api_module._github_latest_android()["latest_version"] == "0.9.1"
+    assert len(calls) == 2  # fetched again once the cache expires
