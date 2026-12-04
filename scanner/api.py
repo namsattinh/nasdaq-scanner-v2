@@ -580,7 +580,8 @@ def _github_latest_android() -> dict | None:
     """Newest `android-vX.Y.Z` release of this public repo. Only this repository's release URL is returned."""
     import time
     now = time.monotonic()
-    if _GH_CACHE.get("at") and now - _GH_CACHE["at"] < 6 * 3600:
+    # Keep the release cache short: manual Android update checks must see newly published APKs promptly.
+    if _GH_CACHE.get("at") and now - _GH_CACHE["at"] < 60:
         return _GH_CACHE.get("value")
     value = None
     try:
