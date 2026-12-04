@@ -297,8 +297,8 @@ def test_github_release_cache_refreshes_after_one_minute(monkeypatch):
     import httpx
     import scanner.api as api_module
 
-    # Replace the module cache object entirely so state left by other tests cannot leak in.
-    monkeypatch.setattr(api_module, "_GH_CACHE", {})
+    # Patch the exact globals dictionary used by the function, avoiding module alias/cache leakage.
+    monkeypatch.setitem(api_module._github_latest_android.__globals__, "_GH_CACHE", {"at": 0, "value": None})
     calls = []
     response = Mock(status_code=200)
     response.json.return_value = [{
