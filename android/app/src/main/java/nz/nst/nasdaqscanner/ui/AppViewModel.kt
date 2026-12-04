@@ -52,7 +52,7 @@ data class Load<T>(
 
 /** Short labels so the bottom bar never truncates at large font scales. */
 enum class Tab(val label: String, val title: String) {
-    DASHBOARD("Home", "NASDAQ Scanner"), IDEAS("Ideas", "Trade Ideas"), SCANNER("Scan", "Scanner"),
+    DASHBOARD("Home", "NASDAQ Scanner"), IDEAS("Ideas", "Ideas"), SCANNER("Scan", "Scanner"),
     PORTFOLIO("Portfolio", "Portfolio & Watchlist"), ALERTS("Alerts", "Alerts")
 }
 
