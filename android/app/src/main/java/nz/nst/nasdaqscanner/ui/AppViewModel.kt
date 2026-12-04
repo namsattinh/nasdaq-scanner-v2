@@ -52,7 +52,7 @@ data class Load<T>(
 
 /** Short labels so the bottom bar never truncates at large font scales. */
 enum class Tab(val label: String, val title: String) {
-    DASHBOARD("Home", "NASDAQ Scanner"), IDEAS("Ideas", "Trade Ideas"), SCANNER("Scan", "Scanner"),
+    DASHBOARD("Home", "NASDAQ Scanner"), IDEAS("Ideas", "Ideas"), SCANNER("Scan", "Scanner"),
     PORTFOLIO("Portfolio", "Portfolio & Watchlist"), ALERTS("Alerts", "Alerts")
 }
 
@@ -254,7 +254,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onSuccess = { flashFrom(dailyFlash, "D", it.rows, false) }) { it }
     fun refreshIntraday() = load("intraday", intraday, { api.intraday() },
         onSuccess = { flashFrom(intradayFlash, "I", it.rows, true) }) { it }
-    fun refreshAlerts() = load("alerts", alerts, { api.alerts(includeSuppressed = showSuppressed.value) }) { it.alerts }
+    fun refreshAlerts() = load("alerts", alerts, { api.alerts(includeSuppressed = showSuppressed.value) },
+        onSuccess = { response ->
+            // First install / first version with read-state support: baseline the existing server history.
+            // Keep the alerts visible, but do not badge the entire historical backlog as newly unread.
+            // Later alerts remain unread; notification delivery has its own independent lastNotifiedId.
+            if (prefs.readState == null) {
+                readState.update { it.markAllRead(response.alerts) }
+                prefs.readState = readState.value.encode()
+            }
+        }) { it.alerts }
     fun refreshWatchlist() = load("watchlist", watchlist, { api.watchlist() },
         onSuccess = { r -> prefs.watchlistCache = r.watchlist.map { it.symbol }.toSet() }) { it.watchlist }
     fun checkForUpdates() = load("app_latest", appLatest, { api.appLatest() }) { it }

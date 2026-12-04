@@ -20,6 +20,21 @@ class I18nTest {
         assertEquals("SYNE 34.92", I18n.t("SYNE 34.92"))
         assertEquals("Price closed higher", I18n.t("Price closed higher"))
         assertEquals("Giá vốn bình quân", I18n.t("Average cost"))
+        assertEquals("Khoảng 2.1× buyers", I18n.t("About 2.1× buyers"))
+        assertEquals("Trong phiên (tối đa 5)", I18n.t("Intraday (top 5)"))
+        assertEquals("RVOL khung giờ 2.1×", I18n.t("slot RVOL 2.1×"))
+        assertEquals("Ý tưởng", I18n.t("idea"))
+        assertEquals("Ý tưởng", I18n.t("Ideas"))
+        assertEquals("Giá gần nhất $12.50", I18n.t("Last price $12.50"))
+        assertEquals("Dữ liệu đến 2026-12-04", I18n.t("Data up to 2026-12-04"))
+        assertEquals("Mã tăng giá hôm nay", I18n.t("Stocks up today"))
+        assertEquals("Trước giờ mở cửa", I18n.t("Pre-open"))
+        assertEquals(
+            "dấu hiệu dòng tiền âm (CMF20); giá tăng quá xa trên trung bình 20 ngày (rủi ro mua đuổi)",
+            I18n.t("negative money flow proxy (CMF20); price stretched far above its 20-day average (chase risk)")
+        )
+        assertEquals("điểm rủi ro 60/100; thanh khoản thấp (TB $2.5 triệu USD/ngày)",
+            I18n.t("risk score 60/100; low liquidity (avg $2.5M/day)"))
     }
 
     @Test fun englishIsUnchanged() {

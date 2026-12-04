@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -181,7 +182,8 @@ fun MainScreen(vm: AppViewModel) {
             }
         },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
+        SelectionContainer {
+            Column(Modifier.padding(pad).fillMaxSize()) {
             BrandBanner(vm)
             DataStatusBar(market.data, conn, countdown, auto)
             when (top) {
@@ -198,6 +200,7 @@ fun MainScreen(vm: AppViewModel) {
                     Tab.PORTFOLIO -> PortfolioScreen(vm)
                     Tab.ALERTS -> AlertsScreen(vm)
                 }
+            }
             }
         }
     }
