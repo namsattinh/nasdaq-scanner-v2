@@ -17,6 +17,17 @@ data class ExpScores(
     val note: String = "",
 )
 
+/** Quantified context for an active price-extension / chase-risk warning. */
+@Serializable
+data class ChaseRiskInfo(
+    val price: Double? = null,
+    val sma20: Double? = null,
+    val distancePct: Double? = null,
+    val extensionAtr: Double? = null,
+    val riskLevel: String? = null,
+    val guidance: String? = null,
+)
+
 /** One research state with its explanation. Not a trading instruction. */
 @Serializable
 data class StateInfo(
@@ -24,6 +35,7 @@ data class StateInfo(
     val supporting: List<String> = emptyList(),
     val contradicting: List<String> = emptyList(),
     val risks: List<String> = emptyList(),
+    val chaseRisk: ChaseRiskInfo? = null,
     val invalidation: String? = null,
     val invalidationLevel: Double? = null,
     val unavailableData: List<String> = emptyList(),
