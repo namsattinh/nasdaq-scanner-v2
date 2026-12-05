@@ -35,13 +35,18 @@ class SetupsTest {
           "rows":[{"symbol":"AAA","state":"BULLISH SETUP","since":"2026-11-26","age":2,"bullish":70.4,"bearish":1.2,
           "risk":8.0,"strength":82.3,"price":32.4,"change_pct":0.07,"rvol":4.4,"score":83.3,
           "detail":{"state":{"state":"BULLISH SETUP","supporting":["close above the 20-session high"],"contradicting":[],
-          "risks":[],"invalidation":"a close back below the breakout level invalidates it","invalidation_level":30.6,
+          "risks":[],"chase_risk":{"price":36.0,"sma20":32.0,"distance_pct":0.125,"extension_atr":3.2,"risk_level":"HIGH",
+          "guidance":"Wait for a pullback toward SMA20; avoid chasing at this extended price."},
+          "invalidation":"a close back below the breakout level invalidates it","invalidation_level":30.6,
           "unavailable_data":["quote/spread"],"validation":"NOT VALIDATED (research label)","previous_state":null},
           "scores":{"version":"x1","bullish":70.4,"bearish":1.2,"risk":8.0,"strength":82.3,"coverage":1.0},
           "flags":{"breakout_confirmation":true,"atr14":0.5,"available":true}}}],"note":"EXPERIMENTAL"}"""
         val r = ScannerJson.decodeFromString(SetupsResponse.serializer(), json)
         val d = r.rows.single().detail!!
         assertEquals(30.6, d.state!!.invalidationLevel!!, 1e-9)
+        assertEquals(36.0, d.state!!.chaseRisk!!.price!!, 1e-9)
+        assertEquals(0.125, d.state!!.chaseRisk!!.distancePct!!, 1e-9)
+        assertEquals("HIGH", d.state!!.chaseRisk!!.riskLevel)
         assertEquals(listOf("breakout_confirmation"), SetupBlock(d.flags, d.scores, d.state).activeFlags())
         assertEquals(0.5, SetupBlock(d.flags).flagValue("atr14")!!, 1e-9)
     }
