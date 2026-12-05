@@ -766,9 +766,6 @@ Current price => Giá hiện tại
 20-day average (SMA20) => Trung bình 20 ngày (SMA20)
 Above SMA20 => Cao hơn SMA20
 Extension => Độ kéo giãn
-LOW => THẤP
-MEDIUM => TRUNG BÌNH
-HIGH => CAO
 Wait for a pullback toward SMA20; avoid chasing at this extended price. => Chờ giá điều chỉnh về gần SMA20; tránh mua đuổi ở mức giá đã tăng quá xa.
 Wait for sideways consolidation or a pullback toward SMA20; avoid chasing. => Chờ giá đi ngang tích luỹ hoặc điều chỉnh về gần SMA20; tránh mua đuổi.
 Reference bands: below 5% = low; 5–8% = medium; 8% or more = high. ATR extension can raise the risk band. => Ngưỡng tham khảo: dưới 5% = thấp; 5–8% = trung bình; từ 8% = cao. Độ kéo giãn theo ATR có thể nâng mức rủi ro.
