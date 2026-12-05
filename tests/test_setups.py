@@ -1,6 +1,8 @@
 """Experimental research states (R2). SYNTHETIC scenarios through the production metrics code."""
 import random
 
+import pytest
+
 from scanner import setups
 from scanner.config import Settings
 from scanner.scan import is_candidate, is_eligible, metrics_for_session
@@ -46,6 +48,12 @@ def test_multi_day_run_is_chase_risk():
     b.append((p * 1.03, p * 1.13, p * 1.02, p * 1.12, 6_000_000))
     _, su = run(b)
     assert su["state"]["state"] == "CHASE RISK" and su["flags"]["chase_risk"] is True
+    detail = su["state"]["chase_risk"]
+    assert detail["price"] > detail["sma20"] > 0
+    assert detail["distance_pct"] == pytest.approx(detail["price"] / detail["sma20"] - 1.0, abs=1e-4)
+    assert detail["extension_atr"] is not None
+    assert detail["risk_level"] in ("LOW", "MEDIUM", "HIGH")
+    assert "avoid chasing" in detail["guidance"].lower()
 
 
 def test_penny_illiquid_spike_is_avoid():

@@ -303,3 +303,11 @@ Hard limits (never waived by this directive):
 - Shortened the Ideas navigation/app-bar title to the localized `Ideas` label (`Ý tưởng`) to prevent the former `Ý tưởng giao...` truncation; the Ideas page heading remains descriptive.
 - Expanded Vietnamese phrase coverage for dynamic Ideas labels/reasons and added I18n regression assertions. The generic phrase translator still deliberately leaves unknown English text unchanged rather than guessing; further real-device review is required to identify any remaining server phrases.
 - These changes are on PR #39 and are not merged/released. GitHub Actions have not yet produced runs for the latest commit(s), so no test/build success is claimed for this follow-up. No production deploy, Oracle VM change, DB/data mutation, or APK publication was performed.
+
+## 2026-12-05 — Quantified chase-risk explanation (in progress)
+- Owner approved improving the existing “price stretched far above its 20-day average (chase risk)” explanation.
+- Existing detection, BUY exclusion and scoring rules are preserved. Backend state detail now adds current close, prior-20-session SMA20, percentage distance, ATR extension, risk band and a plain-language wait/pullback suggestion when chase risk is active.
+- Reference bands: LOW < 5%, MEDIUM 5–8%, HIGH ≥ 8%; extension ≥ 3 ATR raises to HIGH and ≥ 2.5 ATR raises to at least MEDIUM. These are transparent caution labels, not calibrated probabilities or buy/sell rules.
+- Android stock-detail Setup card renders the price, SMA20, distance, ATR extension, risk level and guidance; Vietnamese translations and backend/Android decoding tests were added.
+- Changes are on branch `claude/chase-risk-explanation`; CI and Android build are pending. New detail fields appear after the next daily scan computes a new setup state.
+- No merge, production deployment, APK release, production data/configuration change, Oracle VM operation or live-market-data collection was performed.

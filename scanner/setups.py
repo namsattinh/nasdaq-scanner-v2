@@ -167,10 +167,24 @@ def decide_state(m: dict, ef: dict, sc: dict, prev_state: str | None = None) -> 
     if s.get("gap_pct") is not None and abs(s["gap_pct"]) > 0.1: risks.append(f"large gap {s['gap_pct']:+.0%}")
 
     def out(state, invalidation=None, inv_level=None):
+        chase = None
+        if ef.get("chase_risk") and price is not None and sma20 is not None and sma20 > 0:
+            distance = price / sma20 - 1.0
+            extension = s.get("extension_atr")
+            risk_level = ("HIGH" if distance >= 0.08 or (extension is not None and extension >= 3.0)
+                          else "MEDIUM" if distance >= 0.05 or (extension is not None and extension >= 2.5)
+                          else "LOW")
+            guidance = ("Wait for a pullback toward SMA20; avoid chasing at this extended price."
+                        if distance >= 0.15 else
+                        "Wait for sideways consolidation or a pullback toward SMA20; avoid chasing.")
+            chase = {"price": round(price, 4), "sma20": round(sma20, 4),
+                     "distance_pct": round(distance, 6),
+                     "extension_atr": round(extension, 3) if extension is not None else None,
+                     "risk_level": risk_level, "guidance": guidance}
         return {"state": state, "version": SETUP_VERSION, "supporting": pro, "contradicting": con, "risks": risks,
                 "invalidation": invalidation, "invalidation_level": (round(inv_level, 4) if inv_level else None),
-                "unavailable_data": UNAVAILABLE, "validation": "NOT VALIDATED (research label)",
-                "previous_state": prev_state}
+                "chase_risk": chase, "unavailable_data": UNAVAILABLE,
+                "validation": "NOT VALIDATED (research label)", "previous_state": prev_state}
 
     if not ef.get("available") or (sc.get("coverage") or 0) < 0.6:
         return out("INSUFFICIENT DATA")

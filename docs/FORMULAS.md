@@ -158,6 +158,8 @@ Unavailable data is listed and never guessed: quote/spread, float, market cap, f
 | chase_risk | overextended_up, OR (MFI ≥ 85 AND extension ≥ 2.5 ATR AND ≥ 8 % above SMA20) |
 | pullback_retest | **not computed** (needs a lookback longer than the 20-session window): always None |
 
+**Chase-risk explanation shown in Android stock details:** current close and SMA20 are displayed with distance = close / SMA20 − 1. Reference bands are LOW < 5%, MEDIUM 5–8%, HIGH ≥ 8%; an extension of ≥ 3 ATR also raises the band to HIGH, and ≥ 2.5 ATR raises it to at least MEDIUM. These are transparent caution bands, not statistically calibrated probabilities or buy/sell rules. The existing chase-risk detection and BUY exclusion remain unchanged.
+
 **Scores (0–100 each, heuristic):**
 - **bullish / bearish:** mirrored components: trend 15, close location 10, money flow (CMF) 15, breakout/breakdown 15, setup 15, acceleration 10, move 10, volume confirmation on an up/down day 10.
 - **strength** (how unusual, direction-free) = 40·RVOL/5 + 30·z/4 + 30·(VA−1)/2.
