@@ -59,11 +59,12 @@ return final records), and off-exchange venue nuances.
   3. the top `FLOW_TOP_N` = 30 by daily relative trade count.
 - **Intraday**: every 15 min, today's buckets with quotes, ≤ `FLOW_LIVE_PAGES` = 300 API pages per run.
 - **After the close**:
-  - completes today and back-fills up to 20 prior sessions, newest first;
+  - completes today and scans up to 60 prior sessions, newest first, to build a same-time-of-day baseline;
+  - metrics use the latest 20 complete comparable sessions from that wider 60-session lookback (minimum 10 required);
   - quotes for holdings, tick rule for the rest;
   - ≤ `FLOW_DAILY_PAGES` = 12,000 pages and time-boxed to end by 19:05 ET (before the 19:20 ET backup), resumable through `kv flow.cp.*`. It runs after the daily scan and backtest.
 - **Resources**: streaming page by page with bounded memory. Only aggregates are stored (~78 rows per symbol per session).
-- **Baseline build-up**: the collector scans up to 60 prior sessions because a session may be incomplete at the comparison time or may not yet have finished downloading. Metrics select the latest 20 complete, same-time-of-day sessions from this wider lookback. Liquid stocks have many pages per session, so back-fill remains bounded and resumable across multiple nights. Ratios show "being measured" until at least 10 comparable sessions are available.
+- **Baseline build-up**: recent sessions can be incomplete at the comparison time or still downloading. The collector therefore scans beyond them, but the nightly page/time budget means historical backfill may take multiple nights. A symbol stays "being measured" until at least 10 comparable sessions have actually been collected.
 
 ## Historical replay (`flow.study`, kv `flow.study`)
 - **Events**: every 15 minutes per symbol and session. Only data up to that bucket and baselines from earlier sessions are used.
@@ -80,7 +81,7 @@ return final records), and off-exchange venue nuances.
   backtest engine, which already runs on ~1 year of real history.
 
 ## Limits
-- No ground truth for the aggressor side is available for free, so accuracy cannot be measured directly. Published academic
-  studies report roughly 75–90 % agreement for Lee-Ready on US equities, lower for fast markets. This is not verified here.
+- No ground truth for the aggressor side is available for free, so accuracy cannot be measured directly. Published
+  academic studies report roughly 75–90 % agreement for Lee-Ready on US equities, lower for fast markets. This is not verified here.
 - Quote/trade timestamps come from different SIP processors, so sub-millisecond ordering is approximate.
 - An estimate of buying pressure is **not** a prediction that the price will rise.
