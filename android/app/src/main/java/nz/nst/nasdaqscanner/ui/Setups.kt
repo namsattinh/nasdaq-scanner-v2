@@ -167,6 +167,26 @@ fun SetupCard(latest: SymbolSetupLatest?, lastPrice: Double?) {
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         States.info(latest.state)?.let { Text(it.meaning, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
+        s.chaseRisk?.let { c ->
+            val riskColor = when (c.riskLevel) {
+                "HIGH" -> LocalMarketColors.current.down
+                "MEDIUM" -> LocalMarketColors.current.warn
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Text("Chase-risk breakdown", style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 8.dp))
+            Text("Risk: \${c.riskLevel ?: "—"}", color = riskColor, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelMedium)
+            MetricLine("Current price", c.price?.let { "$" + Fmt.num(it) } ?: Fmt.NA)
+            MetricLine("20-day average (SMA20)", c.sma20?.let { "$" + Fmt.num(it) } ?: Fmt.NA)
+            MetricLine("Above SMA20", Fmt.pct(c.distancePct).removePrefix("+"), riskColor)
+            MetricLine("Extension", c.extensionAtr?.let { Fmt.num(it, 1) + " ATR" } ?: Fmt.NA)
+            Text(c.guidance ?: "Wait for consolidation or a pullback toward SMA20; avoid chasing.",
+                style = MaterialTheme.typography.bodySmall, color = riskColor,
+                modifier = Modifier.padding(top = 4.dp))
+            Text("Reference bands: below 5% = low; 5–8% = medium; 8% or more = high. ATR extension can raise the risk band.",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.height(6.dp))
         ScoreBars(latest.bullish, latest.bearish, latest.risk)
         Bullets("Why this stock?", s.supporting, MaterialTheme.colorScheme.onSurface)
