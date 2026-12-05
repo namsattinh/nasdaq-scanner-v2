@@ -13,6 +13,10 @@ class I18nTest {
     @Test fun exactAndPhraseAndPassthrough() {
         I18n.lang = I18n.VI
         assertEquals("Danh mục", I18n.t("Portfolio"))
+        assertEquals("Chi tiết rủi ro mua đuổi", I18n.t("Chase-risk breakdown"))
+        assertEquals("Mức rủi ro: CAO", I18n.t("Risk: HIGH"))
+        assertEquals("Giá hiện tại", I18n.t("Current price"))
+        assertEquals("Trung bình 20 ngày (SMA20)", I18n.t("20-day average (SMA20)"))
         assertEquals("Cập nhật 01/12 10:25 · giá chậm khoảng 20 phút · ",
             I18n.t("Updated 01/12 10:25 · prices delayed about 20 min · "))
         assertEquals("Máy chủ: https://x", I18n.t("Server: https://x"))
