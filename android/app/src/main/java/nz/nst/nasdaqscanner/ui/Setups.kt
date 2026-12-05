@@ -175,7 +175,7 @@ fun SetupCard(latest: SymbolSetupLatest?, lastPrice: Double?) {
             }
             Text("Chase-risk breakdown", style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(top = 8.dp))
-            Text("Risk: \${c.riskLevel ?: "—"}", color = riskColor, fontWeight = FontWeight.Bold,
+            Text("Risk: ${c.riskLevel ?: "—"}", color = riskColor, fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.labelMedium)
             MetricLine("Current price", c.price?.let { "$" + Fmt.num(it) } ?: Fmt.NA)
             MetricLine("20-day average (SMA20)", c.sma20?.let { "$" + Fmt.num(it) } ?: Fmt.NA)
