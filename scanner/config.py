@@ -69,7 +69,7 @@ class Settings:
     # Nightly budget (owner request 2026-11-30): up to 12,000 pages, time-boxed to end before the 19:20 ET backup.
     flow_daily_pages: int = field(default_factory=lambda: _int("FLOW_DAILY_PAGES", 12000))
     flow_daily_deadline_et: str = field(default_factory=lambda: os.environ.get("FLOW_DAILY_DEADLINE_ET", "19:05"))
-    flow_backfill_sessions: int = field(default_factory=lambda: _int("FLOW_BACKFILL_SESSIONS", 20))
+    flow_backfill_sessions: int = field(default_factory=lambda: _int("FLOW_BACKFILL_SESSIONS", 60))
     intraday_cap_days: int = 60
     intraday_initial_days: int = 45
     overlap_days: int = 3

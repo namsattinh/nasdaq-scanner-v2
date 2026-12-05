@@ -136,6 +136,29 @@ def test_ratios_need_baseline_and_use_same_time_window(conn):
     assert flow.metrics(conn, "ZZZ", "2026-11-24")["brtc"] is None          # zero baseline: no infinite ratio
 
 
+def test_metrics_searches_past_recent_incomplete_sessions(conn):
+    # Twenty recent sessions have only two buckets; twelve older sessions are complete through slot 2.
+    def seed_slots(day, slots, buy=10, sell=10):
+        for slot in slots:
+            conn.execute(
+                "INSERT INTO trade_flow(symbol,session_date,slot,bucket_start,method_version,total,lr_buy,lr_sell,"
+                "lr_unknown,tick_buy,tick_sell,tick_unknown,by_quote,no_quote,excluded,auction,locked_crossed) "
+                "VALUES('AAA',?,?,?,?,?,?,?,0,?,?,0,?,0,0,0,0)",
+                (day, slot, f"{day}T14:{30 + 5 * slot:02d}:00Z", flow.METHOD_VERSION,
+                 buy + sell, buy, sell, buy, sell, buy + sell),
+            )
+
+    for day in range(1, 13):
+        seed_slots(f"2026-09-{day:02d}", range(3))
+    for day in range(1, 21):
+        seed_slots(f"2026-10-{day:02d}", range(2))
+    seed_slots("2026-11-24", range(3), buy=30, sell=10)
+
+    m = flow.metrics(conn, "AAA", "2026-11-24", upto_slot=2)
+    assert m["baseline_sessions"] == 12
+    assert m["method"] == "lee_ready"
+    assert m["brtc"] == 3.0
+
 def test_tick_rule_used_when_quotes_missing(conn):
     days = [f"2026-10-{d:02d}" for d in range(1, 13)]
     _seed_flow(conn, "AAA", days, [10] * 12, [10] * 12, by_quote=0)

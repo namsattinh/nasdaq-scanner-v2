@@ -25,6 +25,7 @@ BUCKET_NS = 300 * 10**9
 QUOTE_MAX_AGE_NS = 5 * 10**9         # older quotes are not used (stale NBBO) -> tick rule
 MIN_BASELINE_SESSIONS = 10           # fewer prior sessions at the same time of day -> ratio None
 BASELINE_SESSIONS = 20
+BASELINE_LOOKBACK_SESSIONS = 60  # scan beyond incomplete recent sessions to find 20 comparable days
 # SIP sale conditions (CTA/UTP letters as returned by Alpaca). Excluded: not regular-way trades at the time they
 # print (extended hours, out of sequence, average/derivatively priced, prior reference). Auction prints are
 # counted but have no aggressor side (unknown). Verify against Alpaca's condition table when it changes.
@@ -215,8 +216,9 @@ def metrics(conn, symbol: str, session_date: str | None = None, upto_slot: int |
         "SUM(lr_unknown) AS lr_unknown, SUM(tick_buy) AS tick_buy, SUM(tick_sell) AS tick_sell, SUM(tick_unknown) AS tick_unknown, "
         "SUM(by_quote) AS by_quote FROM trade_flow WHERE symbol=? AND session_date<? AND method_version=? AND slot<=? "
         "GROUP BY session_date ORDER BY session_date DESC LIMIT ?",
-        (symbol, session_date, METHOD_VERSION, k, BASELINE_SESSIONS)).fetchall()
-    full = [p for p in prior if p["n"] == k + 1]               # only sessions with every bucket up to the slot
+        (symbol, session_date, METHOD_VERSION, k, BASELINE_LOOKBACK_SESSIONS)).fetchall()
+    # Filter for complete sessions before taking the latest 20; incomplete recent dates must not crowd out older days.
+    full = [p for p in prior if p["n"] == k + 1][:BASELINE_SESSIONS]
     use_lr = cur["total"] > 0 and cur["by_quote"] / cur["total"] >= 0.8
     lr_base = [p for p in full if p["total"] and p["by_quote"] / p["total"] >= 0.8]
     method = "lee_ready" if (use_lr and len(lr_base) >= MIN_BASELINE_SESSIONS) else "tick_rule"
