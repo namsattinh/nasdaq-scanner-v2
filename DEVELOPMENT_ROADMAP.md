@@ -144,3 +144,12 @@ Seen on the owner's phone (0.9.0):
 
 ## Phase 6 — AI & machine learning
 - [ ] Only after Phase 5 has enough out-of-sample history. Models must be small enough for the 1 GB VM or run offline in CI. No predictions shown as probabilities without calibration. No automated trading.
+
+## 2026-12-05 — Chase-risk explanation
+- [x] Preserve existing chase-risk detection and BUY exclusion.
+- [x] Add price, SMA20, percentage distance and ATR extension to the active chase-risk state detail.
+- [x] Add transparent LOW / MEDIUM / HIGH caution bands and plain-language pullback/consolidation guidance.
+- [x] Render the breakdown on Android stock details and localize it in Vietnamese.
+- [x] Add synthetic backend and Android parser/translation regression tests.
+- [ ] Await CI, backend test suite and Android build on PR; no merge or release yet.
+- [ ] After authorized release/deploy, verify the next daily scan populates the new details and confirm on the owner's physical Android device.
