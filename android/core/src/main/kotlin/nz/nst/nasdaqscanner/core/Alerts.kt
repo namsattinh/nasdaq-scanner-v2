@@ -179,6 +179,16 @@ object Versions {
     /** Only links to this repository's GitHub releases are accepted (never an arbitrary download URL). */
     const val RELEASE_URL_PREFIX = "https://github.com/namsattinh/nasdaq-scanner-v2/releases/"
 
+    /**
+     * Direct link to the signed APK of a release (the asset name the Android workflow publishes), only for this
+     * repository's `releases/tag/android-vX.Y.Z` pages; null otherwise. Android then downloads it and offers to install.
+     */
+    fun apkUrl(r: AndroidRelease): String? {
+        val tag = r.releaseUrl.removePrefix(RELEASE_URL_PREFIX + "tag/")
+        if (tag == r.releaseUrl || tag != "android-v" + r.latestVersion || parse(r.latestVersion) == null) return null
+        return RELEASE_URL_PREFIX + "download/" + tag + "/nasdaq-scanner-" + r.latestVersion + ".apk"
+    }
+
     fun status(current: String, r: AndroidRelease?): Status {
         if (r == null || !r.releaseUrl.startsWith(RELEASE_URL_PREFIX)) return Status.UNKNOWN
         val c = compare(current, r.latestVersion) ?: return Status.UNKNOWN

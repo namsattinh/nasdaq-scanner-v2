@@ -83,6 +83,11 @@ class AlertsTest {
     }
 
     @Test fun versionsAndUpdateStatus() {
+        val base = "https://github.com/namsattinh/nasdaq-scanner-v2/releases/"
+        assertEquals(base + "download/android-v0.9.3/nasdaq-scanner-0.9.3.apk",
+            Versions.apkUrl(AndroidRelease("0.9.3", releaseUrl = base + "tag/android-v0.9.3")))
+        assertNull(Versions.apkUrl(AndroidRelease("0.9.3", releaseUrl = base + "tag/android-v0.9.2")))  // mismatch
+        assertNull(Versions.apkUrl(AndroidRelease("0.9.3", releaseUrl = "https://evil.example/releases/tag/android-v0.9.3")))
         assertEquals(0, Versions.compare("0.4.0", "v0.4.0"))
         assertTrue(Versions.compare("0.4.0-debug", "0.10.0")!! < 0)
         assertNull(Versions.compare("0.1.0-dev", "x"))

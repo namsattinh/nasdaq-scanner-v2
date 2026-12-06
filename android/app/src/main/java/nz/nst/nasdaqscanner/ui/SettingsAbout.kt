@@ -21,6 +21,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -393,10 +394,13 @@ fun UpdateStatus(vm: AppViewModel) {
     }
     MetricLine("Updates", text, color)
     if (rel != null && (status == Versions.Status.UPDATE_AVAILABLE || status == Versions.Status.UPDATE_REQUIRED)) {
-        rel.notes.take(3).forEach { Text("• $it", style = MaterialTheme.typography.labelSmall) }
+        // The action comes first and is unmistakable; the notes follow (owner feedback 2026-12-06: no visible update button).
+        val apk = Versions.apkUrl(rel)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (apk != null) Button(onClick = { uri.openUri(apk) }) { Text("Download & install " + rel.latestVersion) }
             OutlinedButton(onClick = { uri.openUri(rel.releaseUrl) }) { Text("Open release page") }
         }
+        rel.notes.take(3).forEach { Text("• $it", style = MaterialTheme.typography.labelSmall) }
         Text("Download the APK there (signed with the same key; installs over this version, data kept).",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
