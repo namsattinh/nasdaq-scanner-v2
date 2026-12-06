@@ -918,5 +918,16 @@ Idea and setup reasons are shown in full instead of being cut off with … => L�
 Chase-risk panel on the stock screen: price vs 20-day average, distance, ATR extension and a LOW/MEDIUM/HIGH caution band => Bảng rủi ro mua đuổi trên màn hình cổ phiếu: giá so với trung bình 20 ngày, khoảng cách, mức kéo căng ATR và mức cảnh báo THẤP/TRUNG BÌNH/CAO
 Long-press to select and copy text; shorter Ideas tab title; more Vietnamese texts => Nhấn giữ để chọn và sao chép chữ; tiêu đề tab Ý tưởng ngắn hơn; thêm nhiều nội dung tiếng Việt
 Download & install\s => Tải và cài đặt\s
+Update now to\s => Cập nhật ngay lên\s
+Install again\s => Cài lại\s
+Downloading…\s => Đang tải…\s
+Download in browser => Tải bằng trình duyệt
+Later => Để sau
+Allow "Install unknown apps" for NASDAQ Scanner in the screen that opened, then come back and tap Update now again. => Hãy bật "Cài ứng dụng không rõ nguồn" cho NASDAQ Scanner ở màn hình vừa mở, rồi quay lại và bấm Cập nhật ngay lần nữa.
+Android's installer is open: tap Update. Your data and sign-in are kept. => Trình cài đặt Android đã mở: bấm Cập nhật. Dữ liệu và đăng nhập được giữ nguyên.
+Update failed:\s => Cập nhật lỗi:\s
+. Use Download in browser instead. => . Hãy dùng Tải bằng trình duyệt.
+. The new version installs over it; data and sign-in are kept. => . Bản mới cài đè lên; dữ liệu và đăng nhập được giữ nguyên.
+The app now finds and installs new versions by itself: Update now downloads the signed APK, checks it and opens Android's installer => App tự tìm và cài bản mới: Cập nhật ngay sẽ tải APK đã ký, kiểm tra rồi mở trình cài đặt của Android
 When an update is available, a clear Download & install button downloads the new signed APK directly => Khi có bản cập nhật, nút Tải và cài đặt rõ ràng sẽ tải thẳng file APK đã ký của bản mới
 """.trimIndent()

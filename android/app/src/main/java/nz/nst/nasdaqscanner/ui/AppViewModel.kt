@@ -16,6 +16,11 @@ import nz.nst.nasdaqscanner.BuildConfig
 import nz.nst.nasdaqscanner.core.Alert
 import nz.nst.nasdaqscanner.core.AlertSettings
 import nz.nst.nasdaqscanner.core.AppLatestResponse
+import nz.nst.nasdaqscanner.core.AndroidRelease
+import nz.nst.nasdaqscanner.core.AppUpdate
+import nz.nst.nasdaqscanner.core.Versions
+import nz.nst.nasdaqscanner.update.Installer
+import kotlinx.coroutines.async
 import nz.nst.nasdaqscanner.core.ReadState
 import nz.nst.nasdaqscanner.core.Severity
 import nz.nst.nasdaqscanner.monitor.AlertMonitor
@@ -266,7 +271,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }) { it.alerts }
     fun refreshWatchlist() = load("watchlist", watchlist, { api.watchlist() },
         onSuccess = { r -> prefs.watchlistCache = r.watchlist.map { it.symbol }.toSet() }) { it.watchlist }
-    fun checkForUpdates() = load("app_latest", appLatest, { api.appLatest() }) { it }
+    fun checkForUpdates() = load("app_latest", appLatest, { latestRelease() }) { it }
     fun refreshEvaluation() = load("evaluation", evaluation, { api.evaluation() }) { it }
     fun refreshBacktest() = load("backtest", backtest, { api.backtest() }) { it }
     fun refreshSetups() = load("setups", setups, { api.setups() }) { it }
@@ -285,12 +290,68 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         updateCheck.value = "checking"
         viewModelScope.launch {
             api.clearCache()
-            when (val r = api.appLatest()) {
+            when (val r = latestRelease()) {
                 is ApiResult.Success -> { appLatest.value = Load(r.value, updatedAt = Instant.now()); updateCheck.value = "done" }
                 is ApiResult.Offline -> updateCheck.value = "error: offline"
                 is ApiResult.Failure -> updateCheck.value = "error: ${r.message}"
                 is ApiResult.Unauthorized -> logout("Session ended. Sign in again.")
             }
+        }
+    }
+    // ---- In-app update (0.9.5): GitHub is asked directly as well as the server, and the APK is downloaded,
+    // checksum-verified and handed to Android's installer from inside the app.
+    private val ghHttp by lazy {
+        okhttp3.OkHttpClient.Builder().connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
+    }
+    private suspend fun latestRelease(): ApiResult<AppLatestResponse> = kotlinx.coroutines.coroutineScope {
+        val gh = async { AppUpdate.fetchLatestFromGitHub(ghHttp) }
+        val srv = api.appLatest()
+        val g = gh.await()
+        when (srv) {
+            is ApiResult.Success -> ApiResult.Success(srv.value.copy(android = AppUpdate.merge(srv.value.android, g)))
+            is ApiResult.Unauthorized -> srv
+            is ApiResult.Offline, is ApiResult.Failure -> if (g != null) ApiResult.Success(AppLatestResponse(android = g)) else srv
+        }
+    }
+    /** null = idle; "downloading:NN" percent; "permission"; "installing"; "error:<reason>". */
+    val install = MutableStateFlow<String?>(null)
+    val updatePromptDismissed = MutableStateFlow(prefs.updatePromptDismissed)
+    fun dismissUpdatePrompt(version: String) { prefs.updatePromptDismissed = version; updatePromptDismissed.value = version }
+    private var installJob: Job? = null
+    fun downloadAndInstall(rel: AndroidRelease) {
+        val ctx = getApplication<Application>()
+        val url = Versions.apkUrl(rel) ?: run { install.value = "error:not an official release link"; return }
+        if (installJob?.isActive == true) return
+        if (!Installer.canInstall(ctx)) {
+            install.value = "permission"
+            try { Installer.openInstallPermissionSettings(ctx) } catch (e: Exception) { install.value = "error:cannot open settings" }
+            return
+        }
+        installJob = viewModelScope.launch {
+            install.value = "downloading:0"
+            val dest = Installer.apkFile(ctx, rel.latestVersion)
+            val r = AppUpdate.download(ghHttp, url, dest) { done, total ->
+                if (total > 0) install.value = "downloading:" + (done * 100 / total).coerceIn(0, 100)
+            }
+            when (r) {
+                is AppUpdate.Result.Failed -> install.value = "error:" + r.reason
+                is AppUpdate.Result.Ok -> {
+                    if (Installer.sameSigner(ctx, r.file) == false) {
+                        r.file.delete(); install.value = "error:signing key differs; file rejected"; return@launch
+                    }
+                    install.value = "installing"
+                    try { Installer.launch(ctx, r.file) } catch (e: Exception) { install.value = "error:cannot open installer" }
+                }
+            }
+        }
+    }
+    init {
+        // On every app start: drop old downloaded APKs and check for a new version (prompt shown by AppRoot).
+        viewModelScope.launch {
+            delay(2_500)
+            Installer.cleanup(getApplication())
+            if (_loggedIn.value && stale(appLatest.value.updatedAt, 60)) checkForUpdates()
         }
     }
     val ideasList = LazyListState()

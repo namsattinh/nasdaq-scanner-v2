@@ -67,8 +67,34 @@ fun AppRoot(vm: AppViewModel) {
     val flashMs by vm.flashMs.collectAsState()
     val reduce by vm.reduceMotion.collectAsState()
     androidx.compose.runtime.CompositionLocalProvider(LocalFlash provides FlashConfig(flashEvent, flashOn && !reduce, flashMs)) {
-        if (!loggedIn) LoginScreen(vm) else MainScreen(vm)
+        if (!loggedIn) LoginScreen(vm) else { MainScreen(vm); UpdatePrompt(vm) }
     }
+}
+
+/** Shown once per new version after the start-up check: update from inside the app, or later (Settings → Updates). */
+@Composable
+fun UpdatePrompt(vm: AppViewModel) {
+    val st by vm.appLatest.collectAsState()
+    val dismissed by vm.updatePromptDismissed.collectAsState()
+    val inst by vm.install.collectAsState()
+    val rel = st.data?.android ?: return
+    val status = nz.nst.nasdaqscanner.core.Versions.status(nz.nst.nasdaqscanner.BuildConfig.VERSION_NAME, rel)
+    val needed = status == nz.nst.nasdaqscanner.core.Versions.Status.UPDATE_AVAILABLE ||
+        status == nz.nst.nasdaqscanner.core.Versions.Status.UPDATE_REQUIRED
+    if (!needed || dismissed == rel.latestVersion) return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (inst?.startsWith("downloading") != true) vm.dismissUpdatePrompt(rel.latestVersion) },
+        title = { Text("Update available: " + rel.latestVersion) },
+        text = { Column {
+            Text("This app: " + nz.nst.nasdaqscanner.BuildConfig.VERSION_NAME + ". The new version installs over it; data and sign-in are kept.",
+                style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(8.dp))
+            UpdateActions(vm, rel)
+        } },
+        confirmButton = {},
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = { vm.dismissUpdatePrompt(rel.latestVersion) }) { Text("Later") }
+        })
 }
 
 // ------------------------------------------------------------------------------------------------ login
