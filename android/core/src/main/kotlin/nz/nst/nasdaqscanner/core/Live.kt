@@ -97,6 +97,13 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.9.3", "2026-12-06", listOf(
+            "Vietnamese: server reasons with numbers are now translated, and words are no longer broken by partial translation",
+            "Idea and setup reasons are shown in full instead of being cut off with …")),
+        Entry("0.9.2", "2026-12-06", listOf(
+            "Chase-risk panel on the stock screen: price vs 20-day average, distance, ATR extension and a LOW/MEDIUM/HIGH caution band")),
+        Entry("0.9.1", "2026-12-04", listOf(
+            "Long-press to select and copy text; shorter Ideas tab title; more Vietnamese texts")),
         Entry("0.9.0", "2026-12-02", listOf(
             "Vietnamese language (default) with a Language switch in Settings → Appearance; notifications follow the chosen language")),
         Entry("0.8.0", "2026-11-29", listOf(
