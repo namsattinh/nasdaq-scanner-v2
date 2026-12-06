@@ -918,4 +918,5 @@ Idea and setup reasons are shown in full instead of being cut off with … => L�
 Chase-risk panel on the stock screen: price vs 20-day average, distance, ATR extension and a LOW/MEDIUM/HIGH caution band => Bảng rủi ro mua đuổi trên màn hình cổ phiếu: giá so với trung bình 20 ngày, khoảng cách, mức kéo căng ATR và mức cảnh báo THẤP/TRUNG BÌNH/CAO
 Long-press to select and copy text; shorter Ideas tab title; more Vietnamese texts => Nhấn giữ để chọn và sao chép chữ; tiêu đề tab Ý tưởng ngắn hơn; thêm nhiều nội dung tiếng Việt
 Download & install\s => Tải và cài đặt\s
+When an update is available, a clear Download & install button downloads the new signed APK directly => Khi có bản cập nhật, nút Tải và cài đặt rõ ràng sẽ tải thẳng file APK đã ký của bản mới
 """.trimIndent()

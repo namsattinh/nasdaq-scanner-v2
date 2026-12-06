@@ -62,7 +62,7 @@ class RefreshPolicyTest {
     }
 
     @Test fun releaseNotesNewestFirst() {
-        assertEquals("0.9.3", ReleaseNotes.ALL.first().version)
+        assertEquals("0.9.4", ReleaseNotes.ALL.first().version)
         val v = ReleaseNotes.ALL.map { e -> e.version.split('.').map { it.toInt() }.let { it[0] * 10000 + it[1] * 100 + it[2] } }
         assertEquals(v.sortedDescending(), v)
     }
