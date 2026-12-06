@@ -311,3 +311,92 @@ Hard limits (never waived by this directive):
 - Android stock-detail Setup card renders the price, SMA20, distance, ATR extension, risk level and guidance; Vietnamese translations and backend/Android decoding tests were added.
 - Changes are on branch `claude/chase-risk-explanation`; CI and Android build are pending. New detail fields appear after the next daily scan computes a new setup state.
 - No merge, production deployment, APK release, production data/configuration change, Oracle VM operation or live-market-data collection was performed.
+
+
+---
+
+## 2026-12-06 — Handover update for Claude (verified against GitHub)
+
+### Repository snapshot
+- Repository: https://github.com/namsattinh/nasdaq-scanner-v2
+- Default branch: `master`
+- Verified master HEAD at handover: `8c380f8eb2080938b2cdd7869d9274d804134daa` (PR #43 merge).
+- Android workflow #67 ran on this exact SHA; do not assume later branch changes are included in that APK.
+- Branches present at check: `master`, `release/0.14.4`, `fix/trade-flow-baseline-backfill`, `claude/chase-risk-explanation`, `claude/sync-android-090-release-metadata`, `claude/adoring-planck-jfr8de`, `fix/android-release-check-cache`, `ui-renders`. Inspect each branch before deleting or reusing it.
+- No open PRs were returned by the repository snapshot. PR #43 is merged.
+
+### Completed work (verified)
+1. **PR #41 — trade-flow baseline backfill**
+   - PR: https://github.com/namsattinh/nasdaq-scanner-v2/pull/41
+   - Root cause fixed: collector previously looked back only 20 sessions before filtering incomplete sessions, so valid complete sessions could be excluded.
+   - Now searches up to 60 sessions, filters incomplete sessions first, then selects the latest 20 complete comparable sessions.
+   - `FLOW_BACKFILL_SESSIONS` default raised from 20 to 60; regression test added.
+   - Merge SHA: `55ad8b5f1517ea2253c62770207a3b5862fd1177`.
+   - Post-merge CI run `47451700243`: all 8 jobs passed.
+
+2. **PR #42 — backend v0.14.4 release preparation**
+   - PR: https://github.com/namsattinh/nasdaq-scanner-v2/pull/42
+   - Version synchronized to 0.14.4 in `scanner/__init__.py` and `pyproject.toml`.
+   - PR CI run `47473047828`: required jobs passed; OS compatibility was skipped on the PR run.
+   - Post-merge master CI run `47476144729`: all 8/8 jobs passed, including Ubuntu 20.04/22.04/24.04 compatibility.
+   - Merge SHA: `f7865d4838c4989327203480264ef26c261c3b67`.
+
+3. **PR #43 — explain chase risk**
+   - PR: https://github.com/namsattinh/nasdaq-scanner-v2/pull/43
+   - Merged into master at `8c380f8eb2080938b2cdd7869d9274d804134daa`.
+   - Preserves existing chase-risk detection, score and BUY exclusion.
+   - Adds current price, SMA20, percentage distance, ATR extension, LOW/MEDIUM/HIGH caution bands, and plain-language wait/pullback guidance to setup-state detail.
+   - Adds Android stock-detail rendering, Vietnamese labels/translations, backend synthetic tests and Android JSON/translation regression tests.
+   - Reference bands: LOW <5% above SMA20; MEDIUM 5–8%; HIGH >=8%; ATR extension >=3 raises to HIGH, >=2.5 raises to at least MEDIUM. These are caution bands, **not probabilities or buy/sell rules**.
+   - New details are populated when a subsequent daily scan computes a new setup state; historical existing states may not immediately contain them.
+
+4. **Android APK 0.9.2**
+   - Release: https://github.com/namsattinh/nasdaq-scanner-v2/releases/tag/android-v0.9.2
+   - APK: https://github.com/namsattinh/nasdaq-scanner-v2/releases/download/android-v0.9.2/nasdaq-scanner-0.9.2.apk
+   - Android workflow run #67 / run ID `47589038563`: completed, conclusion success, on master SHA `8c380f8eb2080938b2cdd7869d9274d804134daa`.
+   - Build job succeeded: Gradle wrapper checksum check, unit tests, lint, debug build, APK security checks and artifacts.
+   - Release job succeeded: version validation, signing key loaded from GitHub Secrets, signed release APK build, signature/checksum verification, GitHub Release publication and removal of temporary key material.
+   - APK size: 7,656,320 bytes. GitHub asset SHA-256: `fe6d97c376d6a6b3e0066492bebb901071bb3bfb7db6545dbf63f8cf422e2f91`.
+   - SHA256 sidecar asset published. Signing certificate expected to remain the existing certificate fingerprint recorded in earlier Android releases; verify release notes/certificate when checking an install.
+   - The workflow was manually dispatched by the owner. Assistant verified the completed run and release; assistant did not independently operate the owner's phone.
+   - **Not yet verified:** installation/update on the owner's physical phone, real-device Vietnamese UI, live backend payload rendering, and the new chase-risk values after a subsequent daily scan.
+
+### Still incomplete / blockers
+1. **Backend v0.14.4 release has not been published (at last verification).**
+   - `.github/workflows/release.yml` is `workflow_dispatch` only.
+   - Required inputs: select branch `master`, enter `v0.14.4`.
+   - The GitHub connector available to the previous assistant exposed read/commit/file/PR operations but did not expose workflow dispatch. The owner may need to trigger the workflow in GitHub Actions, or Claude Code with authenticated GitHub CLI may be able to do it.
+   - Do not report a backend release until the tag/release exists with tarball, `.sha256` and JSON manifest, and checksum is verified.
+
+2. **Production backend was last known to be v0.14.3, schema 8.**
+   - v0.14.4 is code/release preparation only; it has NOT been deployed to production.
+   - A newer Android APK does not update the backend.
+   - Do not deploy based on this handover alone. Current owner instruction for this workstream requires the exact approval phrase `I APPROVE deploy 0.14.4` after the release SHA256 is verified. No such approval is recorded here.
+   - Protect production database, configuration, existing Oracle Always Free VM and running services.
+
+3. **Android update metadata was stale at the time of handover.**
+   - `scanner/app_release.json` previously still advertised 0.9.0 despite the published 0.9.2 APK.
+   - This handover commit updates the repository metadata to 0.9.2. This file change is only in GitHub; production `/api/app/latest` will continue serving the deployed backend's copy until backend v0.14.4 is released and deployed through the approved process.
+   - Do not claim the in-app update checker advertises 0.9.2 in production until verified against the live API.
+
+4. **User-visible app issues / acceptance still needed**
+   - Owner previously reported incomplete Vietnamese localization (including Trade Ideas tab/reasons and clipped tab labels) and inability to copy some app information.
+   - PR #43 specifically adds Vietnamese chase-risk explanation; it does not prove every older untranslated phrase or copy interaction is fixed.
+   - On-device acceptance must check: Vietnamese setting across all tabs/reasons/status labels; long tab/title clipping; copy/share of relevant information; update checker; stock-detail chase-risk panel; and fresh data after a daily scan.
+   - Capture exact reproduction steps and fix remaining defects in a focused PR; do not assume the entire app has been localized from PR #43 alone.
+
+### Corrections / process lessons for the next agent
+- Do not confuse Android release success with backend release/deployment. They are separate workflows and artifacts.
+- Do not say "deployed", "updated production", or "available in update checker" unless the live production API/VM has been checked.
+- Previous status messages sometimes described work as ongoing without an actual background process. There is no persistent background execution between chat sessions; Claude must inspect GitHub Actions/PRs directly on each session and continue work rather than imply a task kept running.
+- Do not infer physical-device QA from a green GitHub Actions build. Robolectric renders and CI tests are not screenshots or tests on the owner's phone.
+- Do not claim a backend release exists merely because version files say 0.14.4 or a release branch exists.
+- Historical docs may contain older states. This dated section is the latest verified snapshot; refresh live GitHub and production state before acting.
+
+### Immediate next actions for Claude
+1. Read `docs/MASTER_INSTRUCTION.md`, this file, `CLAUDE.md`, `DEVELOPMENT_ROADMAP.md`, `docs/RUNBOOK.md`, `docs/GAP_MATRIX.md`, `docs/FORMULAS.md`, and the Phase 5 acceptance docs.
+2. Re-check master HEAD, all branches/PRs, CI and the Android 0.9.2 release.
+3. Trigger or guide the owner through backend Release workflow for `v0.14.4`; verify all three release assets and SHA256.
+4. Wait for exact owner approval phrase before backend deployment; then deploy only from master via the documented Deploy workflow and verify production read-only health/version/schema.
+5. Update `scanner/app_release.json` is now 0.9.2 in source; ensure it is included in the backend release artifact.
+6. Continue real-device acceptance and fix remaining Vietnamese/copy/clipping issues. Keep all code changes in focused PRs with tests and green master CI.
