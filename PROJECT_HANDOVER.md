@@ -423,3 +423,8 @@ Hard limits (never waived by this directive):
 - Post-deploy Verify (run 47602342520): version 0.14.5, integrity ok, all timers active, 496 MB available, 0 OOM kills, 35 GB disk free; flow.probe ok (aggressor_side not provided by Alpaca).
 - v0.14.4 release exists but was never deployed (superseded by 0.14.5).
 - Open: real-device check of 0.9.3 (owner); copy-text issue needs the owner's exact screens; flow.study needs a dashboard token to read.
+- **v0.14.6 LIVE** (owner-approved 2026-12-06): release SHA-256 `6272548755566875fe5502e2b2c51af81687f4f9e42fe36b2f99b35eae78fdae`, deploy run 47622084758 OK (pre-deploy backup + restore drill OK, integrity OK, schema 8).
+
+## 2026-12-06 evening — Android 0.9.5: reliable in-app update (Claude)
+- Owner: updating from inside the app failed for every version. Causes: the app trusted only the server's stale (6 h) release info, and the button only opened a browser link.
+- 0.9.5 (PR #52, release android-v0.9.5): the app also reads the public GitHub releases list directly (`core/AppUpdate.kt`, newer of server/GitHub wins); "Update now" downloads the APK in-app, verifies `.apk.sha256` and the signing key, opens Android's installer via FileProvider (`cache/updates/`); start-up prompt once per version; `REQUEST_INSTALL_PACKAGES` added. 0.9.5 itself had to be installed once by browser; later versions update in-app.
