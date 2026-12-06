@@ -2,6 +2,15 @@
 
 All notable, verified changes to NASDAQ Scanner V2 are recorded here. This file was missing from the repository on 2026-12-06; entries below summarize the latest verified milestones. For full context see `PROJECT_HANDOVER.md`.
 
+## 2026-12-06 (evening)
+
+### Android 0.9.4
+- Signed APK published (Android run 47606194173) from master `31c5564`; APK SHA-256 `3de79461e686314247174108093f83a37c0465d6e19265a1e5d8a145e5fb0edd`; same signing certificate `cab36a68…`.
+- PR #48: filled "Download & install X.Y.Z" button first when an update is available; PR #49: release notes 0.9.4.
+
+### Backend 0.14.6 (prepared)
+- Only change vs 0.14.5: `scanner/app_release.json` advertises Android 0.9.4.
+
 ## 2026-12-06 (later)
 
 ### Android 0.9.3
