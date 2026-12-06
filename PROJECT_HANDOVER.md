@@ -412,3 +412,14 @@ Hard limits (never waived by this directive):
   "giá đóng cửa yếus"), mid-sentence lower-casing, `{n}`/`{s}` templates, ~70 Vietnamese entries for server reasons and UI texts.
 - Copy/selection: `SelectionContainer` wraps the whole content since PR #39; long-press inside clickable cards / across list items is a
   known Compose limitation. Needs the owner's exact screens before a fix (no device access here).
+
+## 2026-12-06 afternoon — v0.14.5 LIVE, Android 0.9.3 published (Claude, verified)
+- Root cause of "Check for updates says up to date on 0.9.1": production v0.14.3 served `app_release.json` latest **0.7.0**.
+- PR #44 (Vietnamese i18n + no ellipsis on reasons), #45 (in-app release notes 0.9.1–0.9.3), #46 (backend 0.14.5 = 0.14.4 + metadata 0.9.3) merged by the owner.
+- **Android 0.9.3** published (run 47599852488, master `6c529ba`): APK SHA-256 `683383dcb7d90dbc9ede649f567867e1564fbe4eeb10f2fa6835ba854e2c26e2`, signing cert `cab36a68…` (same as before), checksum re-verified.
+- **Backend v0.14.5** released (run 47601867506, master `f734dcf`, tarball SHA-256 `1e5f52699950a7e05c630e341ee5eca8daf414c1215eeb55998fdb70b0347b46`, verified)
+  and **deployed with the owner's approval** "I APPROVE deploy v0.14.5" (Deploy run 47601963897): pre-deploy backup + restore drill ok, migration rehearsal ok,
+  schema 8 unchanged, `deploy v0.14.5 OK`, public `/healthz` ok.
+- Post-deploy Verify (run 47602342520): version 0.14.5, integrity ok, all timers active, 496 MB available, 0 OOM kills, 35 GB disk free; flow.probe ok (aggressor_side not provided by Alpaca).
+- v0.14.4 release exists but was never deployed (superseded by 0.14.5).
+- Open: real-device check of 0.9.3 (owner); copy-text issue needs the owner's exact screens; flow.study needs a dashboard token to read.
