@@ -1,6 +1,6 @@
 # Project handover — NASDAQ Scanner V2
 
-_Last updated: 2026-11-28 NZDT (Pacific/Auckland)_
+_Last updated: 2026-12-06 NZDT (Pacific/Auckland)_
 
 ## Autonomous operating directive (owner, 2026-11-26 NZDT) — applies to ALL current and future sessions
 The owner pre-approves, without asking again:
