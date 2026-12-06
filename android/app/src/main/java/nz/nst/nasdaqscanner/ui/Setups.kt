@@ -41,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nz.nst.nasdaqscanner.core.Fmt
 import nz.nst.nasdaqscanner.core.PositionSizer
@@ -105,7 +104,7 @@ fun SetupRowItem(r: SetupRow, vm: AppViewModel) {
                 StateBadge(r.state)
             }
             val why = r.detail?.state?.supporting?.firstOrNull() ?: r.detail?.state?.risks?.firstOrNull()
-            if (why != null) Text(why, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            if (why != null) Text(why, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(horizontalAlignment = Alignment.End) {

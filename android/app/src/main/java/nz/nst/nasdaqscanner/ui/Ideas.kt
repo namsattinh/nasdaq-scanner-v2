@@ -162,7 +162,7 @@ fun SimpleIdeaRow(x: IdeaRow, label: String, colorKey: String, vm: AppViewModel)
                 }
             }
             val reason = x.reasons.firstOrNull() ?: x.oneLine
-            if (reason.isNotBlank()) Text(reason, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (reason.isNotBlank()) Text(reason, style = MaterialTheme.typography.bodySmall)  // full reason: Vietnamese is longer, never cut
             Row {
                 Text(if (x.official) "Proven" else "Experimental", style = MaterialTheme.typography.labelSmall,
                     color = if (x.official) mc.up else mc.warn)
@@ -262,8 +262,8 @@ fun IdeaRowItem(x: IdeaRow, vm: AppViewModel) {
                 Text("Data ${Fmt.ago(Fmt.ageMinutes(x.dataThrough))}", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (x.oneLine.isNotBlank()) Text(x.oneLine, style = MaterialTheme.typography.bodySmall, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 24.dp, top = 2.dp))
+            if (x.oneLine.isNotBlank()) Text(x.oneLine, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 24.dp, top = 2.dp))
         }
     }
 }
@@ -369,7 +369,7 @@ fun IdeaSection(d: IdeaDetail?, bars: List<PriceBar>) {
                         Text(t.price?.let { "\$" + Fmt.num(it) } ?: "", style = MaterialTheme.typography.labelSmall)
                     }
                     if (t.reason.isNotBlank()) Text(t.reason, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 96.dp))
                 }
             }

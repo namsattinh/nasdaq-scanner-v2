@@ -50,4 +50,34 @@ class I18nTest {
         assertEquals(" · dữ liệu cũ", I18n.t(" · data old"))
         I18n.LANGUAGES.forEach { assertTrue(it.second.isNotBlank()) }
     }
+
+    @Test fun phrasesNeverSplitWordsAndMidSentenceCase() {
+        I18n.lang = I18n.VI
+        // "weak close" must not be replaced inside "weak closes" (was "giá đóng cửa yếus")
+        assertEquals("dấu hiệu phân phối (nhiều phiên đóng cửa yếu với khối lượng cao)",
+            I18n.t("distribution proxy (high-volume weak closes)"))
+        assertTrue(!I18n.t("three weak closes in a row").contains("yếus"))
+        // a capitalised translation is lower-cased mid-sentence (was "above the Trung bình 20 ngày")
+        assertEquals("trên trung bình 20 ngày, có bằng chứng tăng", I18n.t("above the 20-day average with bullish evidence"))
+        assertEquals("Trung bình 20 ngày", I18n.t("20-day average"))
+    }
+
+    @Test fun numericAndTextTemplates() {
+        I18n.lang = I18n.VI
+        assertEquals("số giao dịch đã khớp gấp 2.3 lần mức thường của 20 phiên; giá dưới trung bình 20 ngày",
+            I18n.t("executed trades 2.3x the 20-session norm; price below its 20-day average"))
+        assertEquals("vị thế đang lãi +12% và giá đã tăng quá xa (rủi ro mua đuổi)",
+            I18n.t("position up +12% and price stretched (chase risk)"))
+        assertEquals("đang suy yếu (2/3 lần xác nhận để thoát): điều kiện BUY không còn được đáp ứng đầy đủ",
+            I18n.t("weakening (2/3 confirmations to exit): BUY conditions no longer fully met"))
+        assertEquals("giá trong phiên (chậm) \$12.40 dưới mức vô hiệu \$12.95",
+            I18n.t("delayed intraday price \$12.40 below invalidation level \$12.95"))
+        assertEquals("Ứng viên hằng ngày, giữ 5 phiên", I18n.t("Daily candidates, 5-session hold"))
+        assertEquals("Tóm tắt hằng ngày: đang ẩn 7 thông báo ứng viên hằng ngày (Thông tin). Tắt \"Chỉ quan trọng\" để xem.",
+            I18n.t("Daily summary: 7 daily-candidate notices (Info) are hidden. Turn off \"Important only\" to list them."))
+        assertEquals("Chờ tích luỹ hoặc giá điều chỉnh về gần SMA20; tránh mua đuổi.",
+            I18n.t("Wait for consolidation or a pullback toward SMA20; avoid chasing."))
+        I18n.lang = I18n.EN
+        assertEquals("research state CHASE RISK", I18n.t("research state CHASE RISK"))
+    }
 }

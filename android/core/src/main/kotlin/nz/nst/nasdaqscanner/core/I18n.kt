@@ -16,10 +16,30 @@ object I18n {
 
     @Volatile var lang: String = VI
 
-    private val exact: Map<String, String> by lazy { parse(VI_TABLE) }
-    private val phrases: List<Pair<String, String>> by lazy {
+    private val all: Map<String, String> by lazy { parse(VI_TABLE) }
+    private val exact: Map<String, String> by lazy { all.filterKeys { !it.contains('{') } }
+    private val phrases: List<Triple<String, Regex, String>> by lazy {
         exact.entries.filter { it.key.length >= 6 && it.key.contains(' ') }
-            .sortedByDescending { it.key.length }.map { it.key to it.value }
+            .sortedByDescending { it.key.length }.map { Triple(it.key, Regex(Regex.escape(it.key)), it.value) }
+    }
+
+    /** Table keys with `{n}` (a number such as 2.5, +12%, $3.10, 1,234) or `{s}` (any text, itself translated). */
+    private class Template(val regex: Regex, val vi: String, val slots: List<Char>, val inText: Boolean)
+
+    private val templates: List<Template> by lazy {
+        all.entries.filter { it.key.contains('{') }.sortedByDescending { it.key.length }.map { (en, vi) ->
+            val slots = ArrayList<Char>()
+            val rx = StringBuilder()
+            var i = 0
+            while (i < en.length) {
+                if (en.startsWith("{n}", i) || en.startsWith("{s}", i)) {
+                    slots.add(en[i + 1])
+                    rx.append(if (en[i + 1] == 'n') NUM else "(.+?)")
+                    i += 3
+                } else { rx.append(Regex.escape(en[i].toString())); i++ }
+            }
+            Template(Regex(rx.toString()), vi, slots, inText = 's' !in slots)
+        }
     }
     private val cache = object : LinkedHashMap<String, String>(256, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 3000
@@ -30,13 +50,61 @@ object I18n {
         exact[text]?.let { return it }
         if (text.none { it.isLetter() }) return text
         synchronized(cache) { cache[text]?.let { return it } }
-        var out = text
-        for ((en, vi) in phrases) if (out.contains(en)) out = out.replace(en, vi)
-        // Server reason templates append this unit directly to a dynamic numeric value (e.g. $2.5M/day).
-        out = out.replace("M/day)", " triệu USD/ngày)")
+        val out = translate(text)
         synchronized(cache) { cache[text] = out }
         return out
     }
+
+    private fun translate(text: String): String {
+        exact[text]?.let { return it }
+        for (tp in templates) {
+            val m = tp.regex.matchEntire(text) ?: continue
+            return fill(tp, m)
+        }
+        var out = text
+        for (tp in templates) if (tp.inText) out = replaceBounded(out, tp.regex) { fill(tp, it) }
+        for ((en, rx, vi) in phrases) if (out.contains(en)) out = replaceBounded(out, rx) { vi }
+        // Server reason templates append this unit directly to a dynamic numeric value (e.g. $2.5M/day).
+        return out.replace("M/day)", " triệu USD/ngày)")
+    }
+
+    private fun fill(tp: Template, m: MatchResult): String {
+        var out = tp.vi
+        tp.slots.forEachIndexed { k, slot ->
+            val v = m.groupValues[k + 1]
+            val i = out.indexOf("{$slot}")
+            if (i >= 0) out = out.substring(0, i) + (if (slot == 's') translate(v) else v) + out.substring(i + 3)
+        }
+        return out
+    }
+
+    /**
+     * Replaces whole-word matches only (a match must not start or end inside a word: "weak close" never matches inside
+     * "weak closes"). A translation that starts with a capital letter is lower-cased when it lands mid-sentence and the
+     * English text there did not start with a capital ("above the 20-day average" -> "... trung bình 20 ngày").
+     */
+    private fun replaceBounded(text: String, rx: Regex, value: (MatchResult) -> String): String {
+        val sb = StringBuilder()
+        var last = 0
+        for (m in rx.findAll(text)) {
+            val a = m.range.first
+            val b = m.range.last + 1
+            val first = text[a]
+            val lastCh = text[b - 1]
+            if ((first.isLetterOrDigit() && a > 0 && text[a - 1].isLetterOrDigit()) ||
+                (lastCh.isLetterOrDigit() && b < text.length && text[b].isLetterOrDigit())) continue
+            var v = value(m)
+            val sentenceStart = a == 0 || text.substring(0, a).trimEnd().let { it.isEmpty() || it.last() in ".:!?·—(\n" }
+            if (!sentenceStart && !first.isUpperCase() && v.isNotEmpty() && v[0].isUpperCase() &&
+                !(v.length > 1 && v[1].isUpperCase())) v = v[0].lowercaseChar() + v.substring(1)
+            sb.append(text, last, a).append(v)
+            last = b
+        }
+        if (last == 0) return text
+        return sb.append(text, last, text.length).toString()
+    }
+
+    private const val NUM = "([-+]?\\$?\\d[\\d,]*(?:\\.\\d+)?%?)"
 
     /** Number of entries (tests). */
     fun size(): Int = exact.size
@@ -769,4 +837,80 @@ Extension => Độ kéo giãn
 Wait for a pullback toward SMA20; avoid chasing at this extended price. => Chờ giá điều chỉnh về gần SMA20; tránh mua đuổi ở mức giá đã tăng quá xa.
 Wait for sideways consolidation or a pullback toward SMA20; avoid chasing. => Chờ giá đi ngang tích luỹ hoặc điều chỉnh về gần SMA20; tránh mua đuổi.
 Reference bands: below 5% = low; 5–8% = medium; 8% or more = high. ATR extension can raise the risk band. => Ngưỡng tham khảo: dưới 5% = thấp; 5–8% = trung bình; từ 8% = cao. Độ kéo giãn theo ATR có thể nâng mức rủi ro.
+estimated buyer-initiated trades {n}x normal for this time of day => số giao dịch do bên mua chủ động ước tính gấp {n} lần bình thường của khung giờ này
+executed trades {n}x the 20-session norm => số giao dịch đã khớp gấp {n} lần mức thường của 20 phiên
+trade count accelerating ({n}x the 5-session average) => số giao dịch đang tăng tốc (gấp {n} lần trung bình 5 phiên)
+research state {s} => trạng thái nghiên cứu {s}
+exit watch: trend weakening after a bullish phase => theo dõi thoát: xu hướng suy yếu sau giai đoạn tăng
+distribution proxy (high-volume weak closes) => dấu hiệu phân phối (nhiều phiên đóng cửa yếu với khối lượng cao)
+bearish evidence {n} > bullish {n} => bằng chứng giảm {n} > bằng chứng tăng {n}
+estimated seller-initiated trades {n}x normal while the price falls => số giao dịch do bên bán chủ động ước tính gấp {n} lần bình thường trong khi giá giảm
+position up {n} and price stretched (chase risk) => vị thế đang lãi {n} và giá đã tăng quá xa (rủi ro mua đuổi)
+above the 20-day average with bullish evidence => trên trung bình 20 ngày, có bằng chứng tăng
+data coverage below 60 % => độ phủ dữ liệu dưới 60 %
+stretched: wait for consolidation before any entry => giá tăng quá xa: chờ tích luỹ trước khi vào lệnh
+executed trades {n}x normal (activity alone is not a BUY) => số giao dịch đã khớp gấp {n} lần bình thường (chỉ riêng hoạt động mạnh chưa phải tín hiệu BUY)
+bearish evidence {n} above bullish {n} => bằng chứng giảm {n} cao hơn bằng chứng tăng {n}
+price below its 20-day average => giá dưới trung bình 20 ngày
+estimated seller-initiated trades {n}x normal => số giao dịch do bên bán chủ động ước tính gấp {n} lần bình thường
+no intraday validation exists yet => chưa có kiểm chứng trong phiên
+no intraday validation yet => chưa có kiểm chứng trong phiên
+needs a CONSISTENT OUT-OF-SAMPLE backtest verdict for this decision and horizon (currently {s}) => cần kết luận backtest NHẤT QUÁN NGOÀI MẪU cho quyết định và kỳ hạn này (hiện tại: {s})
+Lowest risk => Rủi ro thấp nhất
+Earliest validated opportunity => Cơ hội đã kiểm chứng sớm nhất
+Highest relative trade count => Số giao dịch tương đối cao nhất
+INSUFFICIENT EVIDENCE (no backtest result yet) => CHƯA ĐỦ BẰNG CHỨNG (chưa có kết quả backtest)
+all trades => tất cả giao dịch
+Each symbol has exactly one state per mode and horizon; states update automatically after every evaluation. Validated = proven out-of-sample at this horizon; experimental = rule-based, not validated. Delayed SIP data (not realtime). Not a trading instruction. => Mỗi mã chỉ có đúng một trạng thái cho mỗi chế độ và kỳ hạn; trạng thái tự cập nhật sau mỗi lần đánh giá. Đã kiểm chứng = đã chứng minh ngoài mẫu ở kỳ hạn này; thử nghiệm = theo luật, chưa kiểm chứng. Dữ liệu SIP chậm (không phải thời gian thực). Không phải lệnh giao dịch.
+no evaluation yet (runs after each scan and portfolio change) => chưa có đánh giá (chạy sau mỗi lượt quét và mỗi thay đổi danh mục)
+holdings not confirmed recently: SELL/HOLD are paused until you import or confirm => danh mục chưa được xác nhận gần đây: SELL/HOLD tạm dừng cho đến khi bạn nhập hoặc xác nhận
+no research state for this symbol yet => mã này chưa có trạng thái nghiên cứu
+no active research state => không có trạng thái nghiên cứu đang hoạt động
+early: before a confirmed breakout => sớm: trước khi bứt phá được xác nhận
+confirming: breakout/turn under way => đang xác nhận: bứt phá/đảo chiều đang diễn ra
+established trend: later stage => xu hướng đã hình thành: giai đoạn muộn
+not determined => chưa xác định
+historical mean net {n} over {n} sessions (validated) => lợi nhuận ròng trung bình lịch sử {n} trong {n} phiên (đã kiểm chứng)
+not shown: this decision is not validated yet => không hiển thị: quyết định này chưa được kiểm chứng
+Executed trades (prints), NOT orders. Order flow / order book are not available on Alpaca Basic. => Giao dịch đã khớp (prints), KHÔNG phải lệnh đặt. Gói Alpaca Basic không có dòng lệnh / sổ lệnh.
+Buy/sell pressure is ESTIMATED from OHLCV (close location, CMF), not measured order flow. => Áp lực mua/bán được ƯỚC TÍNH từ OHLCV (vị trí giá đóng cửa, CMF), không phải dòng lệnh đo thực tế.
+References from ATR and recent levels, not forecasts. Targets are scenarios, never certain. => Mức tham khảo từ ATR và các mức giá gần đây, không phải dự báo. Mục tiêu chỉ là kịch bản, không bao giờ chắc chắn.
+SELL signal expired, but no evidence to HOLD: not evaluable => Tín hiệu SELL đã hết hạn nhưng không có bằng chứng để HOLD: không đánh giá được
+holding evidence weaker but above the exit threshold => bằng chứng nắm giữ yếu đi nhưng vẫn trên ngưỡng thoát
+weakening ({n}/{n} confirmations to exit): {s} => đang suy yếu ({n}/{n} lần xác nhận để thoát): {s}
+positive holding evidence faded => bằng chứng tích cực để nắm giữ đã mờ dần
+no clear evidence either way: shown in Portfolio only => chưa có bằng chứng rõ ràng theo hướng nào: chỉ hiện trong Danh mục
+BUY evidence weaker but above the exit threshold => bằng chứng BUY yếu đi nhưng vẫn trên ngưỡng thoát
+BUY conditions no longer fully met => điều kiện BUY không còn được đáp ứng đầy đủ
+manually tracked (no automatic signal) => theo dõi thủ công (không có tín hiệu tự động)
+potential faded => tiềm năng đã mờ dần
+delayed intraday price {n} below invalidation level {n} => giá trong phiên (chậm) {n} dưới mức vô hiệu {n}
+no longer evaluated => không còn được đánh giá
+position fully sold (portfolio) => vị thế đã bán hết (danh mục)
+EXPERIMENTAL heuristic ranks 0-100, not probabilities; not validated => Xếp hạng heuristic THỬ NGHIỆM 0-100, không phải xác suất; chưa kiểm chứng
+rising 20-day trend with higher lows => xu hướng 20 ngày đi lên với các đáy cao dần
+below the 20-day average => dưới trung bình 20 ngày
+NOT VALIDATED (research label) => CHƯA KIỂM CHỨNG (nhãn nghiên cứu)
+re-evaluated each session; liquidity/price/risk must improve => đánh giá lại mỗi phiên; thanh khoản/giá/rủi ro cần cải thiện
+a close above the gap-day high would void the failure => giá đóng cửa trên đỉnh của ngày gap sẽ huỷ tín hiệu thất bại
+a close back above the 20-day average voids it => giá đóng cửa trở lại trên trung bình 20 ngày sẽ huỷ nó
+a close back above the 20-day average without distribution clears it => giá đóng cửa trở lại trên trung bình 20 ngày mà không có phân phối sẽ xoá nó
+a close below the 20-day average invalidates it => giá đóng cửa dưới trung bình 20 ngày sẽ làm nó mất hiệu lực
+watch only; no setup yet => chỉ theo dõi; chưa có thiết lập
+score is a heuristic rank, not a probability => điểm là thứ hạng heuristic, không phải xác suất
+Wait for consolidation or a pullback toward SMA20; avoid chasing. => Chờ tích luỹ hoặc giá điều chỉnh về gần SMA20; tránh mua đuổi.
+Daily candidates, {n}-session hold => Ứng viên hằng ngày, giữ {n} phiên
+no state => chưa có trạng thái
+Relative volume (RVOL, 20 sessions) => Khối lượng tương đối (RVOL, 20 phiên)
+(tight) => (hẹp)
+Liquidity (avg20 $ volume) => Thanh khoản (giá trị giao dịch TB 20 phiên, $)
+Notifications for watchlist stocks only: Settings → Monitoring & alerts → Watchlist only. => Chỉ nhận thông báo cho mã trong danh sách theo dõi: Cài đặt → Theo dõi & cảnh báo → Chỉ danh sách theo dõi.
+Generated by the server from delayed SIP data — not realtime. => Do máy chủ tạo từ dữ liệu SIP chậm — không phải thời gian thực.
+Daily summary: {n} daily-candidate notices (Info) are hidden. Turn off "Important only" to list them. => Tóm tắt hằng ngày: đang ẩn {n} thông báo ứng viên hằng ngày (Thông tin). Tắt "Chỉ quan trọng" để xem.
+Daily ranking with an explainable score · intraday top 10 · RVOL, volume spike, buy/sell pressure estimate, momentum, CMF, MFI, A/D, breakout, gap · charts · watchlist · alerts · historical signal analysis. => Xếp hạng hằng ngày với điểm số giải thích được · top 10 trong phiên · RVOL, đột biến khối lượng, ước tính áp lực mua/bán, động lượng, CMF, MFI, A/D, bứt phá, gap · biểu đồ · danh sách theo dõi · cảnh báo · phân tích tín hiệu lịch sử.
+Candlestick and volume chart, {n} of {n} bars. Pinch to zoom, drag to pan, tap for crosshair. => Biểu đồ nến và khối lượng, {n}/{n} nến. Chụm hai ngón để phóng to, kéo để di chuyển, chạm để hiện đường chữ thập.
+{n}/{n} bars · delayed SIP => {n}/{n} nến · SIP chậm
+{n} of {n} shown. => Hiển thị {n}/{n}.
+Being measured: needs at least 10 earlier sessions for comparison (has {n}). => Đang đo: cần ít nhất 10 phiên trước để so sánh (hiện có {n}).
+Detected {n} min after the 5-min bar closed (delayed SIP + scan cadence) => Phát hiện {n} phút sau khi nến 5 phút đóng (SIP chậm + chu kỳ quét)
 """.trimIndent()
