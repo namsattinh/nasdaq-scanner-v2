@@ -913,4 +913,8 @@ Candlestick and volume chart, {n} of {n} bars. Pinch to zoom, drag to pan, tap f
 {n} of {n} shown. => Hiển thị {n}/{n}.
 Being measured: needs at least 10 earlier sessions for comparison (has {n}). => Đang đo: cần ít nhất 10 phiên trước để so sánh (hiện có {n}).
 Detected {n} min after the 5-min bar closed (delayed SIP + scan cadence) => Phát hiện {n} phút sau khi nến 5 phút đóng (SIP chậm + chu kỳ quét)
+Vietnamese: server reasons with numbers are now translated, and words are no longer broken by partial translation => Tiếng Việt: các lý do có số liệu từ máy chủ nay đã được dịch, và chữ không còn bị cắt nửa chừng khi dịch
+Idea and setup reasons are shown in full instead of being cut off with … => Lý do của ý tưởng và thiết lập được hiện đầy đủ, không còn bị cắt bằng dấu …
+Chase-risk panel on the stock screen: price vs 20-day average, distance, ATR extension and a LOW/MEDIUM/HIGH caution band => Bảng rủi ro mua đuổi trên màn hình cổ phiếu: giá so với trung bình 20 ngày, khoảng cách, mức kéo căng ATR và mức cảnh báo THẤP/TRUNG BÌNH/CAO
+Long-press to select and copy text; shorter Ideas tab title; more Vietnamese texts => Nhấn giữ để chọn và sao chép chữ; tiêu đề tab Ý tưởng ngắn hơn; thêm nhiều nội dung tiếng Việt
 """.trimIndent()
