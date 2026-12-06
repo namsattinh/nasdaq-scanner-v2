@@ -1,6 +1,6 @@
 [project]
 name = "nasdaq-scanner-v2"
-version = "0.14.4"
+version = "0.14.5"
 description = "Clean-room NASDAQ scanner (Alpaca Basic delayed SIP, SQLite, FastAPI) for Oracle Always Free"
 requires-python = ">=3.12"
 
