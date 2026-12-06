@@ -97,6 +97,8 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.9.4", "2026-12-06", listOf(
+            "When an update is available, a clear Download & install button downloads the new signed APK directly")),
         Entry("0.9.3", "2026-12-06", listOf(
             "Vietnamese: server reasons with numbers are now translated, and words are no longer broken by partial translation",
             "Idea and setup reasons are shown in full instead of being cut off with …")),
