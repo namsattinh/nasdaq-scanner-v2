@@ -55,6 +55,8 @@ import nz.nst.nasdaqscanner.core.Viewport
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.ui.graphics.drawscope.drawText
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.TextButton
@@ -259,8 +261,9 @@ fun SectionTitle(t: String) {
 /** Candlestick + volume chart from ChartMath geometry, with an SMA20 line (no third-party chart library). */
 /**
  * Interactive candlestick + volume chart.
- *  - pinch to zoom (anchored at the fingers), horizontal drag to pan, buttons + / − / reset;
- *  - tap toggles the crosshair; while it is on, horizontal drag moves it; OHLC/volume/SMA/VWAP of that bar shown above;
+ *  - one-finger horizontal drag scrubs: the crosshair follows the finger and the bar's time, OHLC, change, volume,
+ *    SMA/VWAP are shown above, with price and time tags on the chart (owner request 2026-12-06);
+ *  - two fingers: pinch to zoom and drag to pan; buttons ◀ ▶ + − Reset; tap sets / clears the crosshair;
  *  - vertical drags are left to the page scroll (the chart never traps scrolling);
  *  - overlays: SMA20 of closes, session VWAP (intraday only; from the bars' own vwap, null when missing).
  */
@@ -278,14 +281,23 @@ fun CandleChart(bars: List<PriceBar>, modifier: Modifier = Modifier, intraday: B
     val sma = remember(bars) { Overlays.sma(bars.map { it.close }, 20) }
     val vwap = remember(bars, intraday) { if (intraday) Overlays.sessionVwap(bars) else emptyList() }
     val vpState = rememberUpdatedState(vp); val crossState = rememberUpdatedState(cross)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val tagBg = MaterialTheme.colorScheme.inverseSurface
+    val tagFg = MaterialTheme.colorScheme.inverseOnSurface
+    val tagStyle = MaterialTheme.typography.labelSmall.copy(color = tagFg)
     Column(modifier) {
         if (bars.isEmpty()) return@Column
         val window = bars.subList(vp.start, vp.end)
         val sel = cross?.let { bars.getOrNull(it) }
         if (sel != null) {
             val i = cross!!
-            Text("${if (intraday) Fmt.bothZones(sel.ts, NZ) else sel.sessionDate ?: sel.ts.take(10)}  " +
-                    "O ${Fmt.num(sel.open)} H ${Fmt.num(sel.high)} L ${Fmt.num(sel.low)} C ${Fmt.num(sel.close)} · Vol ${Fmt.compact(sel.volume.toDouble())}" +
+            val prev = bars.getOrNull(i - 1)?.close
+            val chg = if (prev != null && prev > 0) (sel.close / prev - 1) * 100 else null
+            Text("${if (intraday) Fmt.bothZones(sel.ts, NZ) else sel.sessionDate ?: sel.ts.take(10)}",
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Text("O ${Fmt.num(sel.open)} H ${Fmt.num(sel.high)} L ${Fmt.num(sel.low)} C ${Fmt.num(sel.close)}" +
+                    (if (chg != null) " (" + (if (chg >= 0) "+" else "") + String.format(java.util.Locale.US, "%.2f", chg) + "%)" else "") +
+                    " · Vol ${Fmt.compact(sel.volume.toDouble())}" +
                     " · SMA20 ${Fmt.num(sma.getOrNull(i))}" + (if (intraday) " · VWAP ${Fmt.num(vwap.getOrNull(i))}" else ""),
                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
         } else Row {
@@ -297,10 +309,11 @@ fun CandleChart(bars: List<PriceBar>, modifier: Modifier = Modifier, intraday: B
             Text("L ${Fmt.num(window.minOf { it.low })}", style = MaterialTheme.typography.labelSmall)
         }
         Canvas(Modifier.fillMaxWidth().height(260.dp)
-            .semantics { contentDescription = "Candlestick and volume chart, ${vp.count} of ${bars.size} bars. Pinch to zoom, drag to pan, tap for crosshair." }
+            .semantics { contentDescription = "Candlestick and volume chart, ${vp.count} of ${bars.size} bars. Drag to read each bar, two fingers to zoom and pan." }
             .pointerInput(bars.size) {
                 detectTapGestures { pos ->
-                    cross = if (crossState.value != null) null else vpState.value.indexAt(pos.x, size.width.toFloat())
+                    val idx = vpState.value.indexAt(pos.x, size.width.toFloat())
+                    cross = if (crossState.value != null && crossState.value == idx) null else idx
                 }
             }
             .pointerInput(bars.size) {
@@ -316,6 +329,13 @@ fun CandleChart(bars: List<PriceBar>, modifier: Modifier = Modifier, intraday: B
                                 val c = ev.calculateCentroid(useCurrent = true)
                                 vp = vpState.value.zoom(z, (c.x / size.width).coerceIn(0f, 1f))
                             }
+                            val panX = ev.calculatePan().x                       // two-finger drag pans
+                            if (panX != 0f) {
+                                val v = vpState.value
+                                panAcc -= panX / (size.width.toFloat() / v.count)
+                                val whole = panAcc.toInt()
+                                if (whole != 0) { vp = v.pan(whole); panAcc -= whole }
+                            }
                             decided = true; horizontal = true
                             ev.changes.forEach { it.consume() }
                         } else if (pressed.size == 1) {
@@ -325,13 +345,8 @@ fun CandleChart(bars: List<PriceBar>, modifier: Modifier = Modifier, intraday: B
                                 if (acc.getDistance() > viewConfiguration.touchSlop) { decided = true; horizontal = abs(acc.x) > abs(acc.y) }
                             }
                             if (decided && horizontal) {
-                                val v = vpState.value
-                                if (crossState.value != null) cross = v.indexAt(ch.position.x.coerceIn(0f, size.width.toFloat()), size.width.toFloat())
-                                else {
-                                    panAcc -= d.x / (size.width.toFloat() / v.count)
-                                    val whole = panAcc.toInt()
-                                    if (whole != 0) { vp = v.pan(whole); panAcc -= whole }
-                                }
+                                // one-finger drag: the crosshair follows the finger (scrub)
+                                cross = vpState.value.indexAt(ch.position.x.coerceIn(0f, size.width.toFloat()), size.width.toFloat())
                                 ch.consume()
                             }
                         }
@@ -367,12 +382,29 @@ fun CandleChart(bars: List<PriceBar>, modifier: Modifier = Modifier, intraday: B
                     drawLine(crossColor, Offset(c.x, 0f), Offset(c.x, size.height), 1f)
                     val cy = y(bars[i].close)
                     drawLine(crossColor, Offset(0f, cy), Offset(size.width, cy), 1f)
+                    // price tag at the right edge, time tag at the bottom (kept inside the chart)
+                    val pt = measurer.measure(Fmt.num(bars[i].close), tagStyle)
+                    val py = (cy - pt.size.height / 2f).coerceIn(0f, size.height - pt.size.height)
+                    val px = size.width - pt.size.width - 8f
+                    drawRect(tagBg, Offset(px - 4f, py - 2f), Size(pt.size.width + 8f, pt.size.height + 4f))
+                    drawText(pt, topLeft = Offset(px, py))
+                    val label = if (intraday) Fmt.parse(bars[i].ts)?.let { t ->
+                            java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm")
+                                .withZone(java.time.ZoneId.of("America/New_York")).format(t) + " ET" } ?: bars[i].ts.take(16)
+                        else bars[i].sessionDate ?: bars[i].ts.take(10)
+                    val tt = measurer.measure(label, tagStyle)
+                    val tx = (c.x - tt.size.width / 2f).coerceIn(0f, size.width - tt.size.width)
+                    val ty = size.height - tt.size.height - 2f
+                    drawRect(tagBg, Offset(tx - 4f, ty - 2f), Size(tt.size.width + 8f, tt.size.height + 4f))
+                    drawText(tt, topLeft = Offset(tx, ty))
                 }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${vp.count}/${bars.size} bars · delayed SIP", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            TextButton(onClick = { vp = vp.pan(-maxOf(1, vp.count / 4)) }) { Text("◀") }
+            TextButton(onClick = { vp = vp.pan(maxOf(1, vp.count / 4)) }) { Text("▶") }
             TextButton(onClick = { vp = vp.zoom(1.5f, 1f) }) { Text("+") }
             TextButton(onClick = { vp = vp.zoom(1 / 1.5f, 1f) }) { Text("−") }
             TextButton(onClick = { vp = Viewport.initial(bars.size); cross = null }) { Text("Reset") }
