@@ -400,3 +400,15 @@ Hard limits (never waived by this directive):
 4. Wait for exact owner approval phrase before backend deployment; then deploy only from master via the documented Deploy workflow and verify production read-only health/version/schema.
 5. Update `scanner/app_release.json` is now 0.9.2 in source; ensure it is included in the backend release artifact.
 6. Continue real-device acceptance and fix remaining Vietnamese/copy/clipping issues. Keep all code changes in focused PRs with tests and green master CI.
+
+## 2026-12-06 — Claude session (verified)
+- Full CI on master `a515938` (workflow_dispatch run 47591012745): 8/8 jobs green (test, vm-e2e, memory-budget, os-compat ×3, gitleaks, changes).
+- **Backend release `v0.14.4` published** (Release run 47591741914) from `a515938`; assets `nasdaq-scanner-v0.14.4.tar.gz` (4,401,533 bytes),
+  `.sha256`, `.json`. SHA-256 `99a66e624dff71abc8578568be3946c2c40a3c189de8f6d0cadf4b9e259b1e6e` downloaded and verified (`sha256sum -c` OK);
+  the tarball contains `__version__ = "0.14.4"` and `app_release.json` latest 0.9.2.
+- **Not deployed.** Production per the latest read-only Verify (run 47480268817, 2026-12-05 04:44 UTC): v0.14.3, schema 8, integrity ok,
+  daily/intraday/backup ok, 0 OOM kills, 492 MB available. Deploy waits for the owner's approval (`I APPROVE deploy v0.14.4`).
+- PR #44 `claude/vi-i18n-fixes` (CI + Android build green, not merged in this session): whole-word phrase replacement (fixes
+  "giá đóng cửa yếus"), mid-sentence lower-casing, `{n}`/`{s}` templates, ~70 Vietnamese entries for server reasons and UI texts.
+- Copy/selection: `SelectionContainer` wraps the whole content since PR #39; long-press inside clickable cards / across list items is a
+  known Compose limitation. Needs the owner's exact screens before a fix (no device access here).
