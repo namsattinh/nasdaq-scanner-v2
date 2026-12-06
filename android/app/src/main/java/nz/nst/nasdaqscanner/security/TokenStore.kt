@@ -80,6 +80,9 @@ class Prefs(context: Context) {
     var themeMode: String
         get() = p.getString("theme_v2", "dark") ?: "dark"            // dark by default (Phase 5)
         set(v) { p.edit().putString("theme_v2", v).apply() }
+    var updatePromptDismissed: String?                               // version whose "update now?" prompt was closed
+        get() = p.getString("update_dismissed", null)
+        set(v) { p.edit().putString("update_dismissed", v).apply() }
     var language: String                                             // owner 2026-12-02: Vietnamese by default
         get() = p.getString("lang", "vi") ?: "vi"
         set(v) { p.edit().putString("lang", v).apply() }

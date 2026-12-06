@@ -23,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
@@ -370,6 +371,37 @@ private fun MonitoringGroup(vm: AppViewModel) {
     }
 }
 
+/**
+ * "Update now" (0.9.5): downloads the signed APK inside the app, verifies its SHA-256 and signing key, then opens
+ * Android's installer (it shows "Update"; data and sign-in are kept). The browser link stays as a fallback.
+ */
+@Composable
+fun UpdateActions(vm: AppViewModel, rel: nz.nst.nasdaqscanner.core.AndroidRelease) {
+    val uri = LocalUriHandler.current
+    val inst by vm.install.collectAsState()
+    val busy = inst?.startsWith("downloading") == true
+    Button(onClick = { vm.downloadAndInstall(rel) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+        Text(when {
+            busy -> "Downloading… " + inst!!.substringAfter(':') + "%"
+            inst == "installing" -> "Install again " + rel.latestVersion
+            else -> "Update now to " + rel.latestVersion
+        })
+    }
+    when {
+        inst == "permission" -> Text("Allow \"Install unknown apps\" for NASDAQ Scanner in the screen that opened, then come back and tap Update now again.",
+            style = MaterialTheme.typography.labelSmall, color = LocalMarketColors.current.warn)
+        inst == "installing" -> Text("Android's installer is open: tap Update. Your data and sign-in are kept.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        inst?.startsWith("error:") == true -> Text("Update failed: " + inst!!.removePrefix("error:") + ". Use Download in browser instead.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+    }
+    val apk = Versions.apkUrl(rel)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (apk != null) TextButton(onClick = { uri.openUri(apk) }) { Text("Download in browser") }
+        TextButton(onClick = { uri.openUri(rel.releaseUrl) }) { Text("Open release page") }
+    }
+}
+
 /** Update check against the backend's release metadata (no GitHub token in the app; only this repo's release links). */
 @Composable
 fun UpdateStatus(vm: AppViewModel) {
@@ -395,14 +427,8 @@ fun UpdateStatus(vm: AppViewModel) {
     MetricLine("Updates", text, color)
     if (rel != null && (status == Versions.Status.UPDATE_AVAILABLE || status == Versions.Status.UPDATE_REQUIRED)) {
         // The action comes first and is unmistakable; the notes follow (owner feedback 2026-12-06: no visible update button).
-        val apk = Versions.apkUrl(rel)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (apk != null) Button(onClick = { uri.openUri(apk) }) { Text("Download & install " + rel.latestVersion) }
-            OutlinedButton(onClick = { uri.openUri(rel.releaseUrl) }) { Text("Open release page") }
-        }
+        UpdateActions(vm, rel)
         rel.notes.take(3).forEach { Text("• $it", style = MaterialTheme.typography.labelSmall) }
-        Text("Download the APK there (signed with the same key; installs over this version, data kept).",
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (st.updatedAt != null && chk != "checking") Text("This app: ${BuildConfig.VERSION_NAME} · last checked " +
         java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss").withZone(NZ).format(st.updatedAt),
