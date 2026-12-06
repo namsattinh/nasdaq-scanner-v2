@@ -1,12 +1,13 @@
 {
   "_comment": "Latest published Android release. Updated in the repo after each android-vX.Y.Z release and shipped with the next backend deploy. The app compares it with its own version; no GitHub token is involved.",
   "android": {
-    "latest_version": "0.9.3",
+    "latest_version": "0.9.4",
     "released_at": "2026-12-06",
-    "release_url": "https://github.com/namsattinh/nasdaq-scanner-v2/releases/tag/android-v0.9.3",
+    "release_url": "https://github.com/namsattinh/nasdaq-scanner-v2/releases/tag/android-v0.9.4",
     "min_supported_version": "0.1.0",
     "signing_cert_sha256_prefix": "cab36a68",
     "notes": [
+      "When an update is available, a clear Download & install button downloads the new signed APK directly.",
       "Vietnamese: server reasons with numbers are translated; words are no longer broken by partial translation.",
       "Idea and setup reasons are shown in full instead of being cut off.",
       "Includes 0.9.2: chase-risk panel (price vs SMA20, distance, ATR extension, LOW/MEDIUM/HIGH caution bands; not probabilities or buy/sell rules).",

@@ -249,7 +249,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/app/latest", dependencies=auth)
     def app_latest():
         """Latest published Android release. The public GitHub Releases list of THIS repository (no token, cached
-        6 h in memory) is checked first, so a new APK is visible without a backend deploy; the shipped
+        15 min in memory, 5 min after a failed check) is checked first, so a new APK is visible without a backend deploy; the shipped
         app_release.json is the fallback (and supplies min_supported_version / signing prefix)."""
         try:
             data = json.loads((Path(__file__).parent / "app_release.json").read_text())
@@ -564,6 +564,8 @@ def build_status(conn, settings: Settings) -> dict:
 
 
 _GH_CACHE: dict = {}
+GH_CACHE_TTL_S = 15 * 60          # 4 unauthenticated GitHub calls/hour at most (limit is 60/hour/IP)
+GH_CACHE_FAIL_TTL_S = 5 * 60
 GITHUB_RELEASES = "https://api.github.com/repos/namsattinh/nasdaq-scanner-v2/releases?per_page=15"
 
 
@@ -580,8 +582,10 @@ def _github_latest_android() -> dict | None:
     """Newest `android-vX.Y.Z` release of this public repo. Only this repository's release URL is returned."""
     import time
     now = time.monotonic()
-    if _GH_CACHE.get("at") and now - _GH_CACHE["at"] < 6 * 3600:
-        return _GH_CACHE.get("value")
+    if _GH_CACHE.get("at") is not None:
+        ttl = GH_CACHE_TTL_S if _GH_CACHE.get("value") else GH_CACHE_FAIL_TTL_S
+        if now - _GH_CACHE["at"] < ttl:
+            return _GH_CACHE.get("value")
     value = None
     try:
         import httpx

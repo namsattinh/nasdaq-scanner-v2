@@ -289,3 +289,31 @@ def test_app_latest_prefers_newer_github_release(client, monkeypatch):
     assert j["android"]["signing_cert_sha256_prefix"]                       # bundled fields kept
     monkeypatch.setattr(api_mod, "_github_latest_android", lambda: None)
     assert client.get("/api/app/latest", headers=H).json()["source"] == "bundled"
+
+
+import scanner.api as _api_mod  # noqa: E402
+_REAL_GITHUB_FETCH = _api_mod._github_latest_android   # captured before the autouse offline stub replaces it
+
+
+def test_github_release_cache_expires_within_minutes(monkeypatch):
+    """A new APK must show up in the app's update check within minutes, not hours (was 6 h)."""
+    import time
+    import httpx
+    calls = []
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return [{"tag_name": f"android-v0.0.{len(calls)}", "published_at": "2026-12-06T00:00:00Z"}]
+
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: calls.append(1) or R())
+    clock = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(_api_mod, "_GH_CACHE", {})
+    assert _REAL_GITHUB_FETCH()["latest_version"] == "0.0.1"
+    clock[0] += 60
+    assert _REAL_GITHUB_FETCH()["latest_version"] == "0.0.1" and len(calls) == 1     # cached
+    clock[0] += _api_mod.GH_CACHE_TTL_S
+    assert _REAL_GITHUB_FETCH()["latest_version"] == "0.0.2"                          # refreshed
+    assert _api_mod.GH_CACHE_TTL_S <= 30 * 60
