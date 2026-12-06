@@ -153,3 +153,28 @@ Seen on the owner's phone (0.9.0):
 - [x] Add synthetic backend and Android parser/translation regression tests.
 - [ ] Await CI, backend test suite and Android build on PR; no merge or release yet.
 - [ ] After authorized release/deploy, verify the next daily scan populates the new details and confirm on the owner's physical Android device.
+
+
+---
+
+## 2026-12-06 status correction (supersedes stale pending notes above)
+
+### Completed since the previous roadmap update
+- [x] PR #41 trade-flow baseline backfill fix merged; post-merge CI 8/8 passed. See `PROJECT_HANDOVER.md`.
+- [x] PR #42 synchronized backend package version to 0.14.4; post-merge master CI 8/8 passed, including OS compatibility.
+- [x] PR #43 chase-risk explanation merged to master (SHA `8c380f8eb2080938b2cdd7869d9274d804134daa`); backend synthetic tests and Android parsing/translation tests are included in the PR.
+- [x] Android signed release 0.9.2 published; workflow #67 succeeded, signature/checksum verification and GitHub Release publication succeeded.
+
+### Still pending (do not mark complete until verified)
+- [ ] Publish backend release `v0.14.4` using Actions → Release on `master`; verify tar.gz, SHA256 and JSON manifest.
+- [ ] Production backend remains last known at `0.14.3`, schema 8; deployment requires exact owner phrase `I APPROVE deploy 0.14.4` after checksum verification. No production deployment is recorded by this handover.
+- [ ] Verify `scanner/app_release.json` 0.9.2 reaches the live `/api/app/latest` endpoint only after the approved backend release/deploy.
+- [ ] Physical Android device acceptance for 0.9.2: update install, Vietnamese coverage across all screens/reasons, clipping, copy behavior, chase-risk details, update check and fresh daily-scan data.
+- [ ] Review `flow.probe` and first `flow.study` after sufficient backfill nights; do not assume baseline is populated just because code is merged.
+- [ ] Live-session acceptance for feed freshness, alert behavior, worker health and latency remains an operational check, not established by CI.
+- [ ] Continue outstanding Phase 4/5 priorities from the roadmap only after checking current production health and available history.
+
+### Known scope limitations
+- Chase-risk bands are explanatory caution labels, not calibrated probabilities or automatic trading instructions.
+- Android CI/Robolectric output is not physical-device QA.
+- Android 0.9.2 and backend 0.14.4 are independent releases; publishing one does not publish or deploy the other.
