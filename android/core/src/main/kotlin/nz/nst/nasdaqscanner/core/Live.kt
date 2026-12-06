@@ -97,6 +97,8 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.9.6", "2026-12-06", listOf(
+            "Chart: drag with one finger to read the date/time, open, high, low, close, change and volume of each bar; two fingers to zoom and pan")),
         Entry("0.9.5", "2026-12-06", listOf(
             "The app now finds and installs new versions by itself: Update now downloads the signed APK, checks it and opens Android's installer")),
         Entry("0.9.4", "2026-12-06", listOf(
