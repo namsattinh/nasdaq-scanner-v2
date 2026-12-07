@@ -428,3 +428,7 @@ Hard limits (never waived by this directive):
 ## 2026-12-06 evening — Android 0.9.5: reliable in-app update (Claude)
 - Owner: updating from inside the app failed for every version. Causes: the app trusted only the server's stale (6 h) release info, and the button only opened a browser link.
 - 0.9.5 (PR #52, release android-v0.9.5): the app also reads the public GitHub releases list directly (`core/AppUpdate.kt`, newer of server/GitHub wins); "Update now" downloads the APK in-app, verifies `.apk.sha256` and the signing key, opens Android's installer via FileProvider (`cache/updates/`); start-up prompt once per version; `REQUEST_INSTALL_PACKAGES` added. 0.9.5 itself had to be installed once by browser; later versions update in-app.
+
+## 2026-12-07 — backend v0.14.7: dashboard also at /nasdaq (Claude)
+- Owner: serve the web dashboard at `https://nst-nasdaq-scanner.duckdns.org/nasdaq` (no trailing slash; `/nasdaq/` → 308 to `/nasdaq`). `/` keeps working.
+- http → https: Caddy's automatic HTTPS already redirects port 80 (opened by setup_host.sh / security list); no Caddy change.
