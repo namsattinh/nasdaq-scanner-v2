@@ -456,6 +456,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def index():
         return FileResponse(STATIC / "index.html")
 
+    # Owner 2026-12-07: the web dashboard is also served at /nasdaq (no trailing slash) on the same domain.
+    # The page uses absolute /static and /api paths, so it works unchanged there. Plain http is redirected
+    # to https by Caddy's automatic HTTPS.
+    @app.get("/nasdaq", include_in_schema=False)
+    def index_nasdaq():
+        return FileResponse(STATIC / "index.html")
+
+    @app.get("/nasdaq/", include_in_schema=False)
+    def index_nasdaq_slash():
+        return Response(status_code=308, headers={"Location": "/nasdaq"})
+
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
 

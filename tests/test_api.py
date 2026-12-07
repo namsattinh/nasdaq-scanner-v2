@@ -317,3 +317,13 @@ def test_github_release_cache_expires_within_minutes(monkeypatch):
     clock[0] += _api_mod.GH_CACHE_TTL_S
     assert _REAL_GITHUB_FETCH()["latest_version"] == "0.0.2"                          # refreshed
     assert _api_mod.GH_CACHE_TTL_S <= 30 * 60
+
+
+def test_dashboard_also_served_at_nasdaq_without_trailing_slash(client):
+    root = client.get("/")
+    r = client.get("/nasdaq")
+    assert r.status_code == 200 and r.text == root.text and "/static/app.js" in r.text
+    assert r.headers.get("x-frame-options") == "DENY"                    # same security headers
+    s = client.get("/nasdaq/", follow_redirects=False)
+    assert s.status_code == 308 and s.headers["location"] == "/nasdaq"
+    assert client.get("/nasdaq/api/status").status_code == 404           # nothing else under the prefix
