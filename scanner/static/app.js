@@ -20,7 +20,10 @@
   async function api(path, opts = {}) {
     const r = await fetch(path, { ...opts, headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json", ...(opts.headers || {}) } });
     if (r.status === 401) { logout(); throw new Error("unauthorized"); }
-    if (!r.ok) throw new Error("HTTP " + r.status);
+    if (!r.ok) {
+      let d = ""; try { d = (await r.json()).detail; } catch (e) { /* not JSON */ }
+      const err = new Error(typeof d === "string" && d ? d : "HTTP " + r.status); err.status = r.status; throw err;
+    }
     return r.json();
   }
 
@@ -372,7 +375,7 @@
   try { $("auto").checked = localStorage.getItem("scanner.auto") !== "off"; } catch (e) { /* ignore */ }
   ["bt-h", "bt-dim"].forEach(id => $(id).addEventListener("change", () => loadBacktest().catch(err => console.warn(err))));
 
-  const loaders = { ideas: loadIdeas, portfolio: loadPortfolio, candidates: loadCandidates, intraday: loadIntraday, alerts: loadAlerts, watchlist: loadWatchlist, evaluation: loadEvaluation, backtest: loadBacktest, about: loadAbout, status: loadStatus, symbol: () => {} };
+  const loaders = { ideas: loadIdeas, portfolio: loadPortfolio, candidates: loadCandidates, intraday: loadIntraday, alerts: loadAlerts, watchlist: loadWatchlist, evaluation: loadEvaluation, backtest: loadBacktest, about: loadAbout, status: loadStatus, settings: loadSettings, symbol: () => {} };
   let active = "candidates";
   function switchTab(name) {
     active = name;
@@ -381,14 +384,75 @@
   }
   function refreshActive() { if (active !== "symbol") loaders[active]().catch(err => console.warn(err)); }
 
-  function logout() { token = ""; sessionStorage.removeItem(TZ_KEY); if (ws) ws.close(); ["tabs", "main", "logout"].forEach(i => $(i).classList.add("hidden")); $("login").classList.remove("hidden"); }
+  function logout() {
+    if (token) fetch("/api/auth/logout", { method: "POST", headers: { "Authorization": "Bearer " + token } }).catch(() => {});
+    token = ""; me = null; sessionStorage.removeItem(TZ_KEY); if (ws) ws.close(); ["tabs", "main", "logout"].forEach(i => $(i).classList.add("hidden")); $("login").classList.remove("hidden"); }
   async function start() {
-    try { await loadStatus(); } catch (e) { return; }
+    try { await loadStatus(); me = await api("/api/auth/me"); } catch (e) { return; }
     $("login").classList.add("hidden"); ["tabs", "main", "logout"].forEach(i => $(i).classList.remove("hidden"));
     refreshActive(); connectWs();
   }
 
-  $("loginform").addEventListener("submit", (e) => { e.preventDefault(); token = $("token").value; sessionStorage.setItem(TZ_KEY, token); $("token").value = ""; start(); });
+  // ---- Sign-in: named account (default) or the access token (first set-up / Android token).
+  let me = null;
+  $("loginform").addEventListener("submit", async (e) => {
+    e.preventDefault(); $("lg-err").textContent = "";
+    try {
+      const r = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: $("lg-user").value.trim(), password: $("lg-pass").value }) });
+      let j = {}; try { j = await r.json(); } catch (x) { /* empty */ }
+      if (!r.ok) { $("lg-err").textContent = typeof j.detail === "string" ? j.detail : "Đăng nhập thất bại (HTTP " + r.status + ")"; return; }
+      token = j.token; sessionStorage.setItem(TZ_KEY, token); $("lg-pass").value = ""; start();
+    } catch (x) { $("lg-err").textContent = "Không kết nối được máy chủ."; }
+  });
+  $("tokenform").addEventListener("submit", (e) => { e.preventDefault(); token = $("token").value; sessionStorage.setItem(TZ_KEY, token); $("token").value = ""; start(); });
+  $("lg-use-token").addEventListener("click", (e) => { e.preventDefault(); $("loginform").classList.add("hidden"); $("tokenform").classList.remove("hidden"); $("token").focus(); });
+  $("lg-use-account").addEventListener("click", (e) => { e.preventDefault(); $("tokenform").classList.add("hidden"); $("loginform").classList.remove("hidden"); $("lg-user").focus(); });
+  // Show / hide password buttons
+  document.querySelectorAll(".pwtoggle").forEach(b => b.addEventListener("click", () => {
+    const inp = $(b.dataset.for); const show = inp.type === "password";
+    inp.type = show ? "text" : "password"; b.textContent = show ? "Ẩn" : "Hiện";
+    b.setAttribute("aria-label", show ? "Ẩn mật khẩu" : "Hiện mật khẩu"); b.setAttribute("aria-pressed", String(show));
+  }));
+  // ---- Settings: current account, change password, accounts list + create (admins only)
+  const roleVi = (r) => r === "admin" ? "Quản trị" : "Thành viên";
+  async function loadSettings() {
+    if (!me) me = await api("/api/auth/me");
+    $("st-me").textContent = me.kind === "token" ? "Đang dùng mã truy cập (quyền quản trị). Hãy tạo tài khoản bên dưới rồi đăng nhập bằng tài khoản."
+      : `${me.username} · ${roleVi(me.role)}`;
+    $("pw-form").classList.toggle("hidden", me.kind !== "account");
+    $("acct-admin").classList.toggle("hidden", me.role !== "admin");
+    if (me.role === "admin") await loadAccounts();
+  }
+  async function loadAccounts() {
+    const r = await api("/api/accounts");
+    table($("acct-table"), [
+      { h: "Tên đăng nhập", k: "username", l: true },
+      { h: "Vai trò", f: a => roleVi(a.role) },
+      { h: "Tạo lúc", f: a => both(a.created_at), s: a => a.created_at },
+      { h: "Tạo bởi", k: "created_by" },
+      { h: "Đăng nhập gần nhất", f: a => a.last_login_at ? both(a.last_login_at) : "chưa", s: a => a.last_login_at },
+      { h: "", f: a => (me && me.kind === "account" && me.username.toLowerCase() === a.username.toLowerCase()) ? "(bạn)" : btn("Xoá", async () => {
+          if (!confirm(`Xoá tài khoản "${a.username}"? Người này sẽ bị đăng xuất ngay.`)) return;
+          try { await api("/api/accounts/" + a.id, { method: "DELETE" }); } catch (x) { alert(x.message); }
+          loadAccounts();
+        }) },
+    ], r.accounts);
+  }
+  $("acct-form").addEventListener("submit", async (e) => {
+    e.preventDefault(); $("ac-msg").textContent = "";
+    try {
+      const a = await api("/api/accounts", { method: "POST", body: JSON.stringify({ username: $("ac-user").value.trim(), password: $("ac-pass").value, role: $("ac-role").value }) });
+      $("ac-msg").textContent = `Đã tạo tài khoản "${a.username}".`; $("ac-user").value = ""; $("ac-pass").value = ""; loadAccounts();
+    } catch (x) { $("ac-msg").textContent = "Lỗi: " + x.message; }
+  });
+  $("pw-form").addEventListener("submit", async (e) => {
+    e.preventDefault(); $("pw-msg").textContent = "";
+    try {
+      await api("/api/auth/password", { method: "POST", body: JSON.stringify({ current: $("pw-cur").value, new: $("pw-new").value }) });
+      $("pw-msg").textContent = "Đã đổi mật khẩu. Các thiết bị khác đã bị đăng xuất."; $("pw-cur").value = ""; $("pw-new").value = "";
+    } catch (x) { $("pw-msg").textContent = "Lỗi: " + x.message; }
+  });
   $("logout").addEventListener("click", logout);
   document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => { switchTab(b.dataset.tab); refreshActive(); }));
   $("cand-load").addEventListener("click", loadCandidates);

@@ -62,3 +62,9 @@ td.flash-up { animation: flashUp 600ms ease-out; } td.flash-down { animation: fl
 .d-BUY { color:var(--buy); font-weight:600; } .d-SELL { color:var(--sell); font-weight:600; }
 .d-HOLD { color:var(--hold); font-weight:600; } .d-WATCH { color:var(--watch); font-weight:600; }
 .chips button.active { outline:2px solid var(--acc); }
+
+.authform { display:flex; flex-direction:column; gap:10px; max-width:380px; margin:8px 0 16px; }
+.authform label { display:flex; flex-direction:column; gap:4px; }
+.pwrow { display:flex; gap:6px; } .pwrow input { flex:1; min-width:0; }
+.pwtoggle { flex:0 0 auto; min-width:56px; }
+.err { color:var(--down); min-height:1em; margin:0; }

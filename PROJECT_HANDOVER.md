@@ -432,3 +432,13 @@ Hard limits (never waived by this directive):
 ## 2026-12-07 — backend v0.14.7: dashboard also at /nasdaq (Claude)
 - Owner: serve the web dashboard at `https://nst-nasdaq-scanner.duckdns.org/nasdaq` (no trailing slash; `/nasdaq/` → 308 to `/nasdaq`). `/` keeps working.
 - http → https: Caddy's automatic HTTPS already redirects port 80 (opened by setup_host.sh / security list); no Caddy change.
+
+## 2026-12-08 — backend v0.15.0: web accounts; /nasdaq removed (Claude)
+- Owner: keep the web private, but sign in with named accounts (username + password, show/hide password) and manage
+  accounts in a new web "Cài đặt" tab (list existing accounts, create account, delete, change own password).
+- `scanner/accounts.py` + migration `0009_accounts.sql` (additive): scrypt password hashes (stdlib), session tokens stored
+  only as SHA-256 (30 days), roles admin/member (only admins manage accounts), sign-in limited to 5 failures per
+  username and 20 per address per 15 min. The existing API access token still works (Android app) and acts as admin:
+  the owner signs in with it once ("Đăng nhập bằng mã truy cập") to create the first account.
+- Owner chose NOT to make the site public (private portfolio data; Alpaca redistribution terms unverified).
+- `/nasdaq` path (v0.14.7) removed again at the owner's request; the dashboard is at `/` only.
