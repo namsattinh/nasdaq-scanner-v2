@@ -70,6 +70,10 @@ class PasswordBody(BaseModel):
     new: str = Field(min_length=1, max_length=200)
 
 
+class ResetPasswordBody(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
 class ImportBody(BaseModel):
     csv: str = Field(min_length=1, max_length=2_000_000)
     dry_run: bool = True
@@ -201,6 +205,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return accounts.create_account(conn, body.username, body.password, body.role, who["username"])
         except accounts.AccountError as e:
             raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/accounts/{account_id}/password")
+    def accounts_reset_password(account_id: int, body: ResetPasswordBody, request: Request,
+                                who: dict = Depends(require_admin), conn=Depends(rw)):
+        mine = who["kind"] == "account" and who["id"] == account_id
+        try:
+            ok = accounts.reset_password(conn, account_id, body.password, bearer(request) if mine else None)
+        except accounts.AccountError as e:
+            raise HTTPException(400, str(e)) from None
+        if not ok:
+            raise HTTPException(404, "not found")
+        return {"ok": True}
 
     @app.delete("/api/accounts/{account_id}")
     def accounts_delete(account_id: int, who: dict = Depends(require_admin), conn=Depends(rw)):

@@ -146,3 +146,22 @@ def test_cli_account_set_creates_and_resets_password_from_stdin(settings, conn, 
     assert accounts.verify_password("new-pass", row[0])
     monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
     assert cli.main(["--db", str(settings.db_path), "account-set", "admin"]) == 2     # empty password refused
+
+
+def test_admin_resets_another_accounts_password_and_signs_it_out(client):
+    make(client, "boss", role="admin")
+    make(client, "bob")
+    boss = login(client, "boss").json()["token"]
+    bob = login(client, "bob").json()["token"]
+    ids = {a["username"]: a["id"] for a in client.get("/api/accounts", headers=bearer(boss)).json()["accounts"]}
+    # members cannot reset passwords
+    assert client.post(f"/api/accounts/{ids['boss']}/password", json={"password": "x"}, headers=bearer(bob)).status_code == 403
+    assert client.post(f"/api/accounts/{ids['bob']}/password", json={"password": "new-bob"}, headers=bearer(boss)).status_code == 200
+    assert client.get("/api/market", headers=bearer(bob)).status_code == 401
+    assert login(client, "bob").status_code == 401 and login(client, "bob", "new-bob").status_code == 200
+    # an admin resetting their own password stays signed in on this browser
+    assert client.post(f"/api/accounts/{ids['boss']}/password", json={"password": "new-boss"}, headers=bearer(boss)).status_code == 200
+    assert client.get("/api/market", headers=bearer(boss)).status_code == 200
+    assert login(client, "boss", "new-boss").status_code == 200
+    assert client.post("/api/accounts/9999/password", json={"password": "x"}, headers=H).status_code == 404
+    assert client.post(f"/api/accounts/{ids['bob']}/password", json={"password": ""}, headers=H).status_code in (400, 422)

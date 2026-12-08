@@ -158,6 +158,14 @@
     <div id="acct-admin" class="hidden">
       <h3>Các tài khoản hiện có</h3>
       <div class="scroll"><table id="acct-table"></table></div>
+      <form id="rp-form" class="authform">
+        <h3>Đổi mật khẩu cho tài khoản</h3>
+        <label>Tài khoản <select id="rp-user" required></select></label>
+        <label>Mật khẩu mới <span class="pwrow"><input id="rp-pass" type="password" autocomplete="new-password" required>
+          <button type="button" class="pwtoggle" data-for="rp-pass">Hiện</button></span></label>
+        <button type="submit">Đổi mật khẩu</button>
+        <p id="rp-msg" class="muted" role="status"></p>
+      </form>
       <form id="acct-form" class="authform">
         <h3>Tạo tài khoản</h3>
         <label>Tên đăng nhập <input id="ac-user" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
