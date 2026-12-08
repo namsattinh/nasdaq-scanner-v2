@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__
+from . import __version__, accounts
 from .config import Settings, get_settings
 from .db import LATEST_SCHEMA_VERSION, iso, kv_get, parse_iso, schema_version, session, utcnow
 from .workers import WORKERS
@@ -52,6 +52,22 @@ class TxBody(BaseModel):
     fx_rate_nzd_per_usd: float | None = Field(None, gt=0, lt=100)
     fx_fee_nzd: float = Field(0.0, ge=0, lt=1e6)
     note: str = Field("", max_length=200)
+
+
+class LoginBody(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class NewAccountBody(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=200)
+    role: str = Field("member", pattern="^(admin|member)$")
+
+
+class PasswordBody(BaseModel):
+    current: str = Field(min_length=1, max_length=200)
+    new: str = Field(min_length=1, max_length=200)
 
 
 class ImportBody(BaseModel):
@@ -93,13 +109,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'")
         return resp
 
-    def require_auth(request: Request) -> None:
+    def bearer(request: Request) -> str | None:
+        h = request.headers.get("authorization", "")
+        return h[7:] if h.lower().startswith("bearer ") else None
+
+    def principal_for(tok: str | None) -> dict | None:
+        """The API access token (Android app, first set-up) acts as admin; otherwise a signed-in account."""
+        if token_ok(settings, tok):
+            return {"id": None, "username": "access-token", "role": "admin", "kind": "token"}
+        if not tok:
+            return None
+        try:
+            with session(settings.db_path, readonly=True) as c:
+                return accounts.resolve(c, tok)
+        except Exception:  # noqa: BLE001 - e.g. database not migrated yet: treat as unauthenticated
+            return None
+
+    def require_auth(request: Request) -> dict:
         if not settings.api_token_sha256:
             raise HTTPException(503, "API token not configured")
-        auth = request.headers.get("authorization", "")
-        tok = auth[7:] if auth.lower().startswith("bearer ") else None
-        if not token_ok(settings, tok):
+        who = principal_for(bearer(request))
+        if who is None:
             raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+        return who
+
+    def require_admin(who: dict = Depends(require_auth)) -> dict:
+        if who["role"] != "admin":
+            raise HTTPException(403, "admin only")
+        return who
+
+    login_by_user = accounts.LoginLimiter(5, 15 * 60)
+    login_by_addr = accounts.LoginLimiter(20, 15 * 60)
+
+    def client_addr(request: Request) -> str:
+        # Caddy sets X-Forwarded-For; the last entry is the address Caddy itself saw.
+        xff = request.headers.get("x-forwarded-for", "")
+        return (xff.split(",")[-1].strip() if xff else "") or (request.client.host if request.client else "?")
 
     def ro():
         with session(settings.db_path, readonly=True, cross_thread=True) as conn:
@@ -110,6 +155,60 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield conn
 
     auth = [Depends(require_auth)]
+
+    # ---- accounts (v0.15.0) --------------------------------------------------------------------------------
+    @app.post("/api/auth/login")
+    def auth_login(body: LoginBody, request: Request, conn=Depends(rw)):
+        if not settings.api_token_sha256:
+            raise HTTPException(503, "API token not configured")
+        ukey, akey = body.username.strip().lower(), client_addr(request)
+        if login_by_user.blocked(ukey) or login_by_addr.blocked(akey):
+            raise HTTPException(429, "Đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.")
+        res = accounts.login(conn, body.username, body.password)
+        if res is None:
+            login_by_user.fail(ukey); login_by_addr.fail(akey)
+            raise HTTPException(401, "Sai tên đăng nhập hoặc mật khẩu")
+        login_by_user.reset(ukey)
+        return res
+
+    @app.post("/api/auth/logout")
+    def auth_logout(request: Request, who: dict = Depends(require_auth), conn=Depends(rw)):
+        if who["kind"] == "account":
+            accounts.logout(conn, bearer(request) or "")
+        return {"ok": True}
+
+    @app.get("/api/auth/me")
+    def auth_me(who: dict = Depends(require_auth)):
+        return {"username": who["username"], "role": who["role"], "kind": who["kind"]}
+
+    @app.post("/api/auth/password")
+    def auth_password(body: PasswordBody, request: Request, who: dict = Depends(require_auth), conn=Depends(rw)):
+        if who["kind"] != "account":
+            raise HTTPException(400, "Mã truy cập không có mật khẩu để đổi")
+        try:
+            accounts.change_password(conn, who["id"], body.current, body.new, bearer(request))
+        except accounts.AccountError as e:
+            raise HTTPException(400, str(e)) from None
+        return {"ok": True}
+
+    @app.get("/api/accounts")
+    def accounts_list(who: dict = Depends(require_admin), conn=Depends(ro)):
+        return {"accounts": accounts.list_accounts(conn), "me": who["username"]}
+
+    @app.post("/api/accounts", status_code=201)
+    def accounts_create(body: NewAccountBody, who: dict = Depends(require_admin), conn=Depends(rw)):
+        try:
+            return accounts.create_account(conn, body.username, body.password, body.role, who["username"])
+        except accounts.AccountError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.delete("/api/accounts/{account_id}")
+    def accounts_delete(account_id: int, who: dict = Depends(require_admin), conn=Depends(rw)):
+        if who["kind"] == "account" and who["id"] == account_id:
+            raise HTTPException(400, "Không thể xoá tài khoản đang đăng nhập")
+        if not accounts.delete_account(conn, account_id):
+            raise HTTPException(404, "not found")
+        return {"ok": True}
 
     @app.get("/healthz")
     def healthz():
@@ -441,7 +540,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception:
             await websocket.close(code=4401)
             return
-        if not token_ok(settings, tok):
+        if principal_for(tok) is None:
             await websocket.close(code=4401)
             return
         try:
@@ -455,17 +554,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/")
     def index():
         return FileResponse(STATIC / "index.html")
-
-    # Owner 2026-12-07: the web dashboard is also served at /nasdaq (no trailing slash) on the same domain.
-    # The page uses absolute /static and /api paths, so it works unchanged there. Plain http is redirected
-    # to https by Caddy's automatic HTTPS.
-    @app.get("/nasdaq", include_in_schema=False)
-    def index_nasdaq():
-        return FileResponse(STATIC / "index.html")
-
-    @app.get("/nasdaq/", include_in_schema=False)
-    def index_nasdaq_slash():
-        return Response(status_code=308, headers={"Location": "/nasdaq"})
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
