@@ -432,13 +432,25 @@
       { h: "Tạo lúc", f: a => both(a.created_at), s: a => a.created_at },
       { h: "Tạo bởi", k: "created_by" },
       { h: "Đăng nhập gần nhất", f: a => a.last_login_at ? both(a.last_login_at) : "chưa", s: a => a.last_login_at },
+      { h: "", f: a => btn("Đổi mật khẩu", () => { $("rp-user").value = String(a.id); $("rp-pass").focus(); }) },
       { h: "", f: a => (me && me.kind === "account" && me.username.toLowerCase() === a.username.toLowerCase()) ? "(bạn)" : btn("Xoá", async () => {
           if (!confirm(`Xoá tài khoản "${a.username}"? Người này sẽ bị đăng xuất ngay.`)) return;
           try { await api("/api/accounts/" + a.id, { method: "DELETE" }); } catch (x) { alert(x.message); }
           loadAccounts();
         }) },
     ], r.accounts);
+    const sel = $("rp-user"), prev = sel.value; sel.textContent = "";
+    r.accounts.forEach(a => { const o = document.createElement("option"); o.value = String(a.id); o.textContent = a.username; sel.appendChild(o); });
+    if (prev && r.accounts.some(a => String(a.id) === prev)) sel.value = prev;
   }
+  $("rp-form").addEventListener("submit", async (e) => {
+    e.preventDefault(); $("rp-msg").textContent = "";
+    const name = $("rp-user").selectedOptions[0] ? $("rp-user").selectedOptions[0].textContent : "";
+    try {
+      await api("/api/accounts/" + $("rp-user").value + "/password", { method: "POST", body: JSON.stringify({ password: $("rp-pass").value }) });
+      $("rp-msg").textContent = `Đã đổi mật khẩu cho "${name}". Tài khoản này đã bị đăng xuất ở các thiết bị khác.`; $("rp-pass").value = "";
+    } catch (x) { $("rp-msg").textContent = "Lỗi: " + x.message; }
+  });
   $("acct-form").addEventListener("submit", async (e) => {
     e.preventDefault(); $("ac-msg").textContent = "";
     try {

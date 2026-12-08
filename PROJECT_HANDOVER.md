@@ -446,3 +446,8 @@ Hard limits (never waived by this directive):
 ## 2026-12-08 — backend v0.15.1: no username/password rules; server-side account-set (Claude)
 - Owner: no rules for usernames or passwords (only "not empty"); lost the access token, so accounts can now be created
   or reset on the VM with `sudo nsv2-admin account-set <user> --role admin` (password on stdin; RUNBOOK "Web accounts").
+
+## 2026-12-08 — backend v0.15.2: admins change other accounts' passwords (Claude)
+- Settings tab: new "Đổi mật khẩu cho tài khoản" form (pick account + new password, show/hide) and a per-row
+  "Đổi mật khẩu" button. API `POST /api/accounts/{id}/password` (admin only); the target account is signed out
+  everywhere except the admin's own browser when resetting their own password. Self-service "Đổi mật khẩu" unchanged.

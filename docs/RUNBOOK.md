@@ -109,3 +109,4 @@ CI job `memory-budget` re-measures this on every code change inside real cgroups
   `read -rs -p "Password: " P; printf '%s\n' "$P" | sudo nsv2-admin account-set <username> --role admin; unset P`
   (the password is read from stdin, never from the command line; a reset signs the account out everywhere).
 - `sudo nsv2-admin account-list` lists accounts (no passwords).
+- In the web Settings tab (v0.15.2) any signed-in account changes its own password, and admins can set a new password for any account.

@@ -130,6 +130,17 @@ def change_password(conn: sqlite3.Connection, account_id: int, current: str, new
         conn.execute("DELETE FROM account_sessions WHERE account_id=? AND token_sha256<>?", (account_id, keep))
 
 
+def reset_password(conn: sqlite3.Connection, account_id: int, new: str, keep_token: str | None = None) -> bool:
+    """Admin sets a new password for an account (no current password needed). That account is signed out
+    everywhere, except the admin's own browser when the admin resets their own password."""
+    validate_password(new)
+    keep = _sha(keep_token) if keep_token else ""
+    with transaction(conn):
+        n = conn.execute("UPDATE accounts SET pw_hash=? WHERE id=?", (hash_password(new), account_id)).rowcount
+        conn.execute("DELETE FROM account_sessions WHERE account_id=? AND token_sha256<>?", (account_id, keep))
+    return n > 0
+
+
 def _sha(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
