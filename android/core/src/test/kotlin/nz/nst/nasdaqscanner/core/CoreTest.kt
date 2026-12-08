@@ -76,6 +76,29 @@ class ApiTest {
         assertNull(miss.price); assertNull(miss.score); assertFalse(miss.candidate)
     }
 
+    @Test fun webAccountsListCreatePasswordDeleteAndServerDetail() = runTest {
+        server.enqueue(MockResponse().setBody("""{"accounts":[{"id":3,"username":"admin","role":"admin","created_at":"2026-12-08T06:00:00Z","created_by":"access-token","last_login_at":null}],"me":"access-token"}"""))
+        val list = (api.webAccounts() as ApiResult.Success).value.accounts
+        assertEquals("admin", list[0].username); assertEquals(3L, list[0].id); assertNull(list[0].lastLoginAt)
+        server.takeRequest()
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":4}"""))
+        assertTrue(api.createWebAccount(" bob ", "p w", "member") is ApiResult.Success)
+        val c = server.takeRequest()
+        assertEquals("POST", c.method); assertEquals("/api/accounts", c.path)
+        assertEquals("""{"username":"bob","password":"p w","role":"member"}""", c.body.readUtf8())
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        assertTrue(api.setWebAccountPassword(4, "new") is ApiResult.Success)
+        val p = server.takeRequest()
+        assertEquals("/api/accounts/4/password", p.path); assertEquals("""{"password":"new"}""", p.body.readUtf8())
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"detail":"Tên đăng nhập đã tồn tại"}"""))
+        val f = api.createWebAccount("bob", "x", "member") as ApiResult.Failure
+        assertEquals("Tên đăng nhập đã tồn tại", f.message)
+        server.takeRequest()
+        server.enqueue(MockResponse().setResponseCode(500).setBody("oops"))
+        assertEquals("Server error 500", (api.deleteWebAccount(4) as ApiResult.Failure).message)
+        assertEquals("DELETE", server.takeRequest().method)
+    }
+
     @Test fun parsesIntradayIncludingMomentumAndVwap() = runTest {
         server.enqueue(MockResponse().setBody(INTRADAY_JSON))
         val v = (api.intraday() as ApiResult.Success).value

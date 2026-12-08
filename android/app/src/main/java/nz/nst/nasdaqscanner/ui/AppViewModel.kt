@@ -405,6 +405,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         portfolioMessage.value = msg; refreshPortfolio(); refreshTransactions(); refreshIdeas(); refreshImports()
         checkIdeasVersion()
     }
+    // ---- web dashboard accounts (Settings): the app's access token acts as admin on the backend
+    val webAccounts = MutableStateFlow(Load<List<nz.nst.nasdaqscanner.core.WebAccount>>())
+    val webAccountMessage = MutableStateFlow<String?>(null)
+    fun refreshWebAccounts() = load("web_accounts", webAccounts, { api.webAccounts() }) { it.accounts }
+    private fun webAccountCall(ok: String, call: suspend () -> ApiResult<Unit>) = viewModelScope.launch {
+        webAccountMessage.value = null
+        when (val r = call()) {
+            is ApiResult.Success -> { webAccountMessage.value = ok; refreshWebAccounts() }
+            is ApiResult.Unauthorized -> logout("Session ended. Sign in again.")
+            is ApiResult.Offline -> webAccountMessage.value = "Offline: nothing changed"
+            is ApiResult.Failure -> webAccountMessage.value = r.message
+        }
+    }
+    fun createWebAccount(username: String, password: String, role: String) =
+        webAccountCall("Account created") { api.createWebAccount(username, password, role) }
+    fun setWebAccountPassword(id: Long, password: String) =
+        webAccountCall("Password changed") { api.setWebAccountPassword(id, password) }
+    fun deleteWebAccount(id: Long) = webAccountCall("Account deleted") { api.deleteWebAccount(id) }
+
     private fun portfolioCall(ok: String, call: suspend () -> ApiResult<Unit>) = viewModelScope.launch {
         when (val r = call()) {
             is ApiResult.Success -> afterPortfolioChange(ok)

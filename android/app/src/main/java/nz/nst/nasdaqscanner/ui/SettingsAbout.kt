@@ -147,6 +147,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
         }
+        item { WebAccountsGroup(vm) }
         item {
             Group("Application") {
                 MetricLine("App version", "${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")

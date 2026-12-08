@@ -451,3 +451,10 @@ Hard limits (never waived by this directive):
 - Settings tab: new "Đổi mật khẩu cho tài khoản" form (pick account + new password, show/hide) and a per-row
   "Đổi mật khẩu" button. API `POST /api/accounts/{id}/password` (admin only); the target account is signed out
   everywhere except the admin's own browser when resetting their own password. Self-service "Đổi mật khẩu" unchanged.
+
+## 2026-12-08 — Android 0.9.7: web dashboard accounts from the phone (Claude)
+- The owner lost the web access token and has no laptop; Claude cloud sessions cannot reach the VM over SSH (port 22
+  refused from the sandbox), and an AI session must not hold a VM private key.
+- So Settings → "Web dashboard accounts" in the app uses the access token the app already stores (it acts as admin):
+  list accounts, create (username, password with Show/Hide, Admin/Member), change any account's password, delete.
+  Uses the existing backend endpoints (v0.15.2). Server error details (e.g. "Tên đăng nhập đã tồn tại") are now shown.
