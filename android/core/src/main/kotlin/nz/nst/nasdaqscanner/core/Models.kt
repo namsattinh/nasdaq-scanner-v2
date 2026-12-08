@@ -348,3 +348,17 @@ data class BacktestRun(val id: Int, val createdAt: String, val status: String, v
 
 @Serializable
 data class BacktestResponse(val run: BacktestRun? = null, val report: BacktestReport? = null, val note: String? = null)
+
+/** A web dashboard account (GET /api/accounts). Passwords are never returned. */
+@Serializable
+data class WebAccount(
+    val id: Long,
+    val username: String,
+    val role: String,
+    val createdAt: String? = null,
+    val createdBy: String? = null,
+    val lastLoginAt: String? = null,
+)
+
+@Serializable
+data class WebAccountsResponse(val accounts: List<WebAccount> = emptyList())

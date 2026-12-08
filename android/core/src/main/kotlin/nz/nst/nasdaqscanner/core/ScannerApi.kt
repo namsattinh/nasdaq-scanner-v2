@@ -113,10 +113,20 @@ class ScannerApi(
         sendFor("POST", "api/portfolio/import", ScannerJson.encodeToString(ImportBody.serializer(), ImportBody(csv, dryRun)), serializer())
 
     /** Checks a token without storing it: true only for HTTP 200 on an authenticated endpoint. */
+    // ---- web dashboard accounts (backend >= 0.15.2; the app's access token acts as admin)
+    suspend fun webAccounts() = get<WebAccountsResponse>("api/accounts")
+    suspend fun createWebAccount(username: String, password: String, role: String): ApiResult<Unit> =
+        send("POST", "api/accounts", ScannerJson.encodeToString(NewAccountBody.serializer(), NewAccountBody(username.trim(), password, role)))
+    suspend fun setWebAccountPassword(id: Long, password: String): ApiResult<Unit> =
+        send("POST", "api/accounts/$id/password", ScannerJson.encodeToString(PasswordBody.serializer(), PasswordBody(password)))
+    suspend fun deleteWebAccount(id: Long): ApiResult<Unit> = send("DELETE", "api/accounts/$id", null)
+
     suspend fun verifyToken(token: String): ApiResult<MarketResponse> =
         execute(Request.Builder().url(url("api/market", emptyMap())).header("Authorization", "Bearer $token").get().build(),
             serializer())
 
+    @Serializable private data class NewAccountBody(val username: String, val password: String, val role: String)
+    @Serializable private data class PasswordBody(val password: String)
     @Serializable private data class SuppressBody(val suppressed: Boolean)
     @Serializable private data class WatchBody(val symbol: String, val note: String)
     @Serializable private data class ImportBody(val csv: String, val dryRun: Boolean)
@@ -175,7 +185,7 @@ class ScannerApi(
                         notModifiedCount++
                         decode(ser, synchronized(etags) { etags[key]!!.second }, 304)
                     }
-                    !resp.isSuccessful -> ApiResult.Failure(resp.code, "Server error ${resp.code}")
+                    !resp.isSuccessful -> ApiResult.Failure(resp.code, serverDetail(resp.body?.string()) ?: "Server error ${resp.code}")
                     else -> {
                         val text = resp.body?.string() ?: ""
                         val tag = resp.header("ETag")
@@ -189,6 +199,12 @@ class ScannerApi(
             ApiResult.Offline(e.javaClass.simpleName)
         }
     }
+
+    /** The backend's own short, user-facing error text ({"detail": "..."}), if it sent one. */
+    private fun serverDetail(text: String?): String? = try {
+        val d = (ScannerJson.parseToJsonElement(text ?: "") as? kotlinx.serialization.json.JsonObject)?.get("detail")
+        (d as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.take(200)
+    } catch (e: kotlinx.serialization.SerializationException) { null } catch (e: IllegalArgumentException) { null }
 
     private fun <T> decode(ser: KSerializer<T>, text: String, code: Int): ApiResult<T> = try {
         ApiResult.Success(ScannerJson.decodeFromString(ser, text))
