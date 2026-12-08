@@ -442,3 +442,7 @@ Hard limits (never waived by this directive):
   the owner signs in with it once ("Đăng nhập bằng mã truy cập") to create the first account.
 - Owner chose NOT to make the site public (private portfolio data; Alpaca redistribution terms unverified).
 - `/nasdaq` path (v0.14.7) removed again at the owner's request; the dashboard is at `/` only.
+
+## 2026-12-08 — backend v0.15.1: no username/password rules; server-side account-set (Claude)
+- Owner: no rules for usernames or passwords (only "not empty"); lost the access token, so accounts can now be created
+  or reset on the VM with `sudo nsv2-admin account-set <user> --role admin` (password on stdin; RUNBOOK "Web accounts").

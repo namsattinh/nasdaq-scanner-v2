@@ -20,9 +20,11 @@ from datetime import timedelta
 
 from .db import iso, parse_iso, transaction, utcnow
 
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
-PASSWORD_MIN = 10
+# Owner 2026-12-08: no rules for usernames or passwords beyond "not empty" (and a sane maximum length).
+USERNAME_MAX = 64
+PASSWORD_MIN = 1
 PASSWORD_MAX = 200
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 SESSION_DAYS = 30
 ROLES = ("admin", "member")
 _N, _R, _P = 2 ** 14, 8, 1            # about 16 MB and a few tens of ms per hash: fine on the 1 GB VM
@@ -54,14 +56,14 @@ _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))   # equalises timing for 
 
 def validate_username(username: str) -> str:
     u = (username or "").strip()
-    if not USERNAME_RE.match(u):
-        raise AccountError("Tên đăng nhập 3–32 ký tự: chữ không dấu, số, dấu . _ -")
+    if not u or len(u) > USERNAME_MAX or _CONTROL.search(u):
+        raise AccountError("Tên đăng nhập không được để trống")
     return u
 
 
 def validate_password(password: str) -> str:
     if not isinstance(password, str) or not (PASSWORD_MIN <= len(password) <= PASSWORD_MAX):
-        raise AccountError(f"Mật khẩu cần từ {PASSWORD_MIN} đến {PASSWORD_MAX} ký tự")
+        raise AccountError("Mật khẩu không được để trống")
     return password
 
 
@@ -90,6 +92,23 @@ def create_account(conn: sqlite3.Connection, username: str, password: str, role:
         raise AccountError("Tên đăng nhập đã tồn tại") from None
     return _public(conn.execute("SELECT id, username, role, created_at, created_by, last_login_at FROM accounts WHERE id=?",
                                 (cur.lastrowid,)).fetchone())
+
+
+def set_account(conn: sqlite3.Connection, username: str, password: str, role: str, by: str) -> dict:
+    """Create the account, or reset its password and role if it exists (server-side CLI, e.g. lost access token).
+    The account's existing sessions are signed out on a reset."""
+    u = validate_username(username)
+    validate_password(password)
+    if role not in ROLES:
+        raise AccountError("Vai trò không hợp lệ")
+    row = conn.execute("SELECT id FROM accounts WHERE username=?", (u,)).fetchone()
+    if row is None:
+        return {**create_account(conn, u, password, role, by), "action": "created"}
+    with transaction(conn):
+        conn.execute("UPDATE accounts SET pw_hash=?, role=? WHERE id=?", (hash_password(password), role, row[0]))
+        conn.execute("DELETE FROM account_sessions WHERE account_id=?", (row[0],))
+    return {**_public(conn.execute("SELECT id, username, role, created_at, created_by, last_login_at FROM accounts "
+                                   "WHERE id=?", (row[0],)).fetchone()), "action": "password_reset"}
 
 
 def delete_account(conn: sqlite3.Connection, account_id: int) -> bool:

@@ -92,12 +92,14 @@ def test_admin_account_manages_but_cannot_delete_itself(client):
     assert login(client, "bob").status_code == 401
 
 
-def test_validation(client):
-    assert make(client, "a").status_code == 400                      # too short
-    assert make(client, "bad name").status_code == 400
-    assert make(client, password="short").status_code == 400
-    assert make(client).status_code == 201
-    assert make(client, "ALICE").status_code == 400                  # usernames are case-insensitive
+def test_no_username_or_password_rules_except_not_empty(client):
+    """Owner 2026-12-08: no length / character rules."""
+    assert make(client, "a", password="1").status_code == 201
+    assert make(client, "Anh Bộ Đội", password="x").status_code == 201
+    assert make(client, "   ").status_code in (400, 422)
+    assert client.post("/api/accounts", json={"username": "b", "password": "", "role": "member"}, headers=H).status_code in (400, 422)
+    assert make(client, "A").status_code == 400                      # usernames are case-insensitive: "a" exists
+    assert login(client, "a", "1").status_code == 200
 
 
 def test_change_password_keeps_this_session_and_signs_out_others(client):
@@ -125,3 +127,22 @@ def test_dashboard_only_at_root(client):
     """Owner 2026-12-08: the /nasdaq path was removed again; the dashboard lives at / only."""
     assert client.get("/").status_code == 200
     assert client.get("/nasdaq").status_code == 404
+
+
+def test_cli_account_set_creates_and_resets_password_from_stdin(settings, conn, monkeypatch, capsys):
+    import io
+    import json as _json
+    from scanner import cli
+    monkeypatch.setattr("sys.stdin", io.StringIO("example-pass-1\n"))
+    assert cli.main(["--db", str(settings.db_path), "account-set", "admin", "--role", "admin"]) == 0
+    out = _json.loads(capsys.readouterr().out)
+    assert out["ok"] and out["action"] == "created" and out["role"] == "admin" and "example-pass" not in _json.dumps(out)
+    row = conn.execute("SELECT pw_hash, role FROM accounts WHERE username='admin'").fetchone()
+    assert accounts.verify_password("example-pass-1", row[0]) and row[1] == "admin"
+    monkeypatch.setattr("sys.stdin", io.StringIO("new-pass\n"))
+    assert cli.main(["--db", str(settings.db_path), "account-set", "admin"]) == 0
+    assert _json.loads(capsys.readouterr().out)["action"] == "password_reset"
+    row = conn.execute("SELECT pw_hash FROM accounts WHERE username='admin'").fetchone()
+    assert accounts.verify_password("new-pass", row[0])
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+    assert cli.main(["--db", str(settings.db_path), "account-set", "admin"]) == 2     # empty password refused
