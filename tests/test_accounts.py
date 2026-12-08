@@ -133,12 +133,12 @@ def test_cli_account_set_creates_and_resets_password_from_stdin(settings, conn, 
     import io
     import json as _json
     from scanner import cli
-    monkeypatch.setattr("sys.stdin", io.StringIO("Anhbodoi!1\n"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("example-pass-1\n"))
     assert cli.main(["--db", str(settings.db_path), "account-set", "admin", "--role", "admin"]) == 0
     out = _json.loads(capsys.readouterr().out)
-    assert out["ok"] and out["action"] == "created" and out["role"] == "admin" and "Anhbodoi" not in _json.dumps(out)
+    assert out["ok"] and out["action"] == "created" and out["role"] == "admin" and "example-pass" not in _json.dumps(out)
     row = conn.execute("SELECT pw_hash, role FROM accounts WHERE username='admin'").fetchone()
-    assert accounts.verify_password("Anhbodoi!1", row[0]) and row[1] == "admin"
+    assert accounts.verify_password("example-pass-1", row[0]) and row[1] == "admin"
     monkeypatch.setattr("sys.stdin", io.StringIO("new-pass\n"))
     assert cli.main(["--db", str(settings.db_path), "account-set", "admin"]) == 0
     assert _json.loads(capsys.readouterr().out)["action"] == "password_reset"
