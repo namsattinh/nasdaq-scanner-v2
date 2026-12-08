@@ -57,6 +57,10 @@ def main(argv: list[str] | None = None) -> int:
         sp = sub.add_parser(verb)
         sp.add_argument("worker", choices=WORKERS)
     sub.add_parser("token-new")
+    sp = sub.add_parser("account-set", help="create a web account, or reset its password; password read from stdin")
+    sp.add_argument("username")
+    sp.add_argument("--role", choices=("admin", "member"), default="admin")
+    sub.add_parser("account-list", help="list web accounts (no passwords)")
     sp = sub.add_parser("licence-confirm", help="owner confirms Alpaca terms permit storing data for this personal use")
     sp.add_argument("--note", required=True, help="what was checked, e.g. 'Alpaca Market Data Agreement s.X, 2026-11-26'")
     sub.add_parser("licence-revoke")
@@ -111,6 +115,19 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"applied": migrate(conn), "schema_version": schema_version(conn)}))
             return 0
         migrate(conn)
+        if args.cmd in ("account-set", "account-list"):
+            from . import accounts
+            if args.cmd == "account-list":
+                print(json.dumps(accounts.list_accounts(conn), indent=2))
+                return 0
+            pw = sys.stdin.readline().rstrip("\r\n")       # never on the command line (would show in ps / logs)
+            try:
+                res = accounts.set_account(conn, args.username, pw, args.role, "server-cli")
+            except accounts.AccountError as e:
+                print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
+                return 2
+            print(json.dumps({"ok": True, **res}, ensure_ascii=False))
+            return 0
         if args.cmd == "status":
             from .api import build_status
             st = build_status(conn, s)

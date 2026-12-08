@@ -103,3 +103,9 @@ CI job `memory-budget` re-measures this on every code change inside real cgroups
   - Severity is derived on the phone; see `docs/FORMULAS.md` → Alert severity.
   - Controls: quiet hours (NZ time), per-stock cooldown, minimum slot RVOL, watchlist only, and sound/vibration through 4 Android channels.
   - The first check only records the newest alert id, so turning it on never floods the phone with old alerts.
+
+## Web accounts (v0.15.1)
+- Create an account, or reset a forgotten password, without the access token: from Cloud Shell, SSH to the VM (see above) and run
+  `read -rs -p "Password: " P; printf '%s\n' "$P" | sudo nsv2-admin account-set <username> --role admin; unset P`
+  (the password is read from stdin, never from the command line; a reset signs the account out everywhere).
+- `sudo nsv2-admin account-list` lists accounts (no passwords).

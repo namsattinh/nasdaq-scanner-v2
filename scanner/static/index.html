@@ -150,7 +150,7 @@
       <h3>Đổi mật khẩu</h3>
       <label>Mật khẩu hiện tại <span class="pwrow"><input id="pw-cur" type="password" autocomplete="current-password" required>
         <button type="button" class="pwtoggle" data-for="pw-cur">Hiện</button></span></label>
-      <label>Mật khẩu mới (ít nhất 10 ký tự) <span class="pwrow"><input id="pw-new" type="password" autocomplete="new-password" minlength="10" required>
+      <label>Mật khẩu mới <span class="pwrow"><input id="pw-new" type="password" autocomplete="new-password" required>
         <button type="button" class="pwtoggle" data-for="pw-new">Hiện</button></span></label>
       <button type="submit">Đổi mật khẩu</button>
       <p id="pw-msg" class="muted" role="status"></p>
@@ -160,8 +160,8 @@
       <div class="scroll"><table id="acct-table"></table></div>
       <form id="acct-form" class="authform">
         <h3>Tạo tài khoản</h3>
-        <label>Tên đăng nhập <input id="ac-user" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9_.\-]{3,32}" required></label>
-        <label>Mật khẩu (ít nhất 10 ký tự) <span class="pwrow"><input id="ac-pass" type="password" autocomplete="new-password" minlength="10" required>
+        <label>Tên đăng nhập <input id="ac-user" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+        <label>Mật khẩu <span class="pwrow"><input id="ac-pass" type="password" autocomplete="new-password" required>
           <button type="button" class="pwtoggle" data-for="ac-pass">Hiện</button></span></label>
         <label>Vai trò <select id="ac-role"><option value="member">Thành viên (xem và dùng)</option><option value="admin">Quản trị (quản lý tài khoản)</option></select></label>
         <button type="submit">Tạo tài khoản</button>
