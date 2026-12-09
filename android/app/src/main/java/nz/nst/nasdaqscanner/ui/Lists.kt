@@ -175,7 +175,7 @@ fun AlertsScreen(vm: AppViewModel) {
                         Text(if (settings.notificationsEnabled) "Notifications on (Settings → Monitoring & alerts)" else "Notifications off — turn on in Settings",
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }) { Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Show hidden", style = MaterialTheme.typography.labelMedium)
+                        Text("Show hidden", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f, fill = false))
                         Switch(checked = showSup, onCheckedChange = { vm.toggleSuppressed() })
                     } }
                 }
