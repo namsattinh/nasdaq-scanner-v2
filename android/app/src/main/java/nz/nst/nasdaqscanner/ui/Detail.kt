@@ -30,11 +30,12 @@ fun DetailScreen(vm: AppViewModel) {
     val watched = wl.data?.any { it.symbol == st.symbol } == true
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
         val meta = st.bars.data?.meta
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-            Column(Modifier.weight(1f)) {
+        AdaptiveRow(Modifier.padding(top = 8.dp), start = {
+            Column {
                 Text(st.symbol, style = MaterialTheme.typography.headlineSmall)
                 Text(meta?.name ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }) {
             OutlinedButton(onClick = { if (watched) vm.removeWatch(st.symbol) else vm.addWatch(st.symbol) }) {
                 Text(if (watched) "★ Watching" else "☆ Watch")
             }

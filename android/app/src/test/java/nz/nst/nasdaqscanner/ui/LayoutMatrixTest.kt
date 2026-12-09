@@ -59,6 +59,9 @@ class LayoutMatrixTest(private val widthDp: Int, private val fontScale: Float, p
         vm.portfolio.value = Load(ScannerJson.decodeFromString(nz.nst.nasdaqscanner.core.PortfolioResponse.serializer(), PORTFOLIO), updatedAt = now)
         vm.alerts.value = Load(ScannerJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Alert.serializer()), ALERTS),
             updatedAt = now)
+        vm.webAccounts.value = Load(listOf(
+            nz.nst.nasdaqscanner.core.WebAccount(1, "namsattinh", "admin", lastLoginAt = "2026-11-27T15:00:00Z"),
+            nz.nst.nasdaqscanner.core.WebAccount(2, "a-rather-long-account-name-for-layout", "member")), updatedAt = now)
     }
 
     private fun shot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
@@ -71,6 +74,15 @@ class LayoutMatrixTest(private val widthDp: Int, private val fontScale: Float, p
     @Test fun portfolio() { vm.tab.value = Tab.PORTFOLIO; shot("portfolio") { MainScreen(vm) } }
     @Test fun ideas() { vm.tab.value = Tab.IDEAS; shot("ideas") { MainScreen(vm) } }
     @Test fun alerts() { vm.tab.value = Tab.ALERTS; shot("alerts") { MainScreen(vm) } }
+    @Test fun webAccounts() = shot("webaccounts") {
+        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            SectionCard("Connection & security") {
+                MetricLine("Backend", "https://nst-nasdaq-scanner.duckdns.org")
+                MetricLine("Access token", "stored encrypted (Android Keystore)")
+            }
+            WebAccountsGroup(vm)
+        }
+    }
     @Test fun settings() { vm.routes.value = listOf(Route.Settings); shot("settings") { MainScreen(vm) } }
 }
 

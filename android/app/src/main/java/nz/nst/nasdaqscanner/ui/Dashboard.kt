@@ -175,9 +175,9 @@ fun Compact(title: String? = null, action: (@Composable () -> Unit)? = null, con
     Card(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            if (title != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 2)
-                action?.invoke()
+            if (title != null) {
+                if (action == null) Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                else AdaptiveRow(start = { Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2) }, end = { action() })
             }
             content()
         }

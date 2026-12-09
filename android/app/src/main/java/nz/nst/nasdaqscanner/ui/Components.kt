@@ -204,10 +204,8 @@ fun SectionCard(title: String, action: (@Composable () -> Unit)? = null, content
     Card(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                action?.invoke()
-            }
+            if (action == null) Text(title, style = MaterialTheme.typography.titleSmall)
+            else AdaptiveRow(start = { Text(title, style = MaterialTheme.typography.titleSmall) }, end = { action() })
             Spacer(Modifier.height(6.dp))
             content()
         }
@@ -242,13 +240,60 @@ fun ScoreBadge(score: Double?, flashKey: String? = null) {
     }
 }
 
+/**
+ * A row with a flexible [start] part and a [end] part (value, button, switch…). When both fit, they sit side by side;
+ * when the [end] part would leave [start] too narrow (large phone font, long Vietnamese text), [end] moves to its own
+ * line below instead of squeezing [start] into a column of single letters (owner report 2026-12-09).
+ */
+@Composable
+fun AdaptiveRow(
+    modifier: Modifier = Modifier,
+    gap: androidx.compose.ui.unit.Dp = 8.dp,
+    minStartFraction: Float = 0.45f,
+    stackedEndAlign: Alignment.Horizontal = Alignment.End,
+    start: @Composable () -> Unit,
+    end: @Composable () -> Unit,
+) {
+    androidx.compose.ui.layout.Layout(
+        content = { Box { start() }; Box { end() } },
+        modifier = modifier.fillMaxWidth(),
+    ) { ms, c ->
+        val sM = ms[0]; val eM = ms[1]
+        val w = if (c.hasBoundedWidth) c.maxWidth else (sM.maxIntrinsicWidth(c.maxHeight) + eM.maxIntrinsicWidth(c.maxHeight))
+        val g = gap.roundToPx()
+        val endFull = minOf(eM.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity), w)
+        val startFull = sM.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity)
+        val startWord = sM.minIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity)
+        val avail = w - endFull - g
+        val need = minOf(startFull, maxOf(startWord, (w * minStartFraction).toInt()))
+        val loose = androidx.compose.ui.unit.Constraints(maxWidth = w)
+        if (avail >= need && avail > 0) {
+            val e = eM.measure(androidx.compose.ui.unit.Constraints(maxWidth = endFull))
+            val s = sM.measure(androidx.compose.ui.unit.Constraints(maxWidth = avail))
+            val h = maxOf(s.height, e.height)
+            layout(w, h) {
+                s.placeRelative(0, (h - s.height) / 2)
+                e.placeRelative(w - e.width, (h - e.height) / 2)
+            }
+        } else {
+            val s = sM.measure(loose); val e = eM.measure(loose)
+            layout(w, s.height + e.height) {
+                s.placeRelative(0, 0)
+                e.placeRelative(stackedEndAlign.align(e.width, w, layoutDirection), s.height)
+            }
+        }
+    }
+}
+
 @Composable
 fun MetricLine(label: String, value: String, valueColor: Color = Color.Unspecified, hint: String? = null) {
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Row {
-            Text(label, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            Text(value, color = valueColor, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-        }
+        AdaptiveRow(minStartFraction = 0.3f, start = {
+            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }, end = {
+            Text(value, color = valueColor, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.End)
+        })
         if (hint != null) Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -400,15 +445,16 @@ fun CandleChart(bars: List<PriceBar>, modifier: Modifier = Modifier, intraday: B
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        AdaptiveRow(minStartFraction = 0.35f, start = {
             Text("${vp.count}/${bars.size} bars · delayed SIP", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }) { Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { vp = vp.pan(-maxOf(1, vp.count / 4)) }) { Text("◀") }
             TextButton(onClick = { vp = vp.pan(maxOf(1, vp.count / 4)) }) { Text("▶") }
             TextButton(onClick = { vp = vp.zoom(1.5f, 1f) }) { Text("+") }
             TextButton(onClick = { vp = vp.zoom(1 / 1.5f, 1f) }) { Text("−") }
             TextButton(onClick = { vp = Viewport.initial(bars.size); cross = null }) { Text("Reset") }
-        }
+        } }
     }
 }
 

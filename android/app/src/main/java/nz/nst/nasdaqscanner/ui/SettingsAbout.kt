@@ -68,8 +68,8 @@ private fun SwitchRow(label: String, hint: String?, checked: Boolean, onChange: 
 
 @Composable
 private fun LinkRow(label: String, value: String = "›", onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp)) {
-        Text(label, modifier = Modifier.weight(1f)); Text(value, color = MaterialTheme.colorScheme.primary)
+    AdaptiveRow(Modifier.clickable(onClick = onClick).padding(vertical = 8.dp), start = { Text(label) }) {
+        Text(value, color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -125,7 +125,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     style = MaterialTheme.typography.labelSmall, color = LocalMarketColors.current.warn)
                 MetricLine("Last refresh attempt", agoText(lastTry))
                 MetricLine("Last successful refresh", agoText(lastOk))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { vm.refreshNow() }) { Text("Refresh now") }
                     OutlinedButton(onClick = { vm.clearCache() }) { Text("Clear cache") }
                 }
@@ -141,7 +141,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 MetricLine("Access token", "stored encrypted (Android Keystore)")
                 Text("The token is only ever sent to the built-in HTTPS backend above.", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { vm.testConnection() }) { Text("Test connection") }
                     OutlinedButton(onClick = { vm.logout() }) { Text("Sign out") }
                 }
@@ -360,7 +360,7 @@ private fun MonitoringGroup(vm: AppViewModel) {
         SwitchRow("Sound", null, s.sound) { on -> vm.updateAlertSettings { it.copy(sound = on) } }
         SwitchRow("Vibration", null, s.vibrate) { on -> vm.updateAlertSettings { it.copy(vibrate = on) } }
         MetricLine("Last background check", status)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { vm.checkAlertsNow() }, enabled = s.notificationsEnabled) { Text("Check now") }
             OutlinedButton(onClick = {
                 ctx.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -397,7 +397,7 @@ fun UpdateActions(vm: AppViewModel, rel: nz.nst.nasdaqscanner.core.AndroidReleas
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     }
     val apk = Versions.apkUrl(rel)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (apk != null) TextButton(onClick = { uri.openUri(apk) }) { Text("Download in browser") }
         TextButton(onClick = { uri.openUri(rel.releaseUrl) }) { Text("Open release page") }
     }

@@ -249,7 +249,7 @@ private fun AddTransactionDialog(onDismiss: () -> Unit, onSave: (NewTransaction)
         title = { Text("Add transaction") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Row { listOf("BUY", "SELL").forEach { s -> FilterChip(side == s, { side = s }, { Text(s) }); Spacer(Modifier.padding(3.dp)) } }
+                androidx.compose.foundation.layout.FlowRow { listOf("BUY", "SELL").forEach { s -> FilterChip(side == s, { side = s }, { Text(s) }); Spacer(Modifier.padding(3.dp)) } }
                 OutlinedTextField(sym, { sym = it.uppercase().filter(Char::isLetter).take(5) }, label = { Text("Symbol") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
                 OutlinedTextField(date, { date = it.take(10) }, label = { Text("Trade date (YYYY-MM-DD)") }, singleLine = true)
