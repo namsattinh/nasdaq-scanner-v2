@@ -458,3 +458,9 @@ Hard limits (never waived by this directive):
 - So Settings → "Web dashboard accounts" in the app uses the access token the app already stores (it acts as admin):
   list accounts, create (username, password with Show/Hide, Admin/Member), change any account's password, delete.
   Uses the existing backend endpoints (v0.15.2). Server error details (e.g. "Tên đăng nhập đã tồn tại") are now shown.
+
+## 2026-12-09 — Android 0.9.8: layout for large phone fonts (Claude)
+- Owner report: with a large system font, label/value rows (MetricLine), button rows and account rows squeezed text into
+  single-letter columns with large blank areas. New `AdaptiveRow` (Components.kt): side by side when it fits, otherwise the
+  value/buttons move below. Used by MetricLine, LinkRow, card headers, detail header, alert header, chart controls and Ideas
+  rows; button/chip rows are FlowRow. LayoutMatrixTest has a `webaccounts` render; renders checked at 320–412 dp, font 1.0–2.0.
