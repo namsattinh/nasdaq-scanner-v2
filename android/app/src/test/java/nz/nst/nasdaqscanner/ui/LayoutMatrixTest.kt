@@ -3,6 +3,7 @@ package nz.nst.nasdaqscanner.ui
 import android.app.Application
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.foundation.verticalScroll
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import nz.nst.nasdaqscanner.core.Alert
