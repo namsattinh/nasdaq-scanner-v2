@@ -176,7 +176,7 @@ fun StockRow(r: ResultRow, intraday: Boolean, vm: AppViewModel) {
                     MetricLine("CMF 20 / MFI 14", "${Fmt.num(m.cmf20)} / ${Fmt.num(m.mfi14, 1)}")
                     MetricLine("Liquidity (avg20 $)", Fmt.compact(m.signals?.avg20DollarVolume))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { vm.openDetail(r.symbol, r) }) { Text("Chart & details") }
                     OutlinedButton(onClick = { if (watched) vm.removeWatch(r.symbol) else vm.addWatch(r.symbol) }) {
                         Text(if (watched) "★ Watching" else "☆ Watch")

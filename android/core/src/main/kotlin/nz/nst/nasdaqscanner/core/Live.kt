@@ -97,6 +97,8 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.9.8", "2026-12-09", listOf(
+            "Layout: with large phone fonts, labels and values no longer squeeze into a column of single letters; values and buttons move to the next line instead")),
         Entry("0.9.7", "2026-12-08", listOf(
             "Settings → Web dashboard accounts: create web sign-in accounts, change any account's password (show/hide) and delete accounts, right from the phone")),
         Entry("0.9.6", "2026-12-06", listOf(

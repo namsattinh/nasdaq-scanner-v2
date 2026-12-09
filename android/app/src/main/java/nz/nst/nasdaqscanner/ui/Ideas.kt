@@ -5,6 +5,7 @@ package nz.nst.nasdaqscanner.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -140,18 +141,19 @@ fun SimpleIdeaRow(x: IdeaRow, label: String, colorKey: String, vm: AppViewModel)
     Card(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp).clickable { vm.openDetail(x.symbol) },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(x.symbol, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.width(72.dp), maxLines = 1)
+            AdaptiveRow(minStartFraction = 0.3f, start = { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.Center) {
+                Text(x.symbol, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 Surface(shape = RoundedCornerShape(6.dp), color = c.copy(alpha = 0.18f)) {
                     Text("${Ideas.symbol(colorKey)} ${x.action?.takeIf { label == "SELL" } ?: label}", color = c,
                         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp), maxLines = 1)
                 }
-                Spacer(Modifier.weight(1f))
+            } }) { Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(horizontalAlignment = Alignment.End) {
                     FlashText("D|${x.symbol}|price", "$" + Fmt.num(x.price), fontWeight = FontWeight.SemiBold)
-                    Text(arrowPct(x.changePct) + " today", color = changeColor(x.changePct), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Text(arrowPct(x.changePct) + " today", color = changeColor(x.changePct), style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.End)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(74.dp)) {
@@ -160,10 +162,10 @@ fun SimpleIdeaRow(x: IdeaRow, label: String, colorKey: String, vm: AppViewModel)
                     Text(Ideas.ratioCaption(x), style = MaterialTheme.typography.labelSmall, maxLines = 2,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
+            } }
             val reason = x.reasons.firstOrNull() ?: x.oneLine
             if (reason.isNotBlank()) Text(reason, style = MaterialTheme.typography.bodySmall)  // full reason: Vietnamese is longer, never cut
-            Row {
+            FlowRow {
                 Text(if (x.official) "Proven" else "Experimental", style = MaterialTheme.typography.labelSmall,
                     color = if (x.official) mc.up else mc.warn)
                 if (x.owned && x.unrealisedPct != null) Text(" · your P/L ${arrowPct(x.unrealisedPct)}",

@@ -82,7 +82,7 @@ fun BacktestScreen(vm: AppViewModel) {
                 val cand = se.bySignal["daily_candidate"]?.get(h) ?: BtStat()
                 val all = se.allEligible[h] ?: BtStat()
                 SectionCard("Daily candidates, $h-session hold") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Kpi("Signals", Fmt.int(cand.n.toLong()))
                         Kpi("Win rate", cand.winRate?.let { Fmt.pct(it, 1).removePrefix("+") } ?: Fmt.NA)
                         Kpi("Avg net", arrowPct(cand.meanNet))

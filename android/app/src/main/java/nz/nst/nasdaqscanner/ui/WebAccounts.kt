@@ -1,7 +1,11 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package nz.nst.nasdaqscanner.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -29,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import nz.nst.nasdaqscanner.core.I18n
 import nz.nst.nasdaqscanner.core.WebAccount
 
 /** Password field with a Show / Hide button (owner 2026-12-08). */
@@ -67,16 +72,12 @@ fun WebAccountsGroup(vm: AppViewModel) {
             list.isEmpty() -> Text("No accounts yet.")
             else -> list.forEach { a ->
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        M3Plain(a.username, bold = true)
-                        Text(if (a.role == "admin") "Admin (full rights)" else "Member", style = MaterialTheme.typography.labelSmall)
-                        Row {
-                            Text("Last sign-in", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            M3Plain(": " + (a.lastLoginAt?.replace('T', ' ')?.take(16)?.plus(" UTC") ?: "—"), small = true)
-                        }
-                    }
+                // Name and details use the full width; the buttons go on their own line (never squeezes the name).
+                M3Plain(a.username, bold = true)
+                Text(if (a.role == "admin") "Admin (full rights)" else "Member", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                M3Plain(I18n.t("Last sign-in") + ": " + (a.lastLoginAt?.replace('T', ' ')?.take(16)?.plus(" UTC") ?: I18n.t("never")), small = true)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { pwFor = a }) { Text("Change password") }
                     TextButton(onClick = { delFor = a }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
@@ -88,7 +89,7 @@ fun WebAccountsGroup(vm: AppViewModel) {
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
             modifier = Modifier.fillMaxWidth())
         PasswordField(pass, "Password") { pass = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(admin, { admin = true }, { Text("Admin (full rights)") })
             FilterChip(!admin, { admin = false }, { Text("Member") })
         }
@@ -101,7 +102,7 @@ fun WebAccountsGroup(vm: AppViewModel) {
         var np by remember(a.id) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { pwFor = null },
-            title = { Row { Text("Change password"); M3Plain(": " + a.username) } },
+            title = { M3Plain(I18n.t("Change password") + ": " + a.username) },
             text = { PasswordField(np, "New password") { np = it } },
             confirmButton = { TextButton(enabled = np.isNotEmpty(), onClick = { vm.setWebAccountPassword(a.id, np); pwFor = null }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { pwFor = null }) { Text("Cancel") } },
