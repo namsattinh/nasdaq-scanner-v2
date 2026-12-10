@@ -949,4 +949,11 @@ Account deleted => Đã xoá tài khoản
 Delete this account? It is signed out immediately. => Xoá tài khoản này? Tài khoản sẽ bị đăng xuất ngay.
 Last sign-in => Đăng nhập gần nhất
 never => chưa
+Test notification => Gửi thông báo thử
+Test critical alert => Thử cảnh báo khẩn
+Sends one sample notification with the sound / vibration chosen above. Phone silent or Do Not Disturb mode can still mute it. => Gửi một thông báo mẫu với âm thanh / rung đã chọn ở trên. Nếu điện thoại đang ở chế độ im lặng hoặc Không làm phiền thì vẫn có thể không kêu.
+Test notification sent => Đã gửi thông báo thử
+Test: alert => Thử: cảnh báo
+Test: critical alert => Thử: cảnh báo khẩn
+This is a test notification. No stock alert. => Đây là thông báo thử, không phải cảnh báo cổ phiếu.
 """.trimIndent()

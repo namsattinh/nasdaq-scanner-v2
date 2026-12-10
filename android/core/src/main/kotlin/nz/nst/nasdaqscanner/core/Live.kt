@@ -97,6 +97,8 @@ object ReleaseNotes {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val ALL = listOf(
+        Entry("0.9.9", "2026-12-10", listOf(
+            "Settings → Monitoring & alerts: Test notification and Test critical alert buttons, to hear the sound and feel the vibration")),
         Entry("0.9.8", "2026-12-09", listOf(
             "Layout: with large phone fonts, labels and values no longer squeeze into a column of single letters; values and buttons move to the next line instead")),
         Entry("0.9.7", "2026-12-08", listOf(

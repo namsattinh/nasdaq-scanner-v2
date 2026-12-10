@@ -359,6 +359,20 @@ private fun MonitoringGroup(vm: AppViewModel) {
         HorizontalDivider(Modifier.padding(vertical = 6.dp))
         SwitchRow("Sound", null, s.sound) { on -> vm.updateAlertSettings { it.copy(sound = on) } }
         SwitchRow("Vibration", null, s.vibrate) { on -> vm.updateAlertSettings { it.copy(vibrate = on) } }
+        val testRes by vm.testNotifyResult.collectAsState()
+        val askForTest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) vm.sendTestNotification(false)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                if (Build.VERSION.SDK_INT >= 33 && !AlertMonitor.canNotify(ctx)) askForTest.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                else vm.sendTestNotification(false)
+            }) { Text("Test notification") }
+            OutlinedButton(onClick = { vm.sendTestNotification(true) }) { Text("Test critical alert") }
+        }
+        Text("Sends one sample notification with the sound / vibration chosen above. Phone silent or Do Not Disturb mode can still mute it.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        testRes?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
         MetricLine("Last background check", status)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { vm.checkAlertsNow() }, enabled = s.notificationsEnabled) { Text("Check now") }

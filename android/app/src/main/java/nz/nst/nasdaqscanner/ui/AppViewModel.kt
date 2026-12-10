@@ -677,6 +677,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try { AlertMonitor.runOnce(getApplication<android.app.Application>()) } catch (e: Exception) { prefs.lastMonitorResult = "error: ${e.javaClass.simpleName}" }
         monitorStatus.value = monitorLine()
     }
+    val testNotifyResult = MutableStateFlow<String?>(null)
+    fun sendTestNotification(critical: Boolean) {
+        testNotifyResult.value = AlertMonitor.sendTest(getApplication<android.app.Application>(), alertSettings.value, critical)
+    }
     fun refreshMonitorStatus() { monitorStatus.value = monitorLine() }
     private fun monitorLine(): String {
         val t = prefs.lastMonitorRun

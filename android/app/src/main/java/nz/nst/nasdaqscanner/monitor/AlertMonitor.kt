@@ -91,6 +91,27 @@ object AlertMonitor {
         else -> CH_SILENT
     }
 
+    /**
+     * Test notification (owner 2026-12-10): posts one sample notification on the same channel a real alert would use,
+     * so the owner can hear the sound / feel the vibration chosen in Settings. Returns a short status (English source).
+     */
+    fun sendTest(ctx: Context, s: AlertSettings, critical: Boolean): String {
+        if (!canNotify(ctx)) return "Notifications are blocked in Android settings for this app."
+        ensureChannels(ctx)
+        val sev = if (critical) Severity.CRITICAL else Severity.WARNING
+        val n = NotificationCompat.Builder(ctx, channelFor(sev, s))
+            .setSmallIcon(R.drawable.ic_stat_alert)
+            .setContentTitle(nz.nst.nasdaqscanner.core.I18n.t(if (critical) "Test: critical alert" else "Test: alert"))
+            .setContentText(nz.nst.nasdaqscanner.core.I18n.t("This is a test notification. No stock alert."))
+            .setPriority(if (critical) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent(ctx, null, TEST_ID))
+            .build()
+        return try { NotificationManagerCompat.from(ctx).notify(TEST_ID, n); "Test notification sent" }
+        catch (e: SecurityException) { "Notifications are blocked in Android settings for this app." }
+    }
+    private const val TEST_ID = 7399
+
     /** Turns the periodic job on/off to match the settings (idempotent). */
     fun sync(ctx: Context, s: AlertSettings, loggedIn: Boolean) {
         val js = ctx.getSystemService(JobScheduler::class.java) ?: return
